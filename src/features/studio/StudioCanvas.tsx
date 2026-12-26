@@ -11,6 +11,7 @@ import {
   Layers,
   SplitSquareHorizontal,
   Trash2,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
@@ -41,9 +42,12 @@ import type { ActiveStudioJob, StudioActiveTool } from "./useStudioStore";
 
 interface StudioCanvasProps {
   activeAsset: StudioAsset | null;
+  activeModelLabel: string;
   sessionAssets: StudioAsset[];
   compareBeforeAsset: StudioAsset | null;
   compareEnabled: boolean;
+  pendingEditDecision: boolean;
+  jobPreviewDataUrl: string | null;
   collections: StudioCollection[];
   activeTool: StudioActiveTool;
   cutoutBg: string;
@@ -64,6 +68,9 @@ interface StudioCanvasProps {
   onOutpaintSpecChange: (spec: OutpaintSpec) => void;
   onApplyOutpaint: (spec: OutpaintSpec) => void;
   onToggleCompare: () => void;
+  onAcceptEdit: () => void;
+  onRevertEdit: () => Promise<void>;
+  onUndoPreviousVersion: () => void;
   onChangeCutoutBg: (bg: string) => void;
   onMoveAsset: (assetId: string, collectionId: string | null) => void;
   onRevealAsset: (assetId: string) => void;
@@ -236,7 +243,11 @@ export function StudioCanvas(props: StudioCanvasProps) {
       )}
 
       {!props.activeAsset && props.activeJob ? (
-        <GeneratingStage job={props.activeJob} onCancel={props.onCancelJob} />
+        <GeneratingStage
+          job={props.activeJob}
+          previewDataUrl={props.jobPreviewDataUrl}
+          onCancel={props.onCancelJob}
+        />
       ) : !props.activeAsset ? (
         /* Empty canvas state */
         <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -276,6 +287,14 @@ export function StudioCanvas(props: StudioCanvasProps) {
             onOpenBatch={props.onOpenBatch}
           />
 
+          {(props.activeTool === "annotate" || props.activeTool === "outpaint") && (
+            <div className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-3 py-1 text-[11px] text-[var(--text-secondary)]">
+              {props.activeTool === "annotate"
+                ? t("studio.toolEngineHint.annotate", { model: props.activeModelLabel })
+                : t("studio.toolEngineHint.outpaint", { model: props.activeModelLabel })}
+            </div>
+          )}
+
           {props.activeTool === "quick_edit" && (
             <QuickEditPopover
               asset={props.activeAsset}
@@ -311,8 +330,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 isCutout={isCutout}
                 cutoutBg={props.cutoutBg}
                 onChangeCutoutBg={props.onChangeCutoutBg}
-                beforeLabel={`V${props.compareBeforeAsset.versionIndex}`}
-                afterLabel={`V${props.activeAsset.versionIndex}`}
+                beforeLabel={t("studio.decision.before")}
+                afterLabel={t("studio.decision.after")}
               />
             ) : (
               <div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-2">
@@ -339,28 +358,45 @@ export function StudioCanvas(props: StudioCanvasProps) {
                     />
                   </div>
                 )}
-                <div
-                  className="flex min-h-0 max-h-full max-w-full items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
-                  style={
-                    isCutout && props.cutoutBg === "checkerboard"
-                      ? CHECKERBOARD_STYLE
-                      : isCutout
-                        ? { backgroundColor: props.cutoutBg }
-                        : undefined
-                  }
-                >
+                <div className="flex min-h-0 flex-1 w-full items-center justify-center">
                   <img
                     src={activeUrl}
                     alt={`V${props.activeAsset.versionIndex}`}
-                    className="max-h-[calc(100vh-310px)] max-w-full object-contain"
+                    style={
+                      isCutout && props.cutoutBg === "checkerboard"
+                        ? CHECKERBOARD_STYLE
+                        : isCutout
+                          ? { backgroundColor: props.cutoutBg }
+                          : undefined
+                    }
+                    className="max-h-full max-w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] object-contain"
                   />
                 </div>
               </div>
             )}
           </div>
 
+          {/* Explicit Before/After Decision Bar right after an edit completes */}
+          {props.pendingEditDecision && props.compareBeforeAsset && (
+            <div className="bento-card flex flex-wrap items-center justify-center gap-2 rounded-full border border-[var(--accent)]/40 bg-[var(--bg-surface)] px-3 py-1.5 shadow-sm">
+              <Button variant="primary" size="sm" onClick={props.onAcceptEdit}>
+                <Check className="h-3.5 w-3.5" />
+                <span>{t("studio.decision.acceptNew")}</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void props.onRevertEdit()}
+                className="hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-500"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                <span>{t("studio.decision.revertOriginal")}</span>
+              </Button>
+            </div>
+          )}
+
           {/* Session thumbnail filmstrip when multiple images exist in this canvas */}
-          {props.sessionAssets.length > 1 && (
+          {props.sessionAssets.length > 1 && !props.pendingEditDecision && (
             <div className="flex max-w-full items-center gap-1.5 overflow-x-auto px-2 py-0.5">
               {props.sessionAssets.map((item) => {
                 const isSelected = item.id === props.activeAsset?.id;
@@ -400,18 +436,31 @@ export function StudioCanvas(props: StudioCanvasProps) {
               <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-[var(--border-subtle)]" />
 
               {props.compareBeforeAsset && (
-                <button
-                  type="button"
-                  onClick={props.onToggleCompare}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition cursor-pointer ${
-                    props.compareEnabled
-                      ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-                  }`}
-                >
-                  <SplitSquareHorizontal className="h-3.5 w-3.5" />
-                  <span>{t("studio.compare.toggle")}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={props.onToggleCompare}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition cursor-pointer ${
+                      props.compareEnabled
+                        ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                    }`}
+                  >
+                    <SplitSquareHorizontal className="h-3.5 w-3.5" />
+                    <span>{t("studio.compare.toggle")}</span>
+                  </button>
+                  {!props.pendingEditDecision && (
+                    <button
+                      type="button"
+                      onClick={props.onUndoPreviousVersion}
+                      title={t("studio.decision.undoToPrevious")}
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                      <span>{t("studio.decision.undoShort")}</span>
+                    </button>
+                  )}
+                </>
               )}
 
               <div className="relative">

@@ -7,6 +7,7 @@ pub mod onnx_bg;
 pub mod onnx_erase;
 pub mod onnx_runtime;
 pub mod prompt_enhance;
+pub mod sd_server;
 pub mod sdcpp;
 pub mod storage;
 pub mod upscale;

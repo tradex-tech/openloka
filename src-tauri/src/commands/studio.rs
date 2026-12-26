@@ -496,3 +496,51 @@ pub async fn studio_edit_image(
         .start_edit_image(state.store.clone(), state.runtime.clone(), req, sink)
         .await)
 }
+
+#[tauri::command]
+pub fn studio_list_sessions(
+    state: State<'_, AppState>,
+) -> Result<Vec<openloom_core::StudioSession>, AppError> {
+    state.studio.list_sessions(&state.store)
+}
+
+#[tauri::command]
+pub fn studio_create_session(
+    state: State<'_, AppState>,
+    title: String,
+) -> Result<openloom_core::StudioSession, AppError> {
+    state.studio.create_session(&state.store, &title)
+}
+
+#[tauri::command]
+pub fn studio_delete_session(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<(), AppError> {
+    state.studio.delete_session(&state.store, &session_id)
+}
+
+#[tauri::command]
+pub fn studio_list_session_assets(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Vec<StudioAsset>, AppError> {
+    state.studio.list_session_assets(&state.store, &session_id)
+}
+
+#[tauri::command]
+pub async fn studio_get_runtime_status(
+    state: State<'_, AppState>,
+) -> Result<openloom_core::StudioRuntimeStatus, AppError> {
+    Ok(state.studio.get_runtime_status().await)
+}
+
+#[tauri::command]
+pub async fn studio_unload_runtime(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    state.studio.unload_runtime(&sink).await;
+    Ok(())
+}

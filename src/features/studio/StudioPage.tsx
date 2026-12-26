@@ -43,6 +43,16 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
     }
   };
 
+  const pickReferenceImage = async () => {
+    const selected = await open({
+      multiple: false,
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    });
+    if (typeof selected === "string" && selected) {
+      await s.attachReferenceFromPath(selected);
+    }
+  };
+
   const handlePromptSubmit = () => {
     if (s.activeTool === "outpaint" && s.pendingOutpaint) {
       void s.runEditImage({ outpaint: s.pendingOutpaint });
@@ -71,6 +81,15 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
     }
   };
 
+  const usableModels = s.installedModels.filter(
+    (m) => m.role === "t2i" || m.role === "edit" || m.role === "inpaint",
+  );
+  const activeModelRecord =
+    usableModels.find(
+      (m) => m.family === s.selectedModelFamily || m.id === s.selectedModelFamily,
+    ) ?? usableModels[0];
+  const activeModelLabel = activeModelRecord?.displayName ?? s.selectedModelFamily;
+
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
       {sidebarOpen && (
@@ -78,18 +97,18 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
           viewMode={s.viewMode}
           libraryScope={s.libraryScope}
           collections={s.collections}
+          sessions={s.sessions}
+          activeSessionId={s.activeSessionId}
           allAssetsCount={s.allAssetsCount}
           inboxCount={s.inboxCount}
           favoritesCount={s.favoritesCount}
-          lineage={s.lineage}
-          activeAssetId={s.activeAsset?.id ?? null}
           onNewCanvas={s.newCanvas}
-          onSelectLineageVersion={s.selectLineageVersion}
+          onOpenSession={(id) => void s.openSession(id)}
+          onDeleteSession={s.deleteSession}
           onOpenLibraryScope={(scope) => void s.openLibraryScope(scope)}
           onCreateCollection={s.createCollection}
           onRenameCollection={s.renameCollection}
           onDeleteCollection={s.deleteCollection}
-          onDeleteAsset={(id) => s.deleteAsset(id, true)}
           onRevealCollection={(id) => void s.revealInExplorer({ collectionId: id })}
         />
       )}
@@ -117,9 +136,12 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
         <div className="flex min-w-0 flex-1 flex-col">
           <StudioCanvas
             activeAsset={s.activeAsset}
+            activeModelLabel={activeModelLabel}
             sessionAssets={s.sessionAssets}
             compareBeforeAsset={s.compareBeforeAsset}
             compareEnabled={s.compareEnabled}
+            pendingEditDecision={s.pendingEditDecision}
+            jobPreviewDataUrl={s.jobPreviewDataUrl}
             collections={s.collections}
             activeTool={s.activeTool}
             cutoutBg={s.cutoutBg}
@@ -142,6 +164,11 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             onOutpaintSpecChange={s.setPendingOutpaint}
             onApplyOutpaint={(spec) => void s.runEditImage({ outpaint: spec })}
             onToggleCompare={() => s.setCompareEnabled(!s.compareEnabled)}
+            onAcceptEdit={s.acceptEditDecision}
+            onRevertEdit={() => s.revertEditDecision()}
+            onUndoPreviousVersion={() => {
+              if (s.compareBeforeAsset) s.selectLineageVersion(s.compareBeforeAsset);
+            }}
             onChangeCutoutBg={s.setCutoutBg}
             onMoveAsset={(id, cid) => void s.moveAsset(id, cid)}
             onRevealAsset={(id) => void s.revealInExplorer({ assetId: id })}
@@ -172,6 +199,8 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             seedLocked={s.seedLocked}
             denoiseStrength={s.denoiseStrength}
             featherPx={s.featherPx}
+            activeAsset={s.activeAsset}
+            referenceAsset={s.referenceAsset}
             hasActiveAsset={s.activeAsset !== null}
             isAnnotating={s.activeTool === "annotate"}
             isOutpainting={s.activeTool === "outpaint"}
@@ -194,7 +223,9 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             onSetDenoiseStrength={s.setDenoiseStrength}
             onSetFeatherPx={s.setFeatherPx}
             onResetDefaults={s.resetModelDefaults}
-            onPickReference={() => void pickImageAndImport()}
+            onPickReference={() => void pickReferenceImage()}
+            onClearReference={() => s.setReferenceAsset(null)}
+            onImportBase={() => void pickImageAndImport()}
             onOpenImageModels={() => onOpenImageModels?.()}
             onEnhancePrompt={() =>
               void s.enhancePrompt(

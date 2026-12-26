@@ -26,6 +26,8 @@
   "shell": {
     "toggleSidebar": "展開／收合側邊欄",
     "openRuntimeDrawer": "開啟模型啟動與規劃面板",
+    "studioIdleTooltip": "創作工坊模型常駐中（{{mins}}:{{secs}} 後自動釋放 GPU）",
+    "releaseGpu": "立即釋放 GPU 記憶體",
     "minimize": "最小化",
     "maximize": "最大化",
     "restore": "還原",
@@ -449,6 +451,12 @@
     "studioRootDesc": "所有生成與修圖作品及其真實專案子資料夾將同步儲存在此目錄。",
     "studioAutoUnload": "執行重度工坊任務時自動釋放 LLM 顯存",
     "studioAutoUnloadDesc": "在啟動文生圖、改圖或圖片擴展前自動卸載閒置中的對話模型，避免整合顯卡或低顯存環境發生 OOM。",
+    "studioIdleUnload": "創作工坊 GPU 自動釋放",
+    "studioIdleUnloadDesc": "無繼續生圖時自動卸載常駐的 sd-server，把 GPU 與共享記憶體完整還給其他軟體。",
+    "studioIdleImmediate": "立即釋放（每次算完即卸載）",
+    "studioIdleMinutes": "閒置 {{count}} 分鐘後釋放",
+    "studioIdleMinutesRec": "閒置 {{count}} 分鐘後釋放（推薦）",
+    "studioIdleNever": "不自動釋放",
     "minimizeToTray": "關閉視窗時縮小至系統匣常駐",
     "minimizeToTrayDesc": "安靜留在背景作為 Claude Code、OpenCode、Cursor 的本機 API 底座，右鍵可隨時卸載或結束。",
     "hfToken": "可選 HuggingFace Token（僅存於本機）",
@@ -513,11 +521,14 @@
     "emptyDesc": "拖放圖片或按 Ctrl+V 貼上截圖即可立即執行去背、魔術橡皮擦、2x/4x 放大與快修；100% 本機免費、無浮水印。",
     "importImage": "匯入圖片",
     "dropToImport": "放開以匯入圖片至畫布",
-    "promptPlaceholder": "描述想生成的畫面（Sprint D3 接入 sd.cpp 後開放文生圖）...",
+    "promptPlaceholder": "描述想生成的畫面內容、風格、光線與構圖...",
     "promptPlaceholderEdit": "輸入想修改的指令（例如：把背景換成東京秋天街頭）...",
+    "promptPlaceholderImg2Img": "描述要重繪的風格或畫面方向（會參考目前畫布構圖重新繪製）...",
     "promptPlaceholderMask": "留空可直接執行一鍵消除，或輸入局部修改指令...",
     "promptPlaceholderOutpaint": "選填延伸畫面描述，留空則自動延續原圖背景與光影...",
     "attachRef": "參考圖",
+    "replaceBase": "換圖",
+    "batchOption": "{{count}} 張",
     "aspectRatio": "畫幅比例",
     "advancedParams": "進階參數",
     "enhancePrompt": "LLM 優化",
@@ -526,6 +537,22 @@
       "fast": "快速草圖",
       "balanced": "標準均衡",
       "high": "精細高品質"
+    },
+    "qualityDesc": {
+      "fast": "較小尺寸與較少步數，適合快速構圖測試",
+      "balanced": "維持模型建議尺寸與步數，速度畫質均衡",
+      "high": "提高解析度與推理步數，細節更紮實（較慢）"
+    },
+    "img2imgBar": {
+      "label": "以目前畫布為底圖重繪",
+      "strength": "重繪幅度",
+      "subtle": "微調 40%",
+      "balanced": "均衡 70%",
+      "strong": "大改 85%"
+    },
+    "toolEngineHint": {
+      "annotate": "留空直接送出＝LaMa-ONNX 魔術橡皮擦（去物）｜輸入文字＝使用 {{model}} 局部重繪",
+      "outpaint": "圖片擴展將使用 {{model}} 補全外框，並完整保留中央原圖像素"
     },
     "tools": {
       "inpaint": "局部標註",
@@ -658,7 +685,38 @@
     },
     "mode": {
       "generate": "產新圖",
-      "edit": "改這張圖"
+      "edit": "指令改圖",
+      "img2img": "圖生圖重繪"
+    },
+    "newCreation": "新創作",
+    "sessionsTitle": "創作紀錄",
+    "sessionsEmpty": "尚未建立創作紀錄",
+    "sessionAssetCount": "{{count}} 張作品",
+    "deleteSessionTitle": "刪除創作紀錄",
+    "deleteSessionDesc": "將從左側清單移除「{{title}}」（裡面的圖片仍會安全保留在素材庫）。",
+    "importBase": "匯入底圖",
+    "refImageChip": "參考圖",
+    "capability": {
+      "t2i": "文生圖",
+      "edit": "指令改圖",
+      "hybrid": "生圖＋改圖"
+    },
+    "capabilityHelp": {
+      "t2i": "擅長從文字從零生成新圖；對既有圖片僅支援構圖／風格重繪（Img2Img），無法精準保留細節改衣換物。",
+      "edit": "專用指令修圖模型，內建視覺理解，適合用一句話精準修改既有圖片細節或雙圖融合。",
+      "hybrid": "同時擅長文生圖與原生指令改圖，一套模型就能包辦從零創作與精準修圖。"
+    },
+    "capabilityHint": {
+      "editNeedsBase": "此模型為專用改圖模型，請先點「匯入底圖」或切換為文生圖／雙能模型。",
+      "t2iImg2ImgNote": "目前為文生圖模型，僅支援構圖／風格重繪；如需精準局部指令修圖，建議安裝 FLUX.2 [klein] 4B 或 Qwen-Image-Edit。"
+    },
+    "decision": {
+      "before": "之前",
+      "after": "現在",
+      "acceptNew": "採用新版",
+      "revertOriginal": "放棄並回到原圖",
+      "undoToPrevious": "還原至上一版本",
+      "undoShort": "回到上一版"
     },
     "backToCanvas": "返回創作畫布",
     "openInCanvas": "在畫布開啟",
@@ -711,6 +769,7 @@
       "installedBadge": "已安裝",
       "downloadMore": "前往下載圖像模型",
       "downloadMoreShort": "下載更多模型...",
+      "downloadEditCta": "前往下載改圖模型",
       "noneInstalledAction": "前往下載生圖模型"
     },
     "catalog": {

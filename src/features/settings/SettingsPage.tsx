@@ -20,6 +20,7 @@ export function SettingsPage() {
     managedModelsDir,
     studioRoot,
     studioAutoUnloadLlm,
+    studioIdleUnloadMinutes,
     minimizeToTray,
     hfTokenSet,
     setTheme,
@@ -29,6 +30,7 @@ export function SettingsPage() {
     setManagedModelsDir,
     setStudioRoot,
     setStudioAutoUnloadLlm,
+    setStudioIdleUnloadMinutes,
     setMinimizeToTray,
     setHfToken,
   } = useAppStore();
@@ -230,6 +232,26 @@ export function SettingsPage() {
             </div>
           </label>
 
+          <label className="grid gap-1.5 text-xs sm:max-w-xs">
+            <span className="font-medium text-[var(--text-primary)]">
+              {t("settings.studioIdleUnload")}
+            </span>
+            <select
+              value={studioIdleUnloadMinutes}
+              onChange={(e) => void setStudioIdleUnloadMinutes(Number(e.target.value))}
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs outline-none"
+            >
+              <option value={0}>{t("settings.studioIdleImmediate")}</option>
+              <option value={2}>{t("settings.studioIdleMinutes", { count: 2 })}</option>
+              <option value={5}>{t("settings.studioIdleMinutesRec", { count: 5 })}</option>
+              <option value={10}>{t("settings.studioIdleMinutes", { count: 10 })}</option>
+              <option value={-1}>{t("settings.studioIdleNever")}</option>
+            </select>
+            <span className="text-[var(--text-muted)]">
+              {t("settings.studioIdleUnloadDesc")}
+            </span>
+          </label>
+
           <label className="flex items-start gap-2.5 text-xs cursor-pointer">
             <input
               type="checkbox"
@@ -305,7 +327,7 @@ export function SettingsPage() {
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   {t("settings.aboutTitle")}
                 </h3>
-                <Badge className="font-mono">v0.2.2</Badge>
+                <Badge className="font-mono">v0.2.3</Badge>
                 <Badge>Apache-2.0</Badge>
               </div>
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">

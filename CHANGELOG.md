@@ -5,6 +5,32 @@ All notable changes to OpenLoom are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-26
+
+**Studio 2.0**: hot-resident `sd-server` acceleration with progressive live previews, unified bidirectional LLM/Studio GPU arbitration with automatic idle release, model capability labels & filters (`T2I` / `Edit` / `Hybrid`) with real `-r` reference image attachment, left-sidebar **Creation Sessions**, Canvas-native **Before vs After** edit decision controls, and custom Bento prompt-bar popovers.
+
+### Added
+- **Hot-Resident `sd-server` Engine & Progressive Live Preview**:
+  - New `SdServerManager` (`127.0.0.1:11437`) keeping Studio models warm across consecutive generations with `--mmap`, `--conv-direct auto`, `--conditioning-cache-size 16`, P-Core `-t`, and `--weight-residency-ttl` — probing `/v1/models`, nesting `<sd_cpp_extra_args>.sample_params` (`sample_steps`, `sample_method`, `guidance.txt_cfg`), logging structured timing metrics, and seamlessly falling back to `sd-cli`.
+  - `sd-cli` runs with `--preview proj --preview-interval 1` streaming progressive base64 previews (`studio://job-preview`) directly into `GeneratingStage`.
+- **Unified Bidirectional GPU Arbiter & Auto-Release**:
+  - Starting an LLM automatically unloads any resident `sd-server` (and starting a heavy Studio job unloads idle `llama-server`).
+  - Configurable `studio_idle_unload_minutes` in Settings (`Immediate` / `2m` / `5m` [default] / `10m` / `Never`), System Tray unload, and clean process exit termination.
+  - Upgraded topbar GPU status pill showing `LLM · <model>`, `Studio · <model>` (with remaining idle countdown and 1-click GPU release button), or `Idle`.
+- **Model Capability Awareness & Honest Reference Images**:
+  - Pure `classify_studio_capability` (`t2i` | `edit` | `hybrid`) exposed across `openloom-core`, Model Hub rankings/search/library, and Studio prompt bar.
+  - Capability filter pills (`All | Text-to-Image | Instruction Edit | T2I + Edit`) inside `ImageRankingsBoard`.
+  - Prompt bar auto-switches to an installed Edit/Hybrid model when entering edit mode, labels pure T2I editing honestly as **Img2Img** with a base-image thumbnail strip + quick denoise presets (`40% / 70% / 85%`) + direct **Install an Edit Model** link, keeps **Import / Replace Base** always visible, and shows **Reference Image** only when the active model natively supports `-r`.
+  - **Annotate** and **Outpaint** display subtle engine-hint pills clarifying `LaMa-ONNX` vs active image model routing.
+- **Custom Bento `SelectPopover` & Active Quality Presets**:
+  - Replaced native OS `<select>` menus in the Studio prompt bar with reusable dark/light Bento `SelectPopover` controls (`placement="top"`, right-alignment support).
+  - Wired **Fast Draft / Balanced / High Quality** presets to real width, height, and step calculations.
+- **Creation Sessions & Canvas Before/After Decision**:
+  - New SQLite migration `0004_studio_sessions.sql` grouping creations and imported images into left-sidebar **Sessions** (aligned with Chat sidebar; empty sessions are automatically pruned, and deleting a session preserves its assets in Library).
+  - Editing an image opens **Before vs After** automatically on Canvas with explicit **Keep New** and **Discard & Revert** actions (plus an unobtrusive **Previous Version** shortcut after accepting).
+- **Developer Visual Verification Utilities**:
+  - Added dev-only Vite browser preview fixture (`src/core/dev/previewFixture.ts`, stripped from production builds) and Windows desktop capture helper (`scripts/capture-window.ps1`).
+
 ## [0.2.2] - 2026-12-25
 
 **Expanded Image Ecosystem, Normalized Model Hub & Studio Polish**: grows the Studio Catalog and live LMArena Image & Edit rankings board from 3 to **11 ungated, verified open-weight models** (14 Studio catalog kits), normalizes the Model Hub across domains, adds resumable Studio download startup hydration with full disk cleanup, and delivers live `sd-cli` progress & smarter GPU offloading.

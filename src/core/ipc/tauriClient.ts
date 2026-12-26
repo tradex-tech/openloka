@@ -40,12 +40,15 @@ import type {
   StudioGenerateRequest,
   StudioJobDoneEvent,
   StudioJobErrorEvent,
+  StudioJobPreviewEvent,
   StudioJobProgressEvent,
   StudioMediaType,
   StudioModelRecord,
   StudioModelRole,
   StudioPromptMode,
   StudioRemoteModelResult,
+  StudioRuntimeStatus,
+  StudioSession,
   UpscalePreset,
 } from "@/core/types/ipc";
 
@@ -544,6 +547,24 @@ export const tauriClient = {
   studioEditImage(req: StudioEditRequest): Promise<string> {
     return callIpc<string>("studio_edit_image", { req });
   },
+  studioListSessions(): Promise<StudioSession[]> {
+    return callIpc<StudioSession[]>("studio_list_sessions");
+  },
+  studioCreateSession(title: string): Promise<StudioSession> {
+    return callIpc<StudioSession>("studio_create_session", { title });
+  },
+  studioDeleteSession(sessionId: string): Promise<void> {
+    return callIpc<void>("studio_delete_session", { sessionId });
+  },
+  studioListSessionAssets(sessionId: string): Promise<StudioAsset[]> {
+    return callIpc<StudioAsset[]>("studio_list_session_assets", { sessionId });
+  },
+  studioGetRuntimeStatus(): Promise<StudioRuntimeStatus> {
+    return callIpc<StudioRuntimeStatus>("studio_get_runtime_status");
+  },
+  studioUnloadRuntime(): Promise<void> {
+    return callIpc<void>("studio_unload_runtime");
+  },
 
   // Events
   listen<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
@@ -563,5 +584,11 @@ export const tauriClient = {
   },
   onStudioDownloadProgress(handler: (payload: StudioDownloadTask) => void): Promise<UnlistenFn> {
     return listen<StudioDownloadTask>("studio://download-progress", (e) => handler(e.payload));
+  },
+  onStudioJobPreview(handler: (payload: StudioJobPreviewEvent) => void): Promise<UnlistenFn> {
+    return listen<StudioJobPreviewEvent>("studio://job-preview", (e) => handler(e.payload));
+  },
+  onStudioRuntimeStatus(handler: (payload: StudioRuntimeStatus) => void): Promise<UnlistenFn> {
+    return listen<StudioRuntimeStatus>("studio://runtime-status", (e) => handler(e.payload));
   },
 };

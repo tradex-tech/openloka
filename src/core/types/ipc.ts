@@ -55,6 +55,7 @@ export type { StudioEngineStatus } from "./generated/StudioEngineStatus";
 export type { StudioGenerateRequest } from "./generated/StudioGenerateRequest";
 export type { StudioHardwareFit } from "./generated/StudioHardwareFit";
 export type { StudioMediaType } from "./generated/StudioMediaType";
+export type { StudioModelCapability } from "./generated/StudioModelCapability";
 export type { StudioModelProfile } from "./generated/StudioModelProfile";
 export type { StudioModelRecord } from "./generated/StudioModelRecord";
 export type { StudioModelRole } from "./generated/StudioModelRole";
@@ -63,6 +64,8 @@ export type { StudioOperation } from "./generated/StudioOperation";
 export type { StudioPromptMode } from "./generated/StudioPromptMode";
 export type { StudioQualityPreset } from "./generated/StudioQualityPreset";
 export type { StudioRemoteModelResult } from "./generated/StudioRemoteModelResult";
+export type { StudioRuntimeStatus } from "./generated/StudioRuntimeStatus";
+export type { StudioSession } from "./generated/StudioSession";
 
 import type { AppErrorPayload as GeneratedAppErrorPayload } from "./generated/AppErrorPayload";
 import type { PlanOverrides as GeneratedPlanOverrides } from "./generated/PlanOverrides";
@@ -100,4 +103,9 @@ export interface StudioJobErrorEvent {
 export interface StudioAssetsUpdatedEvent {
   collectionId?: string | null;
   rootAssetId?: string | null;
+}
+
+export interface StudioJobPreviewEvent {
+  jobId: string;
+  dataUrl: string;
 }

@@ -13,25 +13,25 @@ import {
 } from "lucide-react";
 import { Button } from "@/core/components/Button";
 import { Modal } from "@/core/components/Modal";
-import type { StudioAsset, StudioCollection } from "@/core/types/ipc";
+import type { StudioCollection, StudioSession } from "@/core/types/ipc";
 import { resolveAssetUrl } from "./studioUtils";
 
 interface StudioSidebarProps {
   viewMode: "canvas" | "library";
   libraryScope: string;
   collections: StudioCollection[];
+  sessions: StudioSession[];
+  activeSessionId: string | null;
   allAssetsCount: number;
   inboxCount: number;
   favoritesCount: number;
-  lineage: StudioAsset[];
-  activeAssetId: string | null;
   onNewCanvas: () => void;
-  onSelectLineageVersion: (asset: StudioAsset) => void;
+  onOpenSession: (sessionId: string) => void;
+  onDeleteSession: (sessionId: string) => Promise<void>;
   onOpenLibraryScope: (scope: string) => void;
   onCreateCollection: (name: string) => Promise<StudioCollection | null>;
   onRenameCollection: (id: string, name: string) => Promise<void>;
   onDeleteCollection: (id: string) => Promise<void>;
-  onDeleteAsset: (assetId: string) => Promise<void>;
   onRevealCollection: (id: string) => void;
 }
 
@@ -39,18 +39,18 @@ export function StudioSidebar({
   viewMode,
   libraryScope,
   collections,
+  sessions,
+  activeSessionId,
   allAssetsCount,
   inboxCount,
   favoritesCount,
-  lineage,
-  activeAssetId,
   onNewCanvas,
-  onSelectLineageVersion,
+  onOpenSession,
+  onDeleteSession,
   onOpenLibraryScope,
   onCreateCollection,
   onRenameCollection,
   onDeleteCollection,
-  onDeleteAsset,
   onRevealCollection,
 }: StudioSidebarProps) {
   const { t } = useTranslation();
@@ -59,7 +59,7 @@ export function StudioSidebar({
   const [nameDraft, setNameDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<StudioCollection | null>(null);
-  const [deleteAssetTarget, setDeleteAssetTarget] = useState<StudioAsset | null>(null);
+  const [deleteSessionTarget, setDeleteSessionTarget] = useState<StudioSession | null>(null);
 
   const openCreate = () => {
     setModalMode("create");
@@ -101,31 +101,31 @@ export function StudioSidebar({
           className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--cta)] px-3 py-2 text-xs font-medium text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
-          <span>{t("studio.newCanvas")}</span>
+          <span>{t("studio.newCreation")}</span>
         </button>
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-5">
-        {/* Upper: Current Version Lineage */}
+        {/* Upper: Recent Creation Sessions (aligned with Chat sidebar mental model) */}
         <section>
           <div className="mb-2 flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
             <History className="h-3.5 w-3.5" />
-            <span>{t("studio.lineageTitle")}</span>
+            <span>{t("studio.sessionsTitle")}</span>
           </div>
-          {lineage.length === 0 ? (
+          {sessions.length === 0 ? (
             <div className="rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-4 text-center text-xs text-[var(--text-muted)]">
-              {t("studio.lineageEmpty")}
+              {t("studio.sessionsEmpty")}
             </div>
           ) : (
             <ul className="space-y-1">
-              {[...lineage].reverse().map((item) => {
-                const active = viewMode === "canvas" && activeAssetId === item.id;
-                const thumbUrl = resolveAssetUrl(item.thumbPath ?? item.filePath);
+              {sessions.map((sess) => {
+                const active = viewMode === "canvas" && activeSessionId === sess.id;
+                const thumbUrl = resolveAssetUrl(sess.coverPath);
                 return (
-                  <li key={item.id} className="group relative">
+                  <li key={sess.id} className="group relative">
                     <button
                       type="button"
-                      onClick={() => onSelectLineageVersion(item)}
+                      onClick={() => onOpenSession(sess.id)}
                       className={`flex w-full items-center gap-2.5 rounded-lg border px-2 py-1.5 pr-7 text-left transition cursor-pointer ${
                         active
                           ? "border-[var(--accent)] bg-[var(--accent-soft)]/50 text-[var(--text-primary)]"
@@ -136,22 +136,17 @@ export function StudioSidebar({
                         {thumbUrl && (
                           <img
                             src={thumbUrl}
-                            alt={`V${item.versionIndex}`}
+                            alt={sess.title}
                             className="h-full w-full object-cover"
                           />
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-[var(--bg-well)] px-1 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--text-primary)]">
-                            V{item.versionIndex}
-                          </span>
-                          <span className="truncate text-xs font-medium text-[var(--text-primary)]">
-                            {t(`studio.ops.${item.operation}`)}
-                          </span>
+                        <div className="truncate text-xs font-medium text-[var(--text-primary)]">
+                          {sess.title}
                         </div>
                         <div className="truncate text-[10px] tabular-nums text-[var(--text-muted)]">
-                          {item.width} x {item.height}
+                          {t("studio.sessionAssetCount", { count: Number(sess.assetCount) })}
                         </div>
                       </div>
                     </button>
@@ -161,7 +156,7 @@ export function StudioSidebar({
                       aria-label={t("common.delete")}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setDeleteAssetTarget(item);
+                        setDeleteSessionTarget(sess);
                       }}
                       className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:bg-red-500/15 hover:text-red-500 group-hover:opacity-100 cursor-pointer"
                     >
@@ -369,27 +364,27 @@ export function StudioSidebar({
         </div>
       </Modal>
 
-      {/* Delete Asset Version Confirmation Modal */}
+      {/* Delete Creation Session Confirmation Modal (keeps assets in Library) */}
       <Modal
-        open={deleteAssetTarget !== null}
-        title={t("studio.deleteAssetTitle")}
-        onClose={() => setDeleteAssetTarget(null)}
+        open={deleteSessionTarget !== null}
+        title={t("studio.deleteSessionTitle")}
+        onClose={() => setDeleteSessionTarget(null)}
         closeLabel={t("common.close")}
       >
         <div className="space-y-4">
           <p className="text-sm text-[var(--text-secondary)]">
-            {t("studio.deleteAssetDesc")}
+            {t("studio.deleteSessionDesc", { title: deleteSessionTarget?.title ?? "" })}
           </p>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setDeleteAssetTarget(null)}>
+            <Button variant="secondary" onClick={() => setDeleteSessionTarget(null)}>
               {t("common.cancel")}
             </Button>
             <Button
               variant="danger"
               onClick={async () => {
-                const target = deleteAssetTarget;
-                setDeleteAssetTarget(null);
-                if (target) await onDeleteAsset(target.id);
+                const target = deleteSessionTarget;
+                setDeleteSessionTarget(null);
+                if (target) await onDeleteSession(target.id);
               }}
             >
               {t("common.delete")}

@@ -114,6 +114,8 @@ pub fn build_edit_invocation(
         output_path,
         flash_attention: true,
         offload_to_cpu: comp.contains_key("llm"),
+        threads: None,
+        preview_path: None,
     }
 }
 
@@ -200,7 +202,11 @@ pub async fn run_edit_image(
         .acquire_heavy_studio_slot(auto_unload, Arc::clone(sink))
         .await?;
 
+    // Release any resident `sd-server` before spawning `sd-cli` so they never coexist in VRAM.
+    studio.sd_server().unload(Some(sink)).await;
+
     let hw_snap = create_hardware_probe().snapshot().await.ok();
+    let threads = hw_snap.as_ref().map(|h| h.p_core_count.max(1));
     let sdcpp_dir = resolve_sdcpp_dir();
     let binary = match find_sdcpp_binary(&sdcpp_dir) {
         Some(b) => b,
@@ -236,6 +242,7 @@ pub async fn run_edit_image(
     let tmp_dir = std::env::temp_dir().join(format!("openloom_edit_{}", Uuid::new_v4().simple()));
     fs::create_dir_all(&tmp_dir)?;
     let tmp_out = tmp_dir.join("out.png");
+    let tmp_preview = tmp_dir.join("preview.png");
 
     let run_res: Result<(RgbaImage, StudioOperation, serde_json::Value), AppError> = async {
         if let Some(spec) = req.outpaint {
@@ -275,6 +282,8 @@ pub async fn run_edit_image(
                 model.total_size_bytes,
                 hw_snap.as_ref(),
             );
+            inv.threads = threads;
+            inv.preview_path = Some(tmp_preview.clone());
             run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
 
             let gen_rgba = ImageReader::open(&tmp_out)
@@ -336,6 +345,8 @@ pub async fn run_edit_image(
                 model.total_size_bytes,
                 hw_snap.as_ref(),
             );
+            inv.threads = threads;
+            inv.preview_path = Some(tmp_preview.clone());
             run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
 
             let edited_roi = ImageReader::open(&tmp_out)
@@ -378,6 +389,8 @@ pub async fn run_edit_image(
                 model.total_size_bytes,
                 hw_snap.as_ref(),
             );
+            inv.threads = threads;
+            inv.preview_path = Some(tmp_preview.clone());
             run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
 
             let out_rgba = ImageReader::open(&tmp_out)
@@ -403,6 +416,13 @@ pub async fn run_edit_image(
     let _ = fs::remove_dir_all(&tmp_dir);
     let (final_rgba, operation, params_val) = run_res?;
     let (bytes, _) = encode_image_bytes(&final_rgba, "png", 100)?;
+    tracing::info!(
+        operation = ?operation,
+        model = %model.family,
+        steps,
+        elapsed_ms = start.elapsed().as_millis() as u64,
+        "Studio edit completed"
+    );
     studio.save_new_asset(
         store,
         parent.collection_id.as_deref(),

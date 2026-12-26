@@ -224,6 +224,63 @@ pub struct StudioModelRecord {
     pub created_at_ms: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "snake_case")]
+pub enum StudioModelCapability {
+    T2i,
+    Edit,
+    Hybrid,
+}
+
+/// Pure classifier mapping a Studio model family & role to its user-facing capability.
+pub fn classify_studio_capability(family: &str, role: StudioModelRole) -> StudioModelCapability {
+    let key = family.to_ascii_lowercase();
+    if key.contains("qwen-image-2.1")
+        || key.contains("qwen_image_2.1")
+        || key.contains("flux2")
+        || key.contains("flux-2")
+    {
+        StudioModelCapability::Hybrid
+    } else if role == StudioModelRole::Edit
+        || key.contains("qwen-image-edit")
+        || key.contains("qwen_image_edit")
+        || key.contains("kontext")
+    {
+        StudioModelCapability::Edit
+    } else {
+        StudioModelCapability::T2i
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "camelCase")]
+pub struct StudioSession {
+    pub id: String,
+    pub title: String,
+    pub asset_count: u64,
+    pub cover_path: Option<String>,
+    pub latest_prompt: Option<String>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "camelCase")]
+pub struct StudioRuntimeStatus {
+    pub active: bool,
+    pub busy: bool,
+    pub model_id: Option<String>,
+    pub model_name: Option<String>,
+    pub idle_seconds_remaining: Option<u64>,
+    pub backend: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
@@ -231,6 +288,8 @@ pub struct StudioModelRecord {
 pub struct StudioAsset {
     pub id: String,
     pub collection_id: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
     pub media_type: StudioMediaType,
     pub root_asset_id: String,
     pub parent_asset_id: Option<String>,
@@ -284,6 +343,8 @@ pub struct StudioGenerateRequest {
     pub batch_count: Option<u32>,
     pub denoise_strength: Option<f32>,
     pub collection_id: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -336,6 +397,7 @@ pub struct StudioModelProfile {
     pub supports_negative_prompt: bool,
     pub default_sampler: String,
     pub recommended_vram_gb: u32,
+    pub capability: StudioModelCapability,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -444,6 +506,12 @@ pub struct StudioEngineStatus {
 
 /// Returns golden default parameters for a Studio model family or filename.
 pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
+    let mut profile = match_studio_model_profile_inner(family_or_name);
+    profile.capability = classify_studio_capability(&profile.family, profile.role);
+    profile
+}
+
+fn match_studio_model_profile_inner(family_or_name: &str) -> StudioModelProfile {
     let key = family_or_name.to_ascii_lowercase();
 
     if key.contains("qwen-image-2.1") || key.contains("qwen_image_2.1") {
@@ -458,6 +526,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 10,
+            capability: StudioModelCapability::Hybrid,
         };
     }
 
@@ -473,6 +542,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 12,
+            capability: StudioModelCapability::Edit,
         };
     }
 
@@ -488,6 +558,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 12,
+            capability: StudioModelCapability::Edit,
         };
     }
 
@@ -503,6 +574,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 12,
+            capability: StudioModelCapability::T2i,
         };
     }
 
@@ -518,6 +590,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 12,
+            capability: StudioModelCapability::T2i,
         };
     }
 
@@ -536,6 +609,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 6,
+            capability: StudioModelCapability::Hybrid,
         };
     }
 
@@ -554,6 +628,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 10,
+            capability: StudioModelCapability::Hybrid,
         };
     }
 
@@ -569,6 +644,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 24,
+            capability: StudioModelCapability::Hybrid,
         };
     }
 
@@ -584,6 +660,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 10,
+            capability: StudioModelCapability::Edit,
         };
     }
 
@@ -599,6 +676,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 10,
+            capability: StudioModelCapability::T2i,
         };
     }
 
@@ -618,6 +696,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 10,
+            capability: StudioModelCapability::T2i,
         };
     }
 
@@ -633,6 +712,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler".to_string(),
             recommended_vram_gb: 8,
+            capability: StudioModelCapability::T2i,
         };
     }
 
@@ -648,6 +728,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "euler_a".to_string(),
             recommended_vram_gb: 6,
+            capability: StudioModelCapability::T2i,
         };
     }
 
@@ -663,6 +744,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: true,
             default_sampler: "euler_a".to_string(),
             recommended_vram_gb: 8,
+            capability: StudioModelCapability::T2i,
         };
     }
 
@@ -683,6 +765,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "none".to_string(),
             recommended_vram_gb: 2,
+            capability: StudioModelCapability::Edit,
         };
     }
 
@@ -698,6 +781,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "none".to_string(),
             recommended_vram_gb: 2,
+            capability: StudioModelCapability::Edit,
         };
     }
 
@@ -713,6 +797,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
             supports_negative_prompt: false,
             default_sampler: "none".to_string(),
             recommended_vram_gb: 2,
+            capability: StudioModelCapability::Edit,
         };
     }
 
@@ -727,6 +812,7 @@ pub fn match_studio_model_profile(family_or_name: &str) -> StudioModelProfile {
         supports_negative_prompt: true,
         default_sampler: "euler".to_string(),
         recommended_vram_gb: 8,
+        capability: StudioModelCapability::T2i,
     }
 }
 
@@ -1117,6 +1203,34 @@ mod tests {
         assert_eq!(
             vid_cpu.warning_code.as_deref(),
             Some("WARN_VIDEO_LOW_HARDWARE")
+        );
+    }
+
+    #[test]
+    fn classifies_studio_model_capabilities_accurately() {
+        assert_eq!(
+            classify_studio_capability("qwen-image-2.1", StudioModelRole::T2i),
+            StudioModelCapability::Hybrid
+        );
+        assert_eq!(
+            classify_studio_capability("flux2-klein-4b", StudioModelRole::T2i),
+            StudioModelCapability::Hybrid
+        );
+        assert_eq!(
+            classify_studio_capability("qwen-image-edit-2511", StudioModelRole::Edit),
+            StudioModelCapability::Edit
+        );
+        assert_eq!(
+            classify_studio_capability("flux1-kontext-dev", StudioModelRole::Edit),
+            StudioModelCapability::Edit
+        );
+        assert_eq!(
+            classify_studio_capability("z-image-turbo", StudioModelRole::T2i),
+            StudioModelCapability::T2i
+        );
+        assert_eq!(
+            classify_studio_capability("qwen-image-2512", StudioModelRole::T2i),
+            StudioModelCapability::T2i
         );
     }
 }

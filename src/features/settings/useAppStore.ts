@@ -24,6 +24,7 @@ interface AppState {
   managedModelsDir: string;
   studioRoot: string;
   studioAutoUnloadLlm: boolean;
+  studioIdleUnloadMinutes: number;
   minimizeToTray: boolean;
   hfTokenSet: boolean;
   initialized: boolean;
@@ -35,6 +36,7 @@ interface AppState {
   setManagedModelsDir: (dir: string) => Promise<void>;
   setStudioRoot: (dir: string) => Promise<void>;
   setStudioAutoUnloadLlm: (enabled: boolean) => Promise<void>;
+  setStudioIdleUnloadMinutes: (minutes: number) => Promise<void>;
   setMinimizeToTray: (enabled: boolean) => Promise<void>;
   setHfToken: (token: string) => Promise<void>;
 }
@@ -53,6 +55,7 @@ export const useAppStore = create<AppState>((set) => ({
   managedModelsDir: "",
   studioRoot: "",
   studioAutoUnloadLlm: true,
+  studioIdleUnloadMinutes: 5,
   minimizeToTray: false,
   hfTokenSet: false,
   initialized: false,
@@ -94,6 +97,11 @@ export const useAppStore = create<AppState>((set) => ({
         typeof settings.managed_models_dir === "string" ? settings.managed_models_dir : "";
       const studioRoot = typeof settings.studio_root === "string" ? settings.studio_root : "";
       const studioAutoUnloadLlm = settings.studio_auto_unload_llm !== false;
+      const rawStudioIdle = settings.studio_idle_unload_minutes;
+      const studioIdleUnloadMinutes =
+        typeof rawStudioIdle === "number" && Number.isFinite(rawStudioIdle)
+          ? Math.round(rawStudioIdle)
+          : 5;
       const minimizeToTray = settings.minimize_to_tray === true;
       const hfTokenSet =
         typeof settings.hf_token === "string" && settings.hf_token.trim().length > 0;
@@ -106,6 +114,7 @@ export const useAppStore = create<AppState>((set) => ({
         managedModelsDir,
         studioRoot,
         studioAutoUnloadLlm,
+        studioIdleUnloadMinutes,
         minimizeToTray,
         hfTokenSet,
         initialized: true,
@@ -176,6 +185,15 @@ export const useAppStore = create<AppState>((set) => ({
     set({ studioAutoUnloadLlm });
     try {
       await tauriClient.setSetting("studio_auto_unload_llm", studioAutoUnloadLlm);
+    } catch {
+      // ignore
+    }
+  },
+
+  setStudioIdleUnloadMinutes: async (studioIdleUnloadMinutes) => {
+    set({ studioIdleUnloadMinutes });
+    try {
+      await tauriClient.setSetting("studio_idle_unload_minutes", studioIdleUnloadMinutes);
     } catch {
       // ignore
     }

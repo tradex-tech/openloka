@@ -43,7 +43,18 @@ export function AppLayout({
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
   const runtimeStatus = useRuntimeStore((s) => s.status);
+  const studioStatus = useRuntimeStore((s) => s.studioStatus);
+  const refreshStudioStatus = useRuntimeStore((s) => s.refreshStudioStatus);
+  const unloadStudioRuntime = useRuntimeStore((s) => s.unloadStudioRuntime);
   const [isMaximized, setIsMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!studioStatus.active || !isTauri()) return undefined;
+    const id = window.setInterval(() => {
+      void refreshStudioStatus();
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [studioStatus.active, refreshStudioStatus]);
 
   useEffect(() => {
     if (!isTauri()) return undefined;
@@ -111,17 +122,31 @@ export function AppLayout({
   const isRunning = runtimeStatus.state === "running";
   const isBusy =
     runtimeStatus.state === "starting" || runtimeStatus.state === "falling_back";
+  const isStudioResident = !isRunning && !isBusy && studioStatus.active;
 
   const statusDotClass = isRunning
     ? "bg-emerald-500"
-    : isBusy
+    : isBusy || studioStatus.busy
       ? "bg-amber-500 animate-pulse"
-      : runtimeStatus.state === "error"
-        ? "bg-red-500"
-        : "bg-slate-400";
+      : isStudioResident
+        ? "bg-sky-500"
+        : runtimeStatus.state === "error"
+          ? "bg-red-500"
+          : "bg-slate-400";
 
-  const activePillText =
-    runtimeStatus.activeModelName ?? t(`planner.state.${runtimeStatus.state}`);
+  const activePillText = isRunning || isBusy
+    ? `LLM · ${runtimeStatus.activeModelName ?? t(`planner.state.${runtimeStatus.state}`)}`
+    : isStudioResident
+      ? `Studio · ${studioStatus.modelName ?? "sd-server"}`
+      : t(`planner.state.${runtimeStatus.state}`);
+
+  const studioIdleHint =
+    isStudioResident && studioStatus.idleSecondsRemaining !== null
+      ? t("shell.studioIdleTooltip", {
+          mins: Math.floor(Number(studioStatus.idleSecondsRemaining) / 60),
+          secs: String(Number(studioStatus.idleSecondsRemaining) % 60).padStart(2, "0"),
+        })
+      : t("shell.openRuntimeDrawer");
 
   return (
     <div
@@ -161,7 +186,7 @@ export function AppLayout({
               {t("app.name")}
             </span>
             <span className="hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--text-muted)] sm:inline-flex">
-              v0.2.2
+              v0.2.3
             </span>
           </button>
         </div>
@@ -196,20 +221,37 @@ export function AppLayout({
         {/* Right: Active Model Pill + Theme + Settings + Native-Feel Window Controls */}
         <div data-tauri-drag-region className="flex h-full shrink-0 items-center">
           <div data-tauri-drag-region className="flex items-center gap-1 pr-1.5">
-            <button
-              type="button"
-              onClick={onOpenLauncher}
-              title={t("shell.openRuntimeDrawer")}
-              className={`inline-flex max-w-[175px] items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+            <div
+              className={`inline-flex max-w-[240px] items-center rounded-full border text-xs font-medium whitespace-nowrap transition ${
                 isRunning
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-[var(--text-primary)] hover:bg-emerald-500/15"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:bg-[var(--bg-well)] hover:text-[var(--text-primary)]"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-[var(--text-primary)]"
+                  : isStudioResident
+                    ? "border-sky-500/30 bg-sky-500/10 text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)]"
               }`}
             >
-              <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`} />
-              <span className="truncate">{activePillText}</span>
-              <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
-            </button>
+              <button
+                type="button"
+                onClick={onOpenLauncher}
+                title={isStudioResident ? studioIdleHint : t("shell.openRuntimeDrawer")}
+                className="inline-flex min-w-0 items-center gap-2 rounded-full px-2.5 py-1 hover:opacity-85 cursor-pointer"
+              >
+                <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`} />
+                <span className="truncate">{activePillText}</span>
+                {!isStudioResident && <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />}
+              </button>
+              {isStudioResident && !studioStatus.busy && (
+                <button
+                  type="button"
+                  onClick={() => void unloadStudioRuntime()}
+                  title={t("shell.releaseGpu")}
+                  aria-label={t("shell.releaseGpu")}
+                  className="mr-1 rounded-full p-0.5 text-[var(--text-secondary)] transition hover:bg-red-500/15 hover:text-red-500 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
 
             <button
               type="button"

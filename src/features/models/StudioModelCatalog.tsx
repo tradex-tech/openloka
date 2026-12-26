@@ -35,6 +35,10 @@ import { ActiveDownloadButton, findActiveStudioTask } from "./downloadMatch";
 import { EngineStatusToolbar } from "./EngineStatusToolbar";
 import { ImageRankingsBoard } from "./ModelRankingsBoard";
 import { basenameOf, formatDownloads } from "./groupResults";
+import {
+  getStudioModelCapability,
+  StudioCapabilityBadge,
+} from "./studioCapability";
 
 interface StudioModelCatalogProps {
   mode: "local" | "discover";
@@ -402,7 +406,9 @@ export function StudioModelCatalog({
                         <span className="truncate text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
                           {m.displayName}
                         </span>
-                        <Badge>{m.role}</Badge>
+                        <StudioCapabilityBadge
+                          capability={getStudioModelCapability(m.family, m.role)}
+                        />
                         {m.quantLabel && <QuantBadge label={m.quantLabel} />}
                         <span className="tabular-nums text-[var(--text-muted)]">
                           {formatBytesCompact(Number(m.totalSizeBytes))}
@@ -531,6 +537,12 @@ export function StudioModelCatalog({
                           <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                             {group.repoName}
                           </h3>
+                          <StudioCapabilityBadge
+                            capability={getStudioModelCapability(
+                              group.bestItem.family,
+                              group.bestItem.role,
+                            )}
+                          />
                           <span className="whitespace-nowrap text-xs tabular-nums text-[var(--text-muted)]">
                             {t("models.downloadsCount", {
                               count: formatDownloads(group.downloads),

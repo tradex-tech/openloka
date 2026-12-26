@@ -10,7 +10,7 @@ use openloom_core::{
     AppError, BackendKind, DownloadStatus, HardwareSnapshot, MirrorId, QuickEditOps, StudioAsset,
     StudioCatalogItem, StudioCollection, StudioDownloadTask, StudioEditRequest, StudioEngineStatus,
     StudioGenerateRequest, StudioMediaType, StudioModelRecord, StudioModelRole, StudioOperation,
-    StudioPromptMode, StudioRemoteModelResult,
+    StudioPromptMode, StudioRemoteModelResult, StudioRuntimeStatus, StudioSession,
 };
 use serde_json::json;
 use tokio::sync::Mutex;
@@ -35,6 +35,7 @@ use crate::studio::onnx_bg::run_remove_background;
 use crate::studio::onnx_erase::run_erase_object;
 use crate::studio::onnx_runtime::{ensure_onnx_dylib, resolve_onnx_dir};
 use crate::studio::prompt_enhance::enhance_studio_prompt;
+use crate::studio::sd_server::SdServerManager;
 use crate::studio::sdcpp::{
     get_sdcpp_status, import_sdcpp_zip as import_sdcpp_zip_impl, install_sdcpp_release,
     resolve_sdcpp_dir,
@@ -66,6 +67,7 @@ pub struct StudioService {
     active_pauses: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     download_tasks: Arc<std::sync::Mutex<HashMap<String, StudioDownloadTask>>>,
     download_specs: Arc<std::sync::Mutex<HashMap<String, StudioDownloadSpec>>>,
+    sd_server: SdServerManager,
 }
 
 impl Default for StudioService {
@@ -81,7 +83,51 @@ impl StudioService {
             active_pauses: Arc::new(Mutex::new(HashMap::new())),
             download_tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             download_specs: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            sd_server: SdServerManager::new(),
         }
+    }
+
+    pub fn sd_server(&self) -> &SdServerManager {
+        &self.sd_server
+    }
+
+    pub async fn get_runtime_status(&self) -> StudioRuntimeStatus {
+        self.sd_server.status().await
+    }
+
+    pub async fn unload_runtime(&self, sink: &Arc<dyn EventSink>) {
+        self.sd_server.unload(Some(sink)).await;
+    }
+
+    pub fn studio_idle_unload_minutes(&self, store: &Store) -> i64 {
+        store
+            .get_setting("studio_idle_unload_minutes")
+            .ok()
+            .flatten()
+            .and_then(|v| v.as_i64())
+            .unwrap_or(5)
+    }
+
+    // ── Studio Sessions (Left Sidebar History) ───────────────────────────────
+
+    pub fn list_sessions(&self, store: &Store) -> Result<Vec<StudioSession>, AppError> {
+        store.list_studio_sessions()
+    }
+
+    pub fn create_session(&self, store: &Store, title: &str) -> Result<StudioSession, AppError> {
+        store.create_studio_session(title)
+    }
+
+    pub fn delete_session(&self, store: &Store, session_id: &str) -> Result<(), AppError> {
+        store.delete_studio_session(session_id)
+    }
+
+    pub fn list_session_assets(
+        &self,
+        store: &Store,
+        session_id: &str,
+    ) -> Result<Vec<StudioAsset>, AppError> {
+        store.list_studio_session_assets(session_id)
     }
 
     pub fn list_download_tasks(&self) -> Vec<StudioDownloadTask> {
@@ -717,9 +763,17 @@ impl StudioService {
             .extension()
             .and_then(|s| s.to_str())
             .unwrap_or("png");
-        self.save_new_asset(
+        let title = source_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Imported Image");
+        let sess_id = store.create_studio_session(title).ok().map(|s| s.id);
+        self.save_new_asset_in_session(
             store,
             collection_id,
+            sess_id.as_deref(),
             None,
             StudioOperation::Import,
             &bytes,
@@ -752,9 +806,14 @@ impl StudioService {
             bytes_base64,
             mime_type,
         )?;
+        let sess_id = store
+            .create_studio_session("Imported Image")
+            .ok()
+            .map(|s| s.id);
         let asset = StudioAsset {
             id: id.clone(),
             collection_id: collection_id.map(str::to_string),
+            session_id: sess_id.clone(),
             media_type: StudioMediaType::Image,
             root_asset_id: id,
             parent_asset_id: None,
@@ -778,6 +837,9 @@ impl StudioService {
             created_at_ms: current_timestamp_ms(),
         };
         store.insert_studio_asset(&asset)?;
+        if let Some(sid) = sess_id.as_deref() {
+            let _ = store.touch_studio_session(sid, None);
+        }
         Ok(asset)
     }
 
@@ -842,6 +904,40 @@ impl StudioService {
         params_json: &str,
         elapsed_ms: Option<i64>,
     ) -> Result<StudioAsset, AppError> {
+        self.save_new_asset_in_session(
+            store,
+            collection_id,
+            parent.and_then(|p| p.session_id.as_deref()),
+            parent,
+            operation,
+            bytes,
+            ext,
+            model_id,
+            prompt,
+            enhanced_prompt,
+            negative_prompt,
+            params_json,
+            elapsed_ms,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_new_asset_in_session(
+        &self,
+        store: &Store,
+        collection_id: Option<&str>,
+        session_id: Option<&str>,
+        parent: Option<&StudioAsset>,
+        operation: StudioOperation,
+        bytes: &[u8],
+        ext: &str,
+        model_id: Option<String>,
+        prompt: Option<String>,
+        enhanced_prompt: Option<String>,
+        negative_prompt: Option<String>,
+        params_json: &str,
+        elapsed_ms: Option<i64>,
+    ) -> Result<StudioAsset, AppError> {
         let root = self.studio_root(store);
         let folder = collection_id
             .and_then(|cid| store.get_studio_collection(cid).ok())
@@ -862,6 +958,7 @@ impl StudioService {
         let asset = StudioAsset {
             id,
             collection_id: collection_id.map(str::to_string),
+            session_id: session_id.map(str::to_string),
             media_type: StudioMediaType::Image,
             root_asset_id,
             parent_asset_id,
@@ -885,6 +982,9 @@ impl StudioService {
             created_at_ms: current_timestamp_ms(),
         };
         store.insert_studio_asset(&asset)?;
+        if let Some(sid) = session_id {
+            let _ = store.touch_studio_session(sid, asset.prompt.as_deref());
+        }
         Ok(asset)
     }
 

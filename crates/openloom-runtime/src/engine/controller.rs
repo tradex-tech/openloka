@@ -1,4 +1,6 @@
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,6 +20,11 @@ use crate::events::EventSink;
 use crate::hardware::create_hardware_probe;
 use crate::store::Store;
 
+/// Callback invoked before launching an LLM so external GPU holders (e.g. Studio `sd-server`)
+/// release VRAM cleanly without creating circular dependencies between services.
+pub type ExternalGpuReleaseFn =
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
 /// Coordinates model lifecycle, active process state, activity tracking, auto-wake, and idle auto-unload.
 #[derive(Clone)]
 pub struct RuntimeController {
@@ -33,6 +40,7 @@ pub struct RuntimeController {
     heavy_studio_lock: Arc<Mutex<()>>,
     in_flight: Arc<AtomicUsize>,
     upstream_override: Arc<Mutex<Option<String>>>,
+    external_gpu_release: Arc<Mutex<Option<ExternalGpuReleaseFn>>>,
 }
 
 impl RuntimeController {
@@ -50,7 +58,12 @@ impl RuntimeController {
             heavy_studio_lock: Arc::new(Mutex::new(())),
             in_flight: Arc::new(AtomicUsize::new(0)),
             upstream_override: Arc::new(Mutex::new(None)),
+            external_gpu_release: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub async fn set_external_gpu_release(&self, cb: ExternalGpuReleaseFn) {
+        *self.external_gpu_release.lock().await = Some(cb);
     }
 
     pub fn internal_port(&self) -> u16 {
@@ -266,6 +279,11 @@ impl RuntimeController {
         }
         let plan = compute_launch_plan(hw, &meta, overrides);
         let profile = plan.profile.clone();
+
+        // Release any resident external GPU engine (e.g. Studio `sd-server`) before spawning LLM.
+        if let Some(release_cb) = self.external_gpu_release.lock().await.clone() {
+            release_cb().await;
+        }
 
         {
             let mut st = self.status.lock().await;

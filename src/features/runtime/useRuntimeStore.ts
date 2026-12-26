@@ -1,6 +1,11 @@
 import { create } from "zustand";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
-import type { LaunchPlan, PlanOverrides, RuntimeStatus } from "@/core/types/ipc";
+import type {
+  LaunchPlan,
+  PlanOverrides,
+  RuntimeStatus,
+  StudioRuntimeStatus,
+} from "@/core/types/ipc";
 
 export interface FallbackNotice {
   level: number;
@@ -20,8 +25,18 @@ const INITIAL_STATUS: RuntimeStatus = {
   idleSecondsRemaining: null,
 };
 
+const INITIAL_STUDIO_STATUS: StudioRuntimeStatus = {
+  active: false,
+  busy: false,
+  modelId: null,
+  modelName: null,
+  idleSecondsRemaining: null,
+  backend: null,
+};
+
 interface RuntimeStoreState {
   status: RuntimeStatus;
+  studioStatus: StudioRuntimeStatus;
   selectedModelId: string;
   overrides: PlanOverrides;
   previewPlan: LaunchPlan | null;
@@ -33,6 +48,8 @@ interface RuntimeStoreState {
   setSelectedModelId: (modelId: string) => void;
   setOverrides: (next: PlanOverrides) => void;
   refreshStatus: () => Promise<void>;
+  refreshStudioStatus: () => Promise<void>;
+  unloadStudioRuntime: () => Promise<void>;
   recomputePlan: (modelId?: string, overrides?: PlanOverrides) => Promise<void>;
   startModel: (modelId?: string) => Promise<boolean>;
   stopModel: () => Promise<void>;
@@ -60,6 +77,7 @@ function errDetail(err: unknown): string | null {
 
 export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
   status: INITIAL_STATUS,
+  studioStatus: INITIAL_STUDIO_STATUS,
   selectedModelId: "",
   overrides: {},
   previewPlan: null,
@@ -96,6 +114,25 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
       }
     } catch {
       // ignore on cold startup outside Tauri
+    }
+    void get().refreshStudioStatus();
+  },
+
+  refreshStudioStatus: async () => {
+    try {
+      const studioStatus = await tauriClient.studioGetRuntimeStatus();
+      set({ studioStatus });
+    } catch {
+      // ignore outside Tauri
+    }
+  },
+
+  unloadStudioRuntime: async () => {
+    try {
+      await tauriClient.studioUnloadRuntime();
+      set({ studioStatus: INITIAL_STUDIO_STATUS });
+    } catch {
+      // ignore
     }
   },
 
@@ -149,9 +186,13 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
     const un2 = await tauriClient.listen<FallbackNotice>("runtime://fallback", (notice) => {
       set({ fallbackNotice: notice, previewPlan: notice.nextPlan });
     });
+    const un3 = await tauriClient.onStudioRuntimeStatus((studioStatus) => {
+      set({ studioStatus });
+    });
     return () => {
       un1();
       un2();
+      un3();
     };
   },
 }));

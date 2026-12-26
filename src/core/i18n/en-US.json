@@ -26,6 +26,8 @@
   "shell": {
     "toggleSidebar": "Toggle sidebar",
     "openRuntimeDrawer": "Open runtime & model launcher",
+    "studioIdleTooltip": "Studio model warm (auto-releases GPU in {{mins}}:{{secs}})",
+    "releaseGpu": "Release GPU memory now",
     "minimize": "Minimize",
     "maximize": "Maximize",
     "restore": "Restore",
@@ -449,6 +451,12 @@
     "studioRootDesc": "All generated and edited assets along with real project subfolders are stored here.",
     "studioAutoUnload": "Auto-unload idle LLM before heavy Studio jobs",
     "studioAutoUnloadDesc": "Unloads the idle chat model before text-to-image, instruction editing, or outpainting to prevent OOM on shared or limited VRAM.",
+    "studioIdleUnload": "Studio GPU Auto-Release",
+    "studioIdleUnloadDesc": "Automatically unloads the warm sd-server when idle to return GPU and shared memory to other apps.",
+    "studioIdleImmediate": "Immediate (unload after each job)",
+    "studioIdleMinutes": "Release after {{count}} min idle",
+    "studioIdleMinutesRec": "Release after {{count}} min idle (Recommended)",
+    "studioIdleNever": "Never auto-release",
     "minimizeToTray": "Minimize to System Tray on Close",
     "minimizeToTrayDesc": "Keep OpenLoom running quietly in the background as a local API base for Claude Code, OpenCode, and Cursor.",
     "hfToken": "Optional HuggingFace Token (Local Only)",
@@ -513,11 +521,14 @@
     "emptyDesc": "Drop an image or press Ctrl+V to paste a screenshot for instant cutout, LaMa erase, 2x/4x upscale, and quick edits. 100% free, no watermarks.",
     "importImage": "Import Image",
     "dropToImport": "Drop image to open on canvas",
-    "promptPlaceholder": "Describe an image to generate (enabled with sd.cpp in Sprint D3)...",
+    "promptPlaceholder": "Describe the image scene, style, lighting, and composition...",
     "promptPlaceholderEdit": "Describe how to edit this image...",
+    "promptPlaceholderImg2Img": "Describe the target style or direction (restyled from the current canvas composition)...",
     "promptPlaceholderMask": "Leave empty for one-click LaMa erase, or enter a local edit instruction...",
     "promptPlaceholderOutpaint": "Optional prompt for expanded borders (leave empty for seamless auto-continuation)...",
     "attachRef": "Reference",
+    "replaceBase": "Import Image",
+    "batchOption": "{{count}} image(s)",
     "aspectRatio": "Aspect Ratio",
     "advancedParams": "Parameters",
     "enhancePrompt": "LLM Enhance",
@@ -526,6 +537,22 @@
       "fast": "Fast Draft",
       "balanced": "Balanced",
       "high": "High Quality"
+    },
+    "qualityDesc": {
+      "fast": "Smaller size & fewer steps for quick drafts",
+      "balanced": "Model default size & steps",
+      "high": "Higher resolution & more steps (slower)"
+    },
+    "img2imgBar": {
+      "label": "Restyling current canvas image",
+      "strength": "Strength",
+      "subtle": "Subtle 40%",
+      "balanced": "Balanced 70%",
+      "strong": "Strong 85%"
+    },
+    "toolEngineHint": {
+      "annotate": "Empty prompt = LaMa-ONNX Magic Eraser | With prompt = Local inpaint via {{model}}",
+      "outpaint": "Outpainting expands borders via {{model}} while keeping original center pixels exact"
     },
     "tools": {
       "inpaint": "Annotate",
@@ -658,7 +685,38 @@
     },
     "mode": {
       "generate": "New Image",
-      "edit": "Edit This"
+      "edit": "Instruction Edit",
+      "img2img": "Img2Img Restyle"
+    },
+    "newCreation": "New Creation",
+    "sessionsTitle": "History",
+    "sessionsEmpty": "No creations yet",
+    "sessionAssetCount": "{{count}} item(s)",
+    "deleteSessionTitle": "Delete History Entry",
+    "deleteSessionDesc": "Removes \"{{title}}\" from the sidebar. Its images remain safely in your Library.",
+    "importBase": "Import Base",
+    "refImageChip": "Reference",
+    "capability": {
+      "t2i": "Text-to-Image",
+      "edit": "Instruction Edit",
+      "hybrid": "T2I + Edit"
+    },
+    "capabilityHelp": {
+      "t2i": "Generates new images from text. On existing images, supports style/composition restyling (Img2Img) rather than precise detail edits.",
+      "edit": "Dedicated vision-guided editing model for precise instruction-based edits and dual-image blending.",
+      "hybrid": "Handles both text-to-image creation and native instruction-based editing in one model."
+    },
+    "capabilityHint": {
+      "editNeedsBase": "This is an edit-only model. Import a base image first or switch to a T2I / Hybrid model.",
+      "t2iImg2ImgNote": "Using a Text-to-Image model for Img2Img restyling. For precise instruction edits, install FLUX.2 [klein] 4B or Qwen-Image-Edit."
+    },
+    "decision": {
+      "before": "Before",
+      "after": "After",
+      "acceptNew": "Keep New",
+      "revertOriginal": "Discard & Revert",
+      "undoToPrevious": "Revert to previous version",
+      "undoShort": "Previous"
     },
     "backToCanvas": "Back to Canvas",
     "openInCanvas": "Open in Canvas",
@@ -711,6 +769,7 @@
       "installedBadge": "Installed",
       "downloadMore": "Download more models",
       "downloadMoreShort": "Download more models...",
+      "downloadEditCta": "Install an Edit Model",
       "noneInstalledAction": "Download an image model"
     },
     "catalog": {

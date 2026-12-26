@@ -63,6 +63,9 @@ pub fn run() {
     let store_setup = store.clone();
     let dl_setup = downloader.clone();
     let studio_setup = studio.clone();
+    let studio_tray = studio.clone();
+    let studio_exit = studio.clone();
+    let runtime_setup = runtime.clone();
     let runtime_tray = runtime.clone();
     let store_close = store.clone();
 
@@ -113,6 +116,7 @@ pub fn run() {
                     .build()
                 {
                     let rt_menu = runtime_tray.clone();
+                    let st_menu = studio_tray.clone();
                     let mut builder = TrayIconBuilder::with_id("openloom-tray")
                         .menu(&menu)
                         .tooltip("OpenLoom — Local AI Runtime")
@@ -126,8 +130,10 @@ pub fn run() {
                             }
                             "unload" => {
                                 let rt = rt_menu.clone();
-                                let sink = Arc::new(TauriEventSink::new(app.clone()));
+                                let st = st_menu.clone();
+                                let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app.clone()));
                                 tauri::async_runtime::spawn(async move {
+                                    st.unload_runtime(&sink).await;
                                     let _ = rt.stop_model(sink).await;
                                 });
                             }
@@ -168,7 +174,18 @@ pub fn run() {
                 .get_gateway_config()
                 .unwrap_or((11435, None, 10));
             let auto_load = store_setup.get_gateway_auto_load();
+            let sink_release: Arc<dyn openloom_runtime::EventSink> = sink.clone();
+            let studio_release = studio_setup.clone();
             tauri::async_runtime::spawn(async move {
+                runtime_setup
+                    .set_external_gpu_release(Arc::new(move || {
+                        let st = studio_release.clone();
+                        let s = Arc::clone(&sink_release);
+                        Box::pin(async move {
+                            st.unload_runtime(&s).await;
+                        })
+                    }))
+                    .await;
                 if let Some(dir) = managed_dir {
                     dl_setup.discover_resumable_tasks(&dir).await;
                 }
@@ -279,12 +296,19 @@ pub fn run() {
             commands::studio::studio_enhance_prompt,
             commands::studio::studio_generate_image,
             commands::studio::studio_edit_image,
+            commands::studio::studio_list_sessions,
+            commands::studio::studio_create_session,
+            commands::studio::studio_delete_session,
+            commands::studio::studio_list_session_assets,
+            commands::studio::studio_get_runtime_status,
+            commands::studio::studio_unload_runtime,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLoom desktop application");
 
     app.run(move |_app_handle, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+            studio_exit.sd_server().kill_sync();
             exit_slot.kill_blocking();
         }
     });

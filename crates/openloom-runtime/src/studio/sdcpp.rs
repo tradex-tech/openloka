@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use openloom_core::fit::compute_hardware_budget;
 use openloom_core::{
     AppError, BackendKind, EngineKind, EngineReleaseInfo, HardwareSnapshot, StudioEngineStatus,
@@ -75,6 +76,23 @@ pub fn find_sdcpp_binary(dir: &Path) -> Option<PathBuf> {
         }
     }
     fallback
+}
+
+/// Recursively locates `sd-server.exe` / `sd-server` inside `dir`.
+pub fn find_sd_server_binary(dir: &Path) -> Option<PathBuf> {
+    if !dir.exists() {
+        return None;
+    }
+    for entry in WalkDir::new(dir).max_depth(4).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name == "sd-server.exe" || name == "sd-server" {
+            return Some(entry.into_path());
+        }
+    }
+    None
 }
 
 /// Reads installed `stable-diffusion.cpp` status from `install_dir`.
@@ -322,6 +340,8 @@ pub struct SdCppInvocation {
     pub output_path: PathBuf,
     pub flash_attention: bool,
     pub offload_to_cpu: bool,
+    pub threads: Option<usize>,
+    pub preview_path: Option<PathBuf>,
 }
 
 /// Returns `true` when `sd-cli` should pass `--offload-to-cpu` for LLM-encoded models.
@@ -435,6 +455,24 @@ pub fn build_sdcpp_args(inv: &SdCppInvocation) -> Vec<String> {
         args.push("--offload-to-cpu".to_string());
     }
 
+    args.push("--mmap".to_string());
+    args.push("--conv-direct".to_string());
+    args.push("auto".to_string());
+
+    if let Some(threads) = inv.threads.filter(|&t| t > 0) {
+        args.push("-t".to_string());
+        args.push(threads.to_string());
+    }
+
+    if let Some(preview) = &inv.preview_path {
+        args.push("--preview".to_string());
+        args.push("proj".to_string());
+        args.push("--preview-interval".to_string());
+        args.push("1".to_string());
+        args.push("--preview-path".to_string());
+        args.push(preview.to_string_lossy().into_owned());
+    }
+
     args.push("-o".to_string());
     args.push(inv.output_path.to_string_lossy().into_owned());
     args
@@ -504,37 +542,49 @@ pub fn detect_sdcpp_phase(line: &str) -> Option<&'static str> {
     }
 }
 
+/// Active job routing context shared with long-running `sd-server` pipe readers.
+#[derive(Clone, Debug)]
+pub struct SdJobContext {
+    pub job_id: String,
+    pub batch_item_index: usize,
+    pub batch_item_total: usize,
+}
+
 /// Streams a raw stdout/stderr pipe splitting on both `\r` and `\n` so tqdm-style
-/// carriage-return progress bars emitted by `sd-cli` update live instead of stalling.
-async fn stream_sdcpp_pipe<R: tokio::io::AsyncRead + Unpin>(
+/// carriage-return progress bars emitted by `sd-cli` / `sd-server` update live.
+pub(crate) async fn stream_sdcpp_pipe_dynamic<R: tokio::io::AsyncRead + Unpin>(
     mut reader: R,
     sink: Arc<dyn EventSink>,
-    job_id: String,
-    batch_item_index: usize,
-    batch_item_total: usize,
+    job_ctx: Arc<std::sync::Mutex<Option<SdJobContext>>>,
     log_buf: Arc<tokio::sync::Mutex<Vec<String>>>,
 ) {
     let mut chunk = [0u8; 4096];
     let mut pending: Vec<u8> = Vec::with_capacity(512);
     let mut last_emit = Instant::now() - PROGRESS_THROTTLE;
     let mut last_step: Option<u32> = None;
+    let mut last_job_id: Option<String> = None;
     let mut saw_step = false;
     let mut last_phase: Option<&'static str> = None;
 
-    let process_segment = |seg: &str,
-                           last_emit: &mut Instant,
-                           last_step: &mut Option<u32>,
-                           saw_step: &mut bool,
-                           last_phase: &mut Option<&'static str>| {
+    let mut process_segment = |seg: &str| -> bool {
+        let Some(ctx) = job_ctx.lock().ok().and_then(|g| g.clone()) else {
+            return false;
+        };
+        if last_job_id.as_deref() != Some(ctx.job_id.as_str()) {
+            last_job_id = Some(ctx.job_id.clone());
+            last_step = None;
+            saw_step = false;
+            last_phase = None;
+        }
         if let Some((cur, tot)) = parse_sdcpp_progress_line(seg) {
-            *saw_step = true;
-            let step_changed = *last_step != Some(cur);
+            saw_step = true;
+            let step_changed = last_step != Some(cur);
             if step_changed || last_emit.elapsed() >= PROGRESS_THROTTLE || cur == tot {
-                *last_step = Some(cur);
-                *last_emit = Instant::now();
+                last_step = Some(cur);
+                last_emit = Instant::now();
                 let item_frac = cur as f64 / tot as f64;
-                let overall_pct = ((batch_item_index.saturating_sub(1) as f64 + item_frac)
-                    / batch_item_total.max(1) as f64)
+                let overall_pct = ((ctx.batch_item_index.saturating_sub(1) as f64 + item_frac)
+                    / ctx.batch_item_total.max(1) as f64)
                     * 82.0
                     + 10.0;
                 let phase = if cur == tot {
@@ -542,49 +592,49 @@ async fn stream_sdcpp_pipe<R: tokio::io::AsyncRead + Unpin>(
                 } else {
                     "generating"
                 };
-                *last_phase = Some(phase);
+                last_phase = Some(phase);
                 sink.emit_json(
                     "studio://job-progress",
                     json!({
-                        "jobId": job_id,
+                        "jobId": ctx.job_id,
                         "phase": phase,
                         "currentStep": cur,
                         "totalSteps": tot,
                         "percent": overall_pct.clamp(10.0, 95.0),
-                        "itemIndex": batch_item_index,
-                        "itemTotal": batch_item_total,
+                        "itemIndex": ctx.batch_item_index,
+                        "itemTotal": ctx.batch_item_total,
                     }),
                 );
             }
             return true;
         }
         if let Some(phase) = detect_sdcpp_phase(seg) {
-            if phase == "loading_model" && !*saw_step && *last_phase != Some("loading_model") {
-                *last_phase = Some("loading_model");
+            if phase == "loading_model" && !saw_step && last_phase != Some("loading_model") {
+                last_phase = Some("loading_model");
                 sink.emit_json(
                     "studio://job-progress",
                     json!({
-                        "jobId": job_id,
+                        "jobId": ctx.job_id,
                         "phase": "loading_model",
                         "currentStep": 0,
                         "totalSteps": 0,
                         "percent": 6.0,
-                        "itemIndex": batch_item_index,
-                        "itemTotal": batch_item_total,
+                        "itemIndex": ctx.batch_item_index,
+                        "itemTotal": ctx.batch_item_total,
                     }),
                 );
-            } else if phase == "decoding_vae" && *last_phase != Some("decoding_vae") {
-                *last_phase = Some("decoding_vae");
+            } else if phase == "decoding_vae" && last_phase != Some("decoding_vae") {
+                last_phase = Some("decoding_vae");
                 sink.emit_json(
                     "studio://job-progress",
                     json!({
-                        "jobId": job_id,
+                        "jobId": ctx.job_id,
                         "phase": "decoding_vae",
                         "currentStep": last_step.unwrap_or(0),
                         "totalSteps": last_step.unwrap_or(0),
                         "percent": 95.0,
-                        "itemIndex": batch_item_index,
-                        "itemTotal": batch_item_total,
+                        "itemIndex": ctx.batch_item_index,
+                        "itemTotal": ctx.batch_item_total,
                     }),
                 );
             }
@@ -601,20 +651,11 @@ async fn stream_sdcpp_pipe<R: tokio::io::AsyncRead + Unpin>(
                         if !pending.is_empty() {
                             let seg = String::from_utf8_lossy(&pending).trim().to_string();
                             pending.clear();
-                            if !seg.is_empty() {
-                                let is_progress = process_segment(
-                                    &seg,
-                                    &mut last_emit,
-                                    &mut last_step,
-                                    &mut saw_step,
-                                    &mut last_phase,
-                                );
-                                if !is_progress {
-                                    let mut g = log_buf.lock().await;
-                                    g.push(seg);
-                                    if g.len() > 20 {
-                                        g.remove(0);
-                                    }
+                            if !seg.is_empty() && !process_segment(&seg) {
+                                let mut g = log_buf.lock().await;
+                                g.push(seg);
+                                if g.len() > 20 {
+                                    g.remove(0);
                                 }
                             }
                         }
@@ -629,23 +670,63 @@ async fn stream_sdcpp_pipe<R: tokio::io::AsyncRead + Unpin>(
 
     if !pending.is_empty() {
         let seg = String::from_utf8_lossy(&pending).trim().to_string();
-        if !seg.is_empty() {
-            let is_progress = process_segment(
-                &seg,
-                &mut last_emit,
-                &mut last_step,
-                &mut saw_step,
-                &mut last_phase,
-            );
-            if !is_progress {
-                let mut g = log_buf.lock().await;
-                g.push(seg);
-                if g.len() > 20 {
-                    g.remove(0);
-                }
+        if !seg.is_empty() && !process_segment(&seg) {
+            let mut g = log_buf.lock().await;
+            g.push(seg);
+            if g.len() > 20 {
+                g.remove(0);
             }
         }
     }
+}
+
+async fn stream_sdcpp_pipe<R: tokio::io::AsyncRead + Unpin>(
+    reader: R,
+    sink: Arc<dyn EventSink>,
+    job_id: String,
+    batch_item_index: usize,
+    batch_item_total: usize,
+    log_buf: Arc<tokio::sync::Mutex<Vec<String>>>,
+) {
+    let ctx = Arc::new(std::sync::Mutex::new(Some(SdJobContext {
+        job_id,
+        batch_item_index,
+        batch_item_total,
+    })));
+    stream_sdcpp_pipe_dynamic(reader, sink, ctx, log_buf).await;
+}
+
+fn spawn_preview_watcher(
+    preview_path: PathBuf,
+    job_id: String,
+    sink: Arc<dyn EventSink>,
+    stop: Arc<AtomicBool>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut last_mtime: Option<std::time::SystemTime> = None;
+        while !stop.load(Ordering::SeqCst) {
+            if let Ok(meta) = fs::metadata(&preview_path) {
+                let len = meta.len();
+                let mtime = meta.modified().ok();
+                if len > 128 && len <= 4 * 1024 * 1024 && mtime != last_mtime {
+                    if let Ok(bytes) = fs::read(&preview_path) {
+                        if bytes.len() > 128 {
+                            last_mtime = mtime;
+                            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                            sink.emit_json(
+                                "studio://job-preview",
+                                json!({
+                                    "jobId": job_id,
+                                    "dataUrl": format!("data:image/png;base64,{b64}"),
+                                }),
+                            );
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+    })
 }
 
 /// Runs `sd-cli` asynchronously, streaming parsed step progress and guarding child lifetime
@@ -692,6 +773,11 @@ pub async fn run_sdcpp_cli(
 
     let last_stderr = Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
 
+    let preview_stop = Arc::new(AtomicBool::new(false));
+    let preview_task = inv.preview_path.clone().map(|p| {
+        spawn_preview_watcher(p, job_id.to_string(), Arc::clone(sink), Arc::clone(&preview_stop))
+    });
+
     if let Some(stdout) = child.stdout.take() {
         tokio::spawn(stream_sdcpp_pipe(
             stdout,
@@ -714,30 +800,40 @@ pub async fn run_sdcpp_cli(
         ));
     }
 
-    loop {
+    let wait_res: Result<(), AppError> = loop {
         if cancel.load(Ordering::SeqCst) {
             let _ = child.kill().await;
             let _ = fs::remove_file(&inv.output_path);
-            return Err(AppError::Internal("Cancelled".to_string()));
+            break Err(AppError::Internal("Cancelled".to_string()));
         }
         match child.try_wait() {
             Ok(Some(status)) => {
                 if !status.success() {
                     let _ = fs::remove_file(&inv.output_path);
                     let tail = last_stderr.lock().await.join(" | ");
-                    return Err(AppError::EngineStartFailed(format!(
+                    break Err(AppError::EngineStartFailed(format!(
                         "sd-cli exited with status {status}: {tail}"
                     )));
                 }
-                break;
+                break Ok(());
             }
             Ok(None) => tokio::time::sleep(Duration::from_millis(120)).await,
             Err(e) => {
                 let _ = child.kill().await;
-                return Err(AppError::EngineStartFailed(e.to_string()));
+                break Err(AppError::EngineStartFailed(e.to_string()));
             }
         }
+    };
+
+    preview_stop.store(true, Ordering::SeqCst);
+    if let Some(task) = preview_task {
+        let _ = task.await;
     }
+    if let Some(preview_path) = &inv.preview_path {
+        let _ = fs::remove_file(preview_path);
+    }
+
+    wait_res?;
 
     if !inv.output_path.exists() {
         return Err(AppError::EngineStartFailed(

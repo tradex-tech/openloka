@@ -46,6 +46,11 @@ export function App() {
   useEffect(() => {
     void hydrateFromBackend();
     void refreshStatus();
+    if (import.meta.env.DEV) {
+      void import("@/core/dev/previewFixture").then(({ applyDevPreviewIfRequested }) => {
+        applyDevPreviewIfRequested(setActiveNav, setModelsDomain);
+      });
+    }
     let cleanup: (() => void) | undefined;
     void initRuntimeListeners().then((fn) => {
       cleanup = fn;

@@ -27,6 +27,7 @@ import type {
   RemoteModelResult,
   StudioCatalogItem,
   StudioDownloadTask,
+  StudioModelCapability,
 } from "@/core/types/ipc";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import {
@@ -34,6 +35,10 @@ import {
   findActiveLlmTask,
   findActiveStudioTask,
 } from "./downloadMatch";
+import {
+  getStudioModelCapability,
+  StudioCapabilityBadge,
+} from "./studioCapability";
 
 type LlmSortKey = "overall" | "coding" | "reasoning" | "lightweight";
 type ImageSortKey = "overall" | "t2i" | "edit";
@@ -500,6 +505,7 @@ export function ImageRankingsBoard({
   const { snapshot, loading, refreshing, refresh } = useRankings(mirror);
   const [sortBy, setSortBy] = useState<ImageSortKey>("overall");
   const [scope, setScope] = useState<HardwareScope>("fast_smooth");
+  const [capFilter, setCapFilter] = useState<"all" | StudioModelCapability>("all");
   const [showClosed, setShowClosed] = useState(false);
 
   const catalogById = useMemo(() => {
@@ -513,23 +519,34 @@ export function ImageRankingsBoard({
     for (const item of snapshot?.image ?? []) {
       if (item.catalogId) rankedIds.add(item.catalogId);
     }
-    return catalog.filter(
-      (c) => !rankedIds.has(c.id) && ratingMatchesScope(c.fit.rating, scope),
-    );
-  }, [catalog, snapshot, scope]);
+    return catalog.filter((c) => {
+      if (rankedIds.has(c.id) || !ratingMatchesScope(c.fit.rating, scope)) return false;
+      if (capFilter === "all") return true;
+      return getStudioModelCapability(c.family, c.role) === capFilter;
+    });
+  }, [catalog, snapshot, scope, capFilter]);
 
   const visibleItems = useMemo<RankedImageItem[]>(() => {
     if (!snapshot) return [];
     const filtered = snapshot.image.filter((item) => {
       if (!item.isOpenWeight) return showClosed;
-      return ratingMatchesScope(item.fit?.rating, scope);
+      if (!ratingMatchesScope(item.fit?.rating, scope)) return false;
+      if (capFilter !== "all") {
+        const cat = item.catalogId ? catalogById.get(item.catalogId) : undefined;
+        const cap = getStudioModelCapability(
+          cat?.family ?? item.catalogId ?? item.name,
+          cat?.role,
+        );
+        if (cap !== capFilter) return false;
+      }
+      return true;
     });
     return [...filtered].sort((a, b) => {
       if (sortBy === "t2i") return (b.t2iScore ?? -1) - (a.t2iScore ?? -1);
       if (sortBy === "edit") return (b.editScore ?? -1) - (a.editScore ?? -1);
       return b.overallScore - a.overallScore;
     });
-  }, [snapshot, sortBy, scope, showClosed]);
+  }, [snapshot, sortBy, scope, showClosed, capFilter, catalogById]);
 
   if (loading && !snapshot) {
     return (
@@ -574,21 +591,42 @@ export function ImageRankingsBoard({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["overall", "t2i", "edit"] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSortBy(key)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                  sortBy === key
-                    ? "border-transparent bg-[var(--cta)] text-[var(--on-cta)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t(`rankings.imageSort.${key}`)}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["overall", "t2i", "edit"] as const).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSortBy(key)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+                    sortBy === key
+                      ? "border-transparent bg-[var(--cta)] text-[var(--on-cta)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {t(`rankings.imageSort.${key}`)}
+                </button>
+              ))}
+            </div>
+
+            <span aria-hidden="true" className="hidden h-4 w-px bg-[var(--border-subtle)] sm:inline-block" />
+
+            <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-[11px]">
+              {(["all", "t2i", "edit", "hybrid"] as const).map((cap) => (
+                <button
+                  key={cap}
+                  type="button"
+                  onClick={() => setCapFilter(cap)}
+                  className={`rounded-full px-2.5 py-0.5 font-medium whitespace-nowrap transition cursor-pointer ${
+                    capFilter === cap
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {cap === "all" ? t("studio.library.allMedia") : t(`studio.capability.${cap}`)}
+                </button>
+              ))}
+            </div>
           </div>
 
           <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
@@ -687,6 +725,14 @@ export function ImageRankingsBoard({
                           <Badge className="border-sky-500/25 bg-sky-500/12 text-[10px] text-[var(--accent)]">
                             {t("rankings.newBadge")}
                           </Badge>
+                        )}
+                        {!isClosed && (
+                          <StudioCapabilityBadge
+                            capability={getStudioModelCapability(
+                              catItem?.family ?? item.catalogId ?? item.name,
+                              catItem?.role,
+                            )}
+                          />
                         )}
                         {isClosed && (
                           <Badge className="text-[10px]">{t("rankings.closedBadge")}</Badge>
@@ -811,6 +857,9 @@ export function ImageRankingsBoard({
                         <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                           {catItem.displayName}
                         </span>
+                        <StudioCapabilityBadge
+                          capability={getStudioModelCapability(catItem.family, catItem.role)}
+                        />
                         <Badge className="text-[10px]">{t("rankings.classicBadge")}</Badge>
                       </div>
                       <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">

@@ -1,8 +1,10 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square } from "lucide-react";
-import type { StudioModelRecord, StudioQualityPreset } from "@/core/types/ipc";
-import type { StudioAspectRatio } from "./studioUtils";
+import { Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square, Upload, X } from "lucide-react";
+import { SelectPopover } from "@/core/components/SelectPopover";
+import type { StudioAsset, StudioModelRecord, StudioQualityPreset } from "@/core/types/ipc";
+import { getStudioModelCapability } from "@/features/models/studioCapability";
+import { resolveAssetUrl, type StudioAspectRatio } from "./studioUtils";
 import { StudioParamsPopover } from "./StudioParamsPopover";
 import type { StudioPromptSubmitMode } from "./useStudioStore";
 
@@ -26,6 +28,8 @@ interface StudioPromptBarProps {
   seedLocked: boolean;
   denoiseStrength: number;
   featherPx: number;
+  activeAsset: StudioAsset | null;
+  referenceAsset: StudioAsset | null;
   hasActiveAsset: boolean;
   isAnnotating: boolean;
   isOutpainting: boolean;
@@ -49,6 +53,8 @@ interface StudioPromptBarProps {
   onSetFeatherPx: (px: number) => void;
   onResetDefaults: () => void;
   onPickReference: () => void;
+  onClearReference: () => void;
+  onImportBase: () => void;
   onOpenImageModels: () => void;
   onEnhancePrompt: () => void;
   onSubmit: () => void;
@@ -73,16 +79,67 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
     (m) => m.family === props.selectedModelFamily || m.id === props.selectedModelFamily,
   );
   const selectedValue = matchedModel?.family ?? modelOptions[0]?.family ?? "";
+  const activeCap = matchedModel
+    ? getStudioModelCapability(matchedModel.family, matchedModel.role)
+    : "t2i";
+  const supportsRefAttach = activeCap === "edit" || activeCap === "hybrid";
   const isGenerateMode = !props.hasActiveAsset || (props.promptMode === "generate" && !props.isAnnotating && !props.isOutpainting);
   const lockModeToEdit = props.isAnnotating || props.isOutpainting;
+  const isT2iImg2ImgMode =
+    props.hasActiveAsset &&
+    !isGenerateMode &&
+    activeCap === "t2i" &&
+    !props.isAnnotating &&
+    !props.isOutpainting;
 
   const placeholder = props.isOutpainting
     ? t("studio.promptPlaceholderOutpaint")
     : props.isAnnotating
       ? t("studio.promptPlaceholderMask")
-      : props.hasActiveAsset && props.promptMode === "edit"
-        ? t("studio.promptPlaceholderEdit")
-        : t("studio.promptPlaceholder");
+      : isT2iImg2ImgMode
+        ? t("studio.promptPlaceholderImg2Img")
+        : props.hasActiveAsset && props.promptMode === "edit"
+          ? t("studio.promptPlaceholderEdit")
+          : t("studio.promptPlaceholder");
+
+  const modelPopoverOptions = [
+    ...modelOptions.map((m) => {
+      const cap = getStudioModelCapability(m.family, m.role);
+      return {
+        value: m.family,
+        label: m.displayName,
+        badge: t(`studio.capability.${cap}`),
+        description: t(`studio.capabilityHelp.${cap}`),
+      };
+    }),
+    {
+      value: "__download__",
+      label: `+ ${t("studio.models.downloadMoreShort")}`,
+      dividerBefore: true,
+    },
+  ];
+
+  const aspectPopoverOptions = ASPECT_RATIOS.map((r) => ({ value: r, label: r }));
+  const qualityPopoverOptions = (["fast", "balanced", "high"] as const).map((q) => ({
+    value: q,
+    label: t(`studio.quality.${q}`),
+    description: t(`studio.qualityDesc.${q}`),
+  }));
+  const batchPopoverOptions = ([1, 2, 4] as const).map((n) => ({
+    value: String(n),
+    label: t("studio.batchOption", { count: n }),
+  }));
+
+  const denoisePresets = [
+    { key: "subtle", value: 0.4 },
+    { key: "balanced", value: 0.7 },
+    { key: "strong", value: 0.85 },
+  ] as const;
+  const nearestDenoise = denoisePresets.reduce((best, cur) =>
+    Math.abs(cur.value - props.denoiseStrength) < Math.abs(best.value - props.denoiseStrength)
+      ? cur
+      : best,
+  ).value;
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -125,6 +182,64 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
         />
 
         <div className="bento-card rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+          {/* Compact Img2Img base indicator & quick denoise selector when restyling with pure T2I */}
+          {isT2iImg2ImgMode && props.activeAsset && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/70 px-2 py-1.5">
+              <div className="flex min-w-0 items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                <img
+                  src={resolveAssetUrl(props.activeAsset.thumbPath ?? props.activeAsset.filePath)}
+                  alt={t("studio.img2imgBar.label")}
+                  className="h-7 w-7 shrink-0 rounded-lg border border-[var(--border-subtle)] object-cover"
+                />
+                <span className="truncate font-medium text-[var(--text-primary)]">
+                  {t("studio.img2imgBar.label")}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 text-[11px]">
+                <span className="mr-1 text-[var(--text-muted)]">
+                  {t("studio.img2imgBar.strength")}
+                </span>
+                {denoisePresets.map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    disabled={props.busy}
+                    onClick={() => props.onSetDenoiseStrength(p.value)}
+                    className={`rounded-full border px-2 py-0.5 tabular-nums transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+                      nearestDenoise === p.value
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {t(`studio.img2imgBar.${p.key}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Optional attached secondary reference image chip (edit/hybrid models only) */}
+          {props.referenceAsset && supportsRefAttach && (
+            <div className="mb-2 flex items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1 pr-2 text-[11px] text-[var(--text-secondary)]">
+                <img
+                  src={resolveAssetUrl(props.referenceAsset.thumbPath ?? props.referenceAsset.filePath)}
+                  alt={t("studio.refImageChip")}
+                  className="h-7 w-7 rounded-lg object-cover"
+                />
+                <span>{t("studio.refImageChip")}</span>
+                <button
+                  type="button"
+                  disabled={props.busy}
+                  onClick={props.onClearReference}
+                  className="rounded-full p-0.5 hover:bg-[var(--bg-well)] hover:text-red-500 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          )}
+
           <textarea
             rows={2}
             value={props.prompt}
@@ -139,14 +254,25 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
               <button
                 type="button"
                 disabled={props.busy}
-                onClick={props.onPickReference}
+                onClick={props.onImportBase}
                 className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-1 text-[var(--text-secondary)] transition hover:bg-[var(--bg-well)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
-                <Paperclip className="h-3 w-3" />
-                <span>{t("studio.attachRef")}</span>
+                <Upload className="h-3 w-3" />
+                <span>{props.hasActiveAsset ? t("studio.replaceBase") : t("studio.importBase")}</span>
               </button>
+              {props.hasActiveAsset && supportsRefAttach && (
+                <button
+                  type="button"
+                  disabled={props.busy}
+                  onClick={props.onPickReference}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-1 text-[var(--text-secondary)] transition hover:bg-[var(--bg-well)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                >
+                  <Paperclip className="h-3 w-3" />
+                  <span>{t("studio.attachRef")}</span>
+                </button>
+              )}
 
-              {/* Installed-only model selector */}
+              {/* Installed-only model selector with Bento popover */}
               {modelOptions.length === 0 ? (
                 <button
                   type="button"
@@ -158,33 +284,27 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                   <span>{t("studio.models.noneInstalledAction")}</span>
                 </button>
               ) : (
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-1 has-[:disabled]:opacity-50">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  <select
-                    value={selectedValue}
-                    disabled={props.busy}
-                    onChange={(e) => {
-                      if (e.target.value === "__download__") {
-                        props.onOpenImageModels();
-                        return;
-                      }
-                      props.onSelectModelFamily(e.target.value);
-                    }}
-                    className="bg-transparent text-xs font-medium text-[var(--text-primary)] outline-none disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    {modelOptions.map((m) => (
-                      <option key={m.id} value={m.family} className="bg-[var(--bg-surface)]">
-                        {m.displayName}
-                      </option>
-                    ))}
-                    <option value="__download__" className="bg-[var(--bg-surface)]">
-                      + {t("studio.models.downloadMoreShort")}
-                    </option>
-                  </select>
-                </div>
+                <SelectPopover
+                  value={selectedValue}
+                  options={modelPopoverOptions}
+                  placement="top"
+                  disabled={props.busy}
+                  leadingDot
+                  ariaLabel={t("studio.models.domainImage")}
+                  triggerLabel={matchedModel?.displayName ?? modelOptions[0]?.displayName ?? ""}
+                  triggerClassName="max-w-[260px] font-medium"
+                  menuWidthClass="w-80"
+                  onChange={(val) => {
+                    if (val === "__download__") {
+                      props.onOpenImageModels();
+                      return;
+                    }
+                    props.onSelectModelFamily(val);
+                  }}
+                />
               )}
 
-              {/* Explicit Generate vs Edit toggle when an image is open on canvas */}
+              {/* Explicit Generate vs Edit / Img2Img toggle when an image is open on canvas */}
               {props.hasActiveAsset && (
                 <div className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5">
                   <button
@@ -209,67 +329,49 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {t("studio.mode.edit")}
+                    {activeCap === "t2i" ? t("studio.mode.img2img") : t("studio.mode.edit")}
                   </button>
                 </div>
               )}
 
               {isGenerateMode && (
-                <select
+                <SelectPopover
                   value={props.aspectRatio}
+                  options={aspectPopoverOptions}
+                  placement="top"
                   disabled={props.busy}
-                  onChange={(e) =>
-                    props.onChangeAspectRatio(e.target.value as StudioAspectRatio)
-                  }
-                  aria-label={t("studio.aspectRatio")}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-1 text-xs tabular-nums text-[var(--text-secondary)] outline-none disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-                >
-                  {ASPECT_RATIOS.map((r) => (
-                    <option key={r} value={r} className="bg-[var(--bg-surface)]">
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel={t("studio.aspectRatio")}
+                  triggerClassName="tabular-nums text-[var(--text-secondary)]"
+                  menuWidthClass="w-32"
+                  onChange={(val) => props.onChangeAspectRatio(val as StudioAspectRatio)}
+                />
               )}
 
-              <select
+              <SelectPopover
                 value={props.qualityPreset}
+                options={qualityPopoverOptions}
+                placement="top"
+                align="right"
                 disabled={props.busy}
-                onChange={(e) =>
-                  props.onChangeQualityPreset(e.target.value as StudioQualityPreset)
-                }
-                className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-1 text-xs text-[var(--text-secondary)] outline-none disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-              >
-                <option value="fast" className="bg-[var(--bg-surface)]">
-                  {t("studio.quality.fast")}
-                </option>
-                <option value="balanced" className="bg-[var(--bg-surface)]">
-                  {t("studio.quality.balanced")}
-                </option>
-                <option value="high" className="bg-[var(--bg-surface)]">
-                  {t("studio.quality.high")}
-                </option>
-              </select>
+                ariaLabel={t("studio.quality.balanced")}
+                triggerClassName="text-[var(--text-secondary)]"
+                menuWidthClass="w-60"
+                onChange={(val) => props.onChangeQualityPreset(val as StudioQualityPreset)}
+              />
 
               {isGenerateMode && (
-                <select
-                  value={props.batchCount}
+                <SelectPopover
+                  value={String(props.batchCount)}
+                  options={batchPopoverOptions}
+                  placement="top"
+                  align="right"
                   disabled={props.busy}
-                  onChange={(e) =>
-                    props.onChangeBatchCount(Number(e.target.value) as 1 | 2 | 4)
-                  }
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2 py-1 text-xs tabular-nums text-[var(--text-secondary)] outline-none disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-                >
-                  <option value={1} className="bg-[var(--bg-surface)]">
-                    1
-                  </option>
-                  <option value={2} className="bg-[var(--bg-surface)]">
-                    2
-                  </option>
-                  <option value={4} className="bg-[var(--bg-surface)]">
-                    4
-                  </option>
-                </select>
+                  ariaLabel={t("studio.batchOption", { count: props.batchCount })}
+                  triggerLabel={String(props.batchCount)}
+                  triggerClassName="tabular-nums text-[var(--text-secondary)]"
+                  menuWidthClass="w-28"
+                  onChange={(val) => props.onChangeBatchCount(Number(val) as 1 | 2 | 4)}
+                />
               )}
 
               <button
@@ -328,6 +430,25 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
               )}
             </div>
           </div>
+
+          {/* Honest capability guidance hints */}
+          {!props.hasActiveAsset && activeCap === "edit" && modelOptions.length > 0 && (
+            <p className="mt-2 px-1 text-[11px] text-amber-600 dark:text-amber-400">
+              {t("studio.capabilityHint.editNeedsBase")}
+            </p>
+          )}
+          {isT2iImg2ImgMode && (
+            <p className="mt-2 px-1 text-[11px] text-[var(--text-muted)]">
+              {t("studio.capabilityHint.t2iImg2ImgNote")}{" "}
+              <button
+                type="button"
+                onClick={props.onOpenImageModels}
+                className="font-medium text-[var(--accent)] underline underline-offset-2 transition hover:opacity-80 cursor-pointer"
+              >
+                {t("studio.models.downloadEditCta")}
+              </button>
+            </p>
+          )}
         </div>
       </div>
     </div>

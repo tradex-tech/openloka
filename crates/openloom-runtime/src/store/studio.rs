@@ -1,6 +1,6 @@
 use openloom_core::{
     AppError, StudioAsset, StudioCollection, StudioEngineKind, StudioMediaType,
-    StudioModelRecord, StudioModelRole, StudioModelSource, StudioOperation,
+    StudioModelRecord, StudioModelRole, StudioModelSource, StudioOperation, StudioSession,
 };
 use rusqlite::{params, OptionalExtension, Row};
 use uuid::Uuid;
@@ -49,40 +49,53 @@ fn map_model(row: &Row<'_>) -> rusqlite::Result<StudioModelRecord> {
     })
 }
 
+fn map_session(row: &Row<'_>) -> rusqlite::Result<StudioSession> {
+    Ok(StudioSession {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        asset_count: row.get::<_, i64>(2)?.max(0) as u64,
+        cover_path: row.get(3)?,
+        latest_prompt: row.get(4)?,
+        created_at_ms: row.get(5)?,
+        updated_at_ms: row.get(6)?,
+    })
+}
+
 fn map_asset(row: &Row<'_>) -> rusqlite::Result<StudioAsset> {
-    let media_s: String = row.get(2)?;
-    let op_s: String = row.get(6)?;
-    let tags_json: String = row.get(21)?;
+    let media_s: String = row.get(3)?;
+    let op_s: String = row.get(7)?;
+    let tags_json: String = row.get(22)?;
     let tags: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
     Ok(StudioAsset {
         id: row.get(0)?,
         collection_id: row.get(1)?,
+        session_id: row.get(2)?,
         media_type: StudioMediaType::from_db(&media_s),
-        root_asset_id: row.get(3)?,
-        parent_asset_id: row.get(4)?,
-        version_index: row.get(5)?,
+        root_asset_id: row.get(4)?,
+        parent_asset_id: row.get(5)?,
+        version_index: row.get(6)?,
         operation: StudioOperation::from_db(&op_s),
-        file_path: row.get(7)?,
-        thumb_path: row.get(8)?,
-        mime_type: row.get(9)?,
-        width: row.get::<_, i64>(10)?.max(0) as u32,
-        height: row.get::<_, i64>(11)?.max(0) as u32,
-        duration_ms: row.get(12)?,
-        file_size_bytes: row.get::<_, i64>(13)?.max(0) as u64,
-        model_id: row.get(14)?,
-        prompt: row.get(15)?,
-        enhanced_prompt: row.get(16)?,
-        negative_prompt: row.get(17)?,
-        params_json: row.get(18)?,
-        elapsed_ms: row.get(19)?,
-        is_favorite: row.get::<_, i64>(20)? != 0,
+        file_path: row.get(8)?,
+        thumb_path: row.get(9)?,
+        mime_type: row.get(10)?,
+        width: row.get::<_, i64>(11)?.max(0) as u32,
+        height: row.get::<_, i64>(12)?.max(0) as u32,
+        duration_ms: row.get(13)?,
+        file_size_bytes: row.get::<_, i64>(14)?.max(0) as u64,
+        model_id: row.get(15)?,
+        prompt: row.get(16)?,
+        enhanced_prompt: row.get(17)?,
+        negative_prompt: row.get(18)?,
+        params_json: row.get(19)?,
+        elapsed_ms: row.get(20)?,
+        is_favorite: row.get::<_, i64>(21)? != 0,
         tags,
-        created_at_ms: row.get(22)?,
+        created_at_ms: row.get(23)?,
     })
 }
 
 const ASSET_SELECT: &str = "
-    SELECT id, collection_id, media_type, root_asset_id, parent_asset_id, version_index,
+    SELECT id, collection_id, session_id, media_type, root_asset_id, parent_asset_id, version_index,
            operation, file_path, thumb_path, mime_type, width, height, duration_ms,
            file_size_bytes, model_id, prompt, enhanced_prompt, negative_prompt,
            params_json, elapsed_ms, is_favorite, tags_json, created_at
@@ -287,6 +300,121 @@ impl Store {
         })
     }
 
+    // ── Sessions ─────────────────────────────────────────────────────────────
+
+    pub fn list_studio_sessions(&self) -> Result<Vec<StudioSession>, AppError> {
+        self.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT s.id, s.title,
+                            (SELECT COUNT(1) FROM studio_assets a WHERE a.session_id = s.id),
+                            (SELECT COALESCE(a.thumb_path, a.file_path) FROM studio_assets a
+                             WHERE a.session_id = s.id ORDER BY a.created_at DESC LIMIT 1),
+                            (SELECT a.prompt FROM studio_assets a
+                             WHERE a.session_id = s.id AND a.prompt IS NOT NULL AND a.prompt != ''
+                             ORDER BY a.created_at DESC LIMIT 1),
+                            s.created_at, s.updated_at
+                     FROM studio_sessions s
+                     WHERE EXISTS (SELECT 1 FROM studio_assets a WHERE a.session_id = s.id)
+                     ORDER BY s.updated_at DESC",
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            let rows = stmt
+                .query_map([], map_session)
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(|e| AppError::Database(e.to_string()))?);
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn create_studio_session(&self, title: &str) -> Result<StudioSession, AppError> {
+        let id = Uuid::new_v4().to_string();
+        let trimmed = title.trim();
+        let final_title = if trimmed.is_empty() {
+            "Untitled".to_string()
+        } else {
+            trimmed.chars().take(48).collect()
+        };
+        let now = current_timestamp_ms();
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO studio_sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, final_title, now, now],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+            Ok(())
+        })?;
+        Ok(StudioSession {
+            id,
+            title: final_title,
+            asset_count: 0,
+            cover_path: None,
+            latest_prompt: None,
+            created_at_ms: now,
+            updated_at_ms: now,
+        })
+    }
+
+    pub fn touch_studio_session(
+        &self,
+        session_id: &str,
+        title_if_empty: Option<&str>,
+    ) -> Result<(), AppError> {
+        let now = current_timestamp_ms();
+        self.with_conn(|conn| {
+            if let Some(t) = title_if_empty.map(str::trim).filter(|s| !s.is_empty()) {
+                let short: String = t.chars().take(48).collect();
+                conn.execute(
+                    "UPDATE studio_sessions
+                     SET updated_at = ?2,
+                         title = CASE WHEN title = '' OR title = 'Untitled' THEN ?3 ELSE title END
+                     WHERE id = ?1",
+                    params![session_id, now, short],
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            } else {
+                conn.execute(
+                    "UPDATE studio_sessions SET updated_at = ?2 WHERE id = ?1",
+                    params![session_id, now],
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn delete_studio_session(&self, session_id: &str) -> Result<(), AppError> {
+        self.with_conn(|conn| {
+            let changed = conn
+                .execute("DELETE FROM studio_sessions WHERE id = ?1", [session_id])
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            if changed == 0 {
+                return Err(AppError::NotFound(format!("Studio session not found: {session_id}")));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn list_studio_session_assets(&self, session_id: &str) -> Result<Vec<StudioAsset>, AppError> {
+        self.with_conn(|conn| {
+            let sql = format!("{ASSET_SELECT} WHERE session_id = ?1 ORDER BY created_at ASC");
+            let mut stmt = conn
+                .prepare(&sql)
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            let rows = stmt
+                .query_map([session_id], map_asset)
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(|e| AppError::Database(e.to_string()))?);
+            }
+            Ok(out)
+        })
+    }
+
     // ── Assets & Version Lineage ─────────────────────────────────────────────
 
     pub fn insert_studio_asset(&self, asset: &StudioAsset) -> Result<(), AppError> {
@@ -295,19 +423,20 @@ impl Store {
         self.with_conn(|conn| {
             conn.execute(
                 "INSERT INTO studio_assets (
-                    id, collection_id, media_type, root_asset_id, parent_asset_id, version_index,
+                    id, collection_id, session_id, media_type, root_asset_id, parent_asset_id, version_index,
                     operation, file_path, thumb_path, mime_type, width, height, duration_ms,
                     file_size_bytes, model_id, prompt, enhanced_prompt, negative_prompt,
                     params_json, elapsed_ms, is_favorite, tags_json, created_at
                  ) VALUES (
-                    ?1, ?2, ?3, ?4, ?5, ?6,
-                    ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-                    ?14, ?15, ?16, ?17, ?18,
-                    ?19, ?20, ?21, ?22, ?23
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                    ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                    ?15, ?16, ?17, ?18, ?19,
+                    ?20, ?21, ?22, ?23, ?24
                  )",
                 params![
                     asset.id,
                     asset.collection_id,
+                    asset.session_id,
                     asset.media_type.as_str(),
                     asset.root_asset_id,
                     asset.parent_asset_id,
@@ -484,11 +613,28 @@ impl Store {
 
     pub fn delete_studio_asset(&self, asset_id: &str) -> Result<(), AppError> {
         self.with_conn(|conn| {
+            let session_id: Option<String> = conn
+                .query_row(
+                    "SELECT session_id FROM studio_assets WHERE id = ?1",
+                    [asset_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| AppError::Database(e.to_string()))?
+                .flatten();
             let changed = conn
                 .execute("DELETE FROM studio_assets WHERE id = ?1", [asset_id])
                 .map_err(|e| AppError::Database(e.to_string()))?;
             if changed == 0 {
                 return Err(AppError::NotFound(format!("Studio asset not found: {asset_id}")));
+            }
+            if let Some(sid) = session_id {
+                conn.execute(
+                    "DELETE FROM studio_sessions
+                     WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM studio_assets WHERE session_id = ?1)",
+                    [&sid],
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
             }
             Ok(())
         })
@@ -512,6 +658,7 @@ mod tests {
         StudioAsset {
             id: id.to_string(),
             collection_id: collection_id.map(str::to_string),
+            session_id: None,
             media_type: StudioMediaType::Image,
             root_asset_id: root_id.to_string(),
             parent_asset_id: parent_id.map(str::to_string),
@@ -615,5 +762,30 @@ mod tests {
             })
             .unwrap();
         assert_eq!(inbox.len(), 4);
+
+        // Session roundtrip & safe deletion preserving assets.
+        let sess = store.create_studio_session("咖啡杯海報").unwrap();
+        let mut s_asset = sample_asset("sa1", "sa1", None, 1, StudioOperation::T2i, None, "C:/s/sa1.png", 50);
+        s_asset.session_id = Some(sess.id.clone());
+        store.insert_studio_asset(&s_asset).unwrap();
+        store.touch_studio_session(&sess.id, Some("咖啡杯海報")).unwrap();
+        let sessions = store.list_studio_sessions().unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].asset_count, 1);
+        assert_eq!(sessions[0].cover_path.as_deref(), Some("C:/s/sa1.png"));
+        assert_eq!(store.list_studio_session_assets(&sess.id).unwrap().len(), 1);
+        store.delete_studio_session(&sess.id).unwrap();
+        assert!(store.list_studio_sessions().unwrap().is_empty());
+        assert_eq!(store.get_studio_asset("sa1").unwrap().session_id, None);
+
+        // Deleting the last asset in a session automatically removes that empty session.
+        let sess2 = store.create_studio_session("臨時創作").unwrap();
+        assert!(store.list_studio_sessions().unwrap().is_empty()); // hidden while empty
+        let mut s_asset2 = sample_asset("sa2", "sa2", None, 1, StudioOperation::Import, None, "C:/s/sa2.png", 60);
+        s_asset2.session_id = Some(sess2.id.clone());
+        store.insert_studio_asset(&s_asset2).unwrap();
+        assert_eq!(store.list_studio_sessions().unwrap().len(), 1);
+        store.delete_studio_asset("sa2").unwrap();
+        assert!(store.list_studio_sessions().unwrap().is_empty());
     }
 }

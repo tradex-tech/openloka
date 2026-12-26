@@ -26,6 +26,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "0003_studio",
         include_str!("migrations/0003_studio.sql"),
     ),
+    (
+        4,
+        "0004_studio_sessions",
+        include_str!("migrations/0004_studio_sessions.sql"),
+    ),
 ];
 
 /// Resolves `%LOCALAPPDATA%\OpenLoom\openloom.db` on Windows.
@@ -187,6 +192,7 @@ impl Store {
             ("managed_models_dir", json!(managed_dir)),
             ("studio_root", json!(studio_root)),
             ("studio_auto_unload_llm", json!(true)),
+            ("studio_idle_unload_minutes", json!(5)),
             ("studio_default_feather_px", json!(16)),
         ];
 
@@ -234,7 +240,7 @@ mod tests {
                     .map_err(|e| AppError::Database(e.to_string()))
             })
             .unwrap();
-        assert_eq!(mig_count, 3);
+        assert_eq!(mig_count, 4);
 
         drop(s2);
         let _ = fs::remove_dir_all(&dir);

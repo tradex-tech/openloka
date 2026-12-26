@@ -7,6 +7,7 @@ import type { ActiveStudioJob } from "./useStudioStore";
 
 interface GeneratingStageProps {
   job: ActiveStudioJob;
+  previewDataUrl?: string | null;
   onCancel: () => void;
 }
 
@@ -21,7 +22,7 @@ export function formatElapsed(totalSeconds: number): string {
  * Centered generation preview stage replacing the empty-state card while a fresh image is rendering.
  * Scales proportionally to the requested aspect ratio and tracks live elapsed time.
  */
-export function GeneratingStage({ job, onCancel }: GeneratingStageProps) {
+export function GeneratingStage({ job, previewDataUrl, onCancel }: GeneratingStageProps) {
   const { t } = useTranslation();
   const [elapsedSec, setElapsedSec] = useState(() =>
     job.startedAtMs ? Math.max(0, Math.floor((Date.now() - job.startedAtMs) / 1000)) : 0,
@@ -52,11 +53,30 @@ export function GeneratingStage({ job, onCancel }: GeneratingStageProps) {
           minWidth: "280px",
         }}
       >
+        {previewDataUrl && (
+          <img
+            src={previewDataUrl}
+            alt="preview"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-90 transition-opacity duration-300"
+          />
+        )}
+        {previewDataUrl && (
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/45" />
+        )}
+
         {/* Top meta */}
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+        <div
+          className={`relative z-10 flex items-center justify-between gap-2 text-[11px] ${
+            previewDataUrl ? "text-white/85" : "text-[var(--text-muted)]"
+          }`}
+        >
           <div className="flex min-w-0 items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 shrink-0 animate-pulse text-[var(--accent)]" />
-            <span className="truncate font-medium text-[var(--text-secondary)]">
+            <span
+              className={`truncate font-medium ${
+                previewDataUrl ? "text-white" : "text-[var(--text-secondary)]"
+              }`}
+            >
               {job.modelLabel ?? t("studio.job.phase.generating")}
             </span>
           </div>
@@ -66,36 +86,49 @@ export function GeneratingStage({ job, onCancel }: GeneratingStageProps) {
         </div>
 
         {/* Center subtle shimmer & phase */}
-        <div className="my-auto flex flex-col items-center gap-3 py-6 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]">
-            <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
-          </div>
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-[var(--text-primary)]">
-              {t(`studio.job.phase.${job.phase}`, { defaultValue: job.phase })}
-            </p>
-            {job.totalSteps > 1 && job.currentStep > 0 && (
-              <p className="text-xs tabular-nums text-[var(--text-muted)]">
-                {t("studio.job.stepProgress", {
-                  current: job.currentStep,
-                  total: job.totalSteps,
-                })}
+        {!previewDataUrl ? (
+          <div className="relative z-10 my-auto flex flex-col items-center gap-3 py-6 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]">
+              <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                {t(`studio.job.phase.${job.phase}`, { defaultValue: job.phase })}
+              </p>
+              {job.totalSteps > 1 && job.currentStep > 0 && (
+                <p className="text-xs tabular-nums text-[var(--text-muted)]">
+                  {t("studio.job.stepProgress", {
+                    current: job.currentStep,
+                    total: job.totalSteps,
+                  })}
+                </p>
+              )}
+            </div>
+            {job.promptPreview && (
+              <p className="line-clamp-2 max-w-xs px-2 text-xs leading-relaxed text-[var(--text-muted)]">
+                {job.promptPreview}
               </p>
             )}
           </div>
-          {job.promptPreview && (
-            <p className="line-clamp-2 max-w-xs px-2 text-xs leading-relaxed text-[var(--text-muted)]">
-              {job.promptPreview}
-            </p>
-          )}
-        </div>
+        ) : (
+          <div className="flex-1" />
+        )}
 
         {/* Bottom progress & cancel */}
-        <div className="space-y-3">
+        <div className="relative z-10 space-y-3">
           <div className="space-y-1.5">
             <ProgressBar value={job.percent} max={100} />
-            <div className="flex items-center justify-between text-[11px] tabular-nums text-[var(--text-muted)]">
-              <span>{Math.round(job.percent)}%</span>
+            <div
+              className={`flex items-center justify-between text-[11px] tabular-nums ${
+                previewDataUrl ? "text-white/90" : "text-[var(--text-muted)]"
+              }`}
+            >
+              <span>
+                {previewDataUrl && job.totalSteps > 1 && job.currentStep > 0
+                  ? `${t("studio.job.stepProgress", { current: job.currentStep, total: job.totalSteps })} · `
+                  : ""}
+                {Math.round(job.percent)}%
+              </span>
               <span>{t("studio.job.elapsed", { time: formatElapsed(elapsedSec) })}</span>
             </div>
           </div>

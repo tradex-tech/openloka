@@ -17,8 +17,8 @@ use crate::hardware::create_hardware_probe;
 use crate::store::Store;
 use crate::studio::batch::StudioService;
 use crate::studio::sdcpp::{
-    find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir, run_sdcpp_cli,
-    should_offload_to_cpu, SdCppInvocation,
+    find_sd_server_binary, find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir,
+    run_sdcpp_cli, should_offload_to_cpu, SdCppInvocation,
 };
 
 /// Parses component paths stored in `StudioModelRecord.components_json`.
@@ -124,6 +124,26 @@ pub async fn run_generate_image(
         StudioOperation::T2i
     };
 
+    let session_id = match req.session_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(id) => Some(id.to_string()),
+        None => {
+            let short_title: String = prompt.chars().take(28).collect();
+            store.create_studio_session(&short_title).ok().map(|s| s.id)
+        }
+    };
+    let idle_mins = studio.studio_idle_unload_minutes(store);
+    let idle_ttl_secs = if idle_mins > 0 {
+        Some((idle_mins as u64).saturating_mul(60))
+    } else {
+        None
+    };
+    let server_bin = if init_image.is_none() && idle_mins != 0 {
+        find_sd_server_binary(&sdcpp_dir)
+    } else {
+        None
+    };
+    let threads = hw_snap.as_ref().map(|h| h.p_core_count.max(1));
+
     let mut created_assets = Vec::new();
     for idx in 0..batch_count {
         if cancel.load(Ordering::SeqCst) {
@@ -133,6 +153,8 @@ pub async fn run_generate_image(
         let seed = base_seed.saturating_add(idx as i64);
         let tmp_out =
             std::env::temp_dir().join(format!("openloom_gen_{}.png", Uuid::new_v4().simple()));
+        let tmp_preview =
+            std::env::temp_dir().join(format!("openloom_prev_{}.png", Uuid::new_v4().simple()));
 
         let inv = SdCppInvocation {
             primary_path: PathBuf::from(&model.primary_path),
@@ -161,21 +183,73 @@ pub async fn run_generate_image(
             output_path: tmp_out.clone(),
             flash_attention: true,
             offload_to_cpu,
+            threads,
+            preview_path: Some(tmp_preview),
         };
 
-        run_sdcpp_cli(
-            &binary,
-            &inv,
-            cancel,
-            job_id,
-            (idx + 1) as usize,
-            batch_count as usize,
-            sink,
-        )
-        .await?;
+        let (bytes, used_engine): (Vec<u8>, &'static str) = if let Some(ref srv_bin) = server_bin {
+            match studio
+                .sd_server()
+                .generate_t2i(
+                    srv_bin,
+                    &model.id,
+                    &model.display_name,
+                    &inv,
+                    idle_ttl_secs,
+                    cancel,
+                    job_id,
+                    (idx + 1) as usize,
+                    batch_count as usize,
+                    sink,
+                )
+                .await
+            {
+                Ok(img_bytes) => (img_bytes, "sd-server"),
+                Err(err) if cancel.load(Ordering::SeqCst) => return Err(err),
+                Err(err) => {
+                    tracing::warn!(error = %err, "sd-server failed, falling back to sd-cli");
+                    studio.sd_server().unload(Some(sink)).await;
+                    run_sdcpp_cli(
+                        &binary,
+                        &inv,
+                        cancel,
+                        job_id,
+                        (idx + 1) as usize,
+                        batch_count as usize,
+                        sink,
+                    )
+                    .await?;
+                    let data = fs::read(&tmp_out)?;
+                    let _ = fs::remove_file(&tmp_out);
+                    (data, "sd-cli")
+                }
+            }
+        } else {
+            studio.sd_server().unload(Some(sink)).await;
+            run_sdcpp_cli(
+                &binary,
+                &inv,
+                cancel,
+                job_id,
+                (idx + 1) as usize,
+                batch_count as usize,
+                sink,
+            )
+            .await?;
+            let data = fs::read(&tmp_out)?;
+            let _ = fs::remove_file(&tmp_out);
+            (data, "sd-cli")
+        };
 
-        let bytes = fs::read(&tmp_out)?;
-        let _ = fs::remove_file(&tmp_out);
+        tracing::info!(
+            engine = used_engine,
+            model = %model.family,
+            width,
+            height,
+            steps,
+            elapsed_ms = item_start.elapsed().as_millis() as u64,
+            "Studio image generated"
+        );
 
         let params_json = json!({
             "modelId": model.id,
@@ -188,9 +262,10 @@ pub async fn run_generate_image(
         })
         .to_string();
 
-        let asset = studio.save_new_asset(
+        let asset = studio.save_new_asset_in_session(
             store,
             req.collection_id.as_deref(),
+            session_id.as_deref(),
             ref_asset.as_ref(),
             operation,
             &bytes,

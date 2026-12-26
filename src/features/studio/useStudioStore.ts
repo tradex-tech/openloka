@@ -10,8 +10,10 @@ import type {
   StudioModelRecord,
   StudioPromptMode,
   StudioQualityPreset,
+  StudioSession,
   UpscalePreset,
 } from "@/core/types/ipc";
+import { getStudioModelCapability } from "@/features/models/studioCapability";
 import {
   aspectRatioToSize,
   fileToBase64DataUrl,
@@ -164,6 +166,37 @@ export const STUDIO_MODEL_PRESETS: ReadonlyArray<StudioModelPresetOption> = [
 
 export type StudioPromptSubmitMode = "generate" | "edit";
 
+function roundTo64(value: number, min: number, max: number): number {
+  const rounded = Math.round(value / 64) * 64;
+  return Math.max(min, Math.min(max, rounded));
+}
+
+export function computeQualityParams(
+  family: string,
+  ratio: StudioAspectRatio,
+  preset: StudioQualityPreset,
+): { width: number; height: number; steps: number } {
+  const base = aspectRatioToSize(ratio);
+  const modelPreset = STUDIO_MODEL_PRESETS.find((p) => p.family === family);
+  const baseSteps = modelPreset?.steps ?? 8;
+
+  if (preset === "fast") {
+    return {
+      width: roundTo64(base.width * 0.75, 512, 1344),
+      height: roundTo64(base.height * 0.75, 512, 1344),
+      steps: Math.max(4, Math.round(baseSteps * 0.75)),
+    };
+  }
+  if (preset === "high") {
+    return {
+      width: roundTo64(base.width * 1.125, 512, 1344),
+      height: roundTo64(base.height * 1.125, 512, 1344),
+      steps: baseSteps <= 4 ? 8 : Math.min(40, Math.round(baseSteps * 1.5)),
+    };
+  }
+  return { width: base.width, height: base.height, steps: baseSteps };
+}
+
 export function isInstructionEditFamily(family: string, role?: string): boolean {
   const f = family.toLowerCase();
   return (
@@ -186,6 +219,8 @@ interface StudioState {
   libraryTagFilter: string | null;
 
   collections: StudioCollection[];
+  sessions: StudioSession[];
+  activeSessionId: string | null;
   installedModels: StudioModelRecord[];
   enhancingPrompt: boolean;
   allAssetsCount: number;
@@ -198,6 +233,8 @@ interface StudioState {
   sessionAssets: StudioAsset[];
   compareBeforeAsset: StudioAsset | null;
   compareEnabled: boolean;
+  pendingEditDecision: boolean;
+  jobPreviewDataUrl: string | null;
   lineage: StudioAsset[];
   inspectedAsset: StudioAsset | null;
   inspectedLineage: StudioAsset[];
@@ -236,9 +273,15 @@ interface StudioState {
   hydrate: () => Promise<void>;
   initListeners: () => Promise<() => void>;
   refreshCollections: () => Promise<void>;
+  refreshSessions: () => Promise<void>;
   refreshModels: () => Promise<void>;
   refreshAssets: () => Promise<void>;
   refreshCounts: () => Promise<void>;
+  openSession: (sessionId: string) => Promise<void>;
+  deleteSession: (sessionId: string) => Promise<void>;
+  acceptEditDecision: () => void;
+  revertEditDecision: () => Promise<void>;
+  attachReferenceFromPath: (sourcePath: string) => Promise<void>;
 
   setViewMode: (mode: StudioViewMode) => void;
   openLibraryScope: (scope: string) => Promise<void>;
@@ -338,6 +381,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   libraryTagFilter: null,
 
   collections: [],
+  sessions: [],
+  activeSessionId: null,
   installedModels: [],
   enhancingPrompt: false,
   allAssetsCount: 0,
@@ -350,6 +395,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   sessionAssets: [],
   compareBeforeAsset: null,
   compareEnabled: false,
+  pendingEditDecision: false,
+  jobPreviewDataUrl: null,
   lineage: [],
   inspectedAsset: null,
   inspectedLineage: [],
@@ -389,6 +436,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     try {
       await Promise.all([
         get().refreshCollections(),
+        get().refreshSessions(),
         get().refreshModels(),
         get().refreshAssets(),
         get().refreshCounts(),
@@ -439,10 +487,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           }
           set({
             activeJob: null,
+            jobPreviewDataUrl: null,
+            activeSessionId: created.sessionId ?? get().activeSessionId,
             sessionAssets: nextSession,
             compareBeforeAsset: wasEdit ? current : null,
             activeAsset: created,
             compareEnabled: wasEdit && current !== null,
+            pendingEditDecision: wasEdit && current !== null,
             activeTool: "none",
             pendingMaskBase64: null,
             promptMode: wasEdit ? "edit" : "generate",
@@ -452,17 +503,24 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             .then((lin) => set({ lineage: lin }))
             .catch(() => {});
         } else {
-          set({ activeJob: null, noticeKey: "studio.batch.completed" });
+          set({ activeJob: null, jobPreviewDataUrl: null, noticeKey: "studio.batch.completed" });
         }
         void get().refreshCollections();
+        void get().refreshSessions();
         void get().refreshModels();
         void get().refreshAssets();
         void get().refreshCounts();
+      }),
+      tauriClient.onStudioJobPreview((payload) => {
+        if (get().activeJob?.jobId === payload.jobId) {
+          set({ jobPreviewDataUrl: payload.dataUrl });
+        }
       }),
       tauriClient.onStudioJobError((payload) => {
         const isCancelled = payload.error.message.toLowerCase().includes("cancelled");
         set({
           activeJob: null,
+          jobPreviewDataUrl: null,
           lastError: isCancelled ? null : payload.error,
           noticeKey: isCancelled ? "studio.job.cancelled" : null,
         });
@@ -491,6 +549,100 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!isTauriRuntime()) return;
     const cols = await tauriClient.studioListCollections();
     set({ collections: cols });
+  },
+
+  refreshSessions: async () => {
+    if (!isTauriRuntime()) return;
+    const sessions = await tauriClient.studioListSessions();
+    set({ sessions });
+  },
+
+  openSession: async (sessionId) => {
+    if (!isTauriRuntime()) return;
+    try {
+      const list = await tauriClient.studioListSessionAssets(sessionId);
+      const latest = list.length > 0 ? list[list.length - 1] : null;
+      set({
+        viewMode: "canvas",
+        activeSessionId: sessionId,
+        sessionAssets: list,
+        activeAsset: latest,
+        compareBeforeAsset: null,
+        compareEnabled: false,
+        pendingEditDecision: false,
+        activeTool: "none",
+        pendingMaskBase64: null,
+        prompt: latest?.prompt ?? "",
+        lastError: null,
+      });
+      if (latest) {
+        void tauriClient
+          .studioGetLineage(latest.rootAssetId)
+          .then((lin) => set({ lineage: lin }))
+          .catch(() => set({ lineage: [latest] }));
+      } else {
+        set({ lineage: [] });
+      }
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
+  deleteSession: async (sessionId) => {
+    try {
+      await tauriClient.studioDeleteSession(sessionId);
+      if (get().activeSessionId === sessionId) {
+        get().newCanvas();
+      }
+      await get().refreshSessions();
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
+  acceptEditDecision: () =>
+    set({ pendingEditDecision: false, compareEnabled: false }),
+
+  revertEditDecision: async () => {
+    const current = get().activeAsset;
+    const before = get().compareBeforeAsset;
+    if (!current || !before) {
+      set({ pendingEditDecision: false, compareEnabled: false });
+      return;
+    }
+    try {
+      await tauriClient.studioDeleteAsset(current.id, true);
+      set((s) => ({
+        activeAsset: before,
+        compareBeforeAsset: null,
+        compareEnabled: false,
+        pendingEditDecision: false,
+        sessionAssets: s.sessionAssets.filter((a) => a.id !== current.id),
+        lineage: s.lineage.filter((a) => a.id !== current.id),
+      }));
+      await Promise.all([
+        get().refreshCollections(),
+        get().refreshSessions(),
+        get().refreshAssets(),
+        get().refreshCounts(),
+      ]);
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
+  attachReferenceFromPath: async (sourcePath) => {
+    try {
+      const asset = await tauriClient.studioImportImage(sourcePath, null);
+      set({ referenceAsset: asset });
+      await Promise.all([
+        get().refreshCollections(),
+        get().refreshAssets(),
+        get().refreshCounts(),
+      ]);
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
   },
 
   refreshModels: async () => {
@@ -561,10 +713,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   newCanvas: () =>
     set({
       viewMode: "canvas",
+      activeSessionId: null,
       activeAsset: null,
       sessionAssets: [],
       compareBeforeAsset: null,
       compareEnabled: false,
+      pendingEditDecision: false,
+      jobPreviewDataUrl: null,
+      referenceAsset: null,
       lineage: [],
       activeTool: "none",
       promptMode: "generate",
@@ -644,7 +800,28 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       promptMode: tool === "annotate" || tool === "outpaint" ? "edit" : s.promptMode,
       pendingMaskBase64: tool === "annotate" ? s.pendingMaskBase64 : null,
     })),
-  setPromptMode: (promptMode) => set({ promptMode }),
+  setPromptMode: (promptMode) => {
+    const s = get();
+    if (promptMode === "edit") {
+      const usable = s.installedModels.filter(
+        (m) => m.role === "t2i" || m.role === "edit" || m.role === "inpaint",
+      );
+      const current = usable.find(
+        (m) => m.family === s.selectedModelFamily || m.id === s.selectedModelFamily,
+      );
+      const curCap = current ? getStudioModelCapability(current.family, current.role) : "t2i";
+      if (curCap === "t2i") {
+        const better = usable.find((m) => {
+          const cap = getStudioModelCapability(m.family, m.role);
+          return cap === "edit" || cap === "hybrid";
+        });
+        if (better) {
+          get().selectModelFamily(better.family);
+        }
+      }
+    }
+    set({ promptMode });
+  },
   setPendingMaskBase64: (mask) => set({ pendingMaskBase64: mask }),
   setPendingOutpaint: (spec) => set({ pendingOutpaint: spec }),
   setCutoutBg: (bg) => set({ cutoutBg: bg }),
@@ -668,20 +845,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setPrompt: (prompt) => set({ prompt }),
   setNegativePrompt: (negativePrompt) => set({ negativePrompt }),
   setAspectRatio: (aspectRatio) => {
-    const dims = aspectRatioToSize(aspectRatio);
-    set({ aspectRatio, width: dims.width, height: dims.height });
+    const s = get();
+    const next = computeQualityParams(s.selectedModelFamily, aspectRatio, s.qualityPreset);
+    set({ aspectRatio, width: next.width, height: next.height, steps: next.steps });
   },
-  setQualityPreset: (qualityPreset) => set({ qualityPreset }),
+  setQualityPreset: (qualityPreset) => {
+    const s = get();
+    const next = computeQualityParams(s.selectedModelFamily, s.aspectRatio, qualityPreset);
+    set({ qualityPreset, width: next.width, height: next.height, steps: next.steps });
+  },
   setBatchCount: (batchCount) => set({ batchCount }),
   selectModelFamily: (family) => {
+    const s = get();
     const preset = STUDIO_MODEL_PRESETS.find((p) => p.family === family);
     if (!preset) {
       set({ selectedModelFamily: family });
       return;
     }
+    const next = computeQualityParams(preset.family, s.aspectRatio, s.qualityPreset);
     set({
       selectedModelFamily: preset.family,
-      steps: preset.steps,
+      width: next.width,
+      height: next.height,
+      steps: next.steps,
       cfgScale: preset.cfg,
       sampler: preset.sampler,
     });
@@ -751,6 +937,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
       await Promise.all([
         get().refreshCollections(),
+        get().refreshSessions(),
         get().refreshModels(),
         get().refreshAssets(),
         get().refreshCounts(),
@@ -773,9 +960,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         mimeType,
         collectionId: colId,
       });
+      set({
+        activeSessionId: asset.sessionId ?? null,
+        sessionAssets: [asset],
+      });
       await get().openAssetInCanvas(asset);
       await Promise.all([
         get().refreshCollections(),
+        get().refreshSessions(),
         get().refreshModels(),
         get().refreshAssets(),
         get().refreshCounts(),
@@ -795,9 +987,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           ? get().libraryScope
           : null;
       const asset = await tauriClient.studioImportImage(sourcePath, colId);
+      set({
+        activeSessionId: asset.sessionId ?? null,
+        sessionAssets: [asset],
+      });
       await get().openAssetInCanvas(asset);
       await Promise.all([
         get().refreshCollections(),
+        get().refreshSessions(),
         get().refreshModels(),
         get().refreshAssets(),
         get().refreshCounts(),
@@ -819,6 +1016,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }));
       await Promise.all([
         get().refreshCollections(),
+        get().refreshSessions(),
         get().refreshModels(),
         get().refreshAssets(),
         get().refreshCounts(),
@@ -878,6 +1076,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               : null;
         set({
           activeAsset: fallback,
+          activeSessionId: fallback ? prev.activeSessionId : null,
           sessionAssets: nextSession,
           lineage: fallback && nextLineage.some((a) => a.id === fallback.id) ? nextLineage : fallback ? [fallback] : [],
           compareBeforeAsset: null,
@@ -897,6 +1096,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
       await Promise.all([
         get().refreshCollections(),
+        get().refreshSessions(),
         get().refreshModels(),
         get().refreshAssets(),
         get().refreshCounts(),
@@ -938,6 +1138,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set({ lineage: lin });
       await Promise.all([
         get().refreshCollections(),
+        get().refreshSessions(),
         get().refreshModels(),
         get().refreshAssets(),
         get().refreshCounts(),
@@ -1069,6 +1270,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         batchCount: s.batchCount,
         denoiseStrength: s.referenceAsset ? s.denoiseStrength : null,
         collectionId: colId,
+        sessionId: s.activeSessionId,
       });
       set({
         activeJob: {
