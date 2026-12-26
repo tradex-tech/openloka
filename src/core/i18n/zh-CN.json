@@ -584,6 +584,7 @@
       "redo": "重做",
       "clear": "清空遮罩",
       "exit": "退出",
+      "sideHint": "涂抹或框选区域后，在下方选择“一键消除”或输入文字局部重绘。",
       "quickErase": "一键消除"
     },
     "annotateBar": {
@@ -608,6 +609,7 @@
     },
     "upscale": {
       "scale": "放大倍率",
+      "outputSize": "输出分辨率",
       "preset": "风格预设",
       "photo": "写实",
       "anime": "动漫",

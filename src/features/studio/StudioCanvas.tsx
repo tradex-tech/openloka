@@ -33,10 +33,12 @@ import { formatElapsed, GeneratingStage } from "./GeneratingStage";
 import { MaskOverlay } from "./MaskOverlay";
 import { OutpaintOverlay } from "./OutpaintOverlay";
 import { QuickEditPopover } from "./QuickEditPopover";
+import { UpscaleSidePanel } from "./UpscaleSidePanel";
 import {
   CHECKERBOARD_STYLE,
   copyImageUrlToClipboard,
   formatAssetMeta,
+  formatBytesCompact,
   resolveAssetUrl,
 } from "./studioUtils";
 import type { ActiveStudioJob, StudioActiveTool } from "./useStudioStore";
@@ -195,7 +197,9 @@ export function StudioCanvas(props: StudioCanvasProps) {
           </span>
           {props.activeJob.totalSteps > 1 && props.activeJob.currentStep > 0 && (
             <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
-              {props.activeJob.currentStep}/{props.activeJob.totalSteps}
+              {props.activeJob.totalSteps > 10_000
+                ? `${formatBytesCompact(props.activeJob.currentStep)} / ${formatBytesCompact(props.activeJob.totalSteps)}`
+                : `${props.activeJob.currentStep}/${props.activeJob.totalSteps}`}
             </span>
           )}
           <div className="min-w-0 flex-1">
@@ -288,26 +292,11 @@ export function StudioCanvas(props: StudioCanvasProps) {
             busy={busy}
             onSelectTool={props.onSelectTool}
             onRemoveBackground={props.onRemoveBackground}
-            onUpscale={props.onUpscale}
             onOpenBatch={props.onOpenBatch}
           />
 
-          {props.activeTool === "outpaint" && (
-            <div className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-3 py-1 text-[11px] text-[var(--text-secondary)]">
-              {t("studio.toolEngineHint.outpaint", { model: props.activeModelLabel })}
-            </div>
-          )}
-
-          {props.activeTool === "quick_edit" && (
-            <QuickEditPopover
-              asset={props.activeAsset}
-              onApply={props.onQuickEdit}
-              onClose={() => props.onSelectTool("none")}
-            />
-          )}
-
-          {/* Main Visual Viewport */}
-          <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+          {/* Main Visual Viewport (single top toolbar + unified right vertical side panel per tool) */}
+          <div className="flex min-h-0 w-full flex-1 items-stretch justify-center">
             {props.activeTool === "annotate" ? (
               <MaskOverlay
                 imageUrl={activeUrl}
@@ -323,10 +312,46 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 imageUrl={activeUrl}
                 origWidth={props.activeAsset.width}
                 origHeight={props.activeAsset.height}
+                activeModelLabel={props.activeModelLabel}
                 busy={busy}
                 onSpecChange={props.onOutpaintSpecChange}
                 onApply={props.onApplyOutpaint}
+                onExit={() => props.onSelectTool("none")}
               />
+            ) : props.activeTool === "upscale" || props.activeTool === "quick_edit" ? (
+              <div className="flex h-full min-h-0 w-full items-stretch gap-3">
+                <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
+                  <img
+                    src={activeUrl}
+                    alt={`V${props.activeAsset.versionIndex}`}
+                    style={
+                      isCutout && props.cutoutBg === "checkerboard"
+                        ? CHECKERBOARD_STYLE
+                        : isCutout
+                          ? { backgroundColor: props.cutoutBg }
+                          : undefined
+                    }
+                    className="max-h-full max-w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] object-contain"
+                  />
+                </div>
+                {props.activeTool === "upscale" ? (
+                  <UpscaleSidePanel
+                    asset={props.activeAsset}
+                    busy={busy}
+                    onApply={(scale, preset) => {
+                      props.onSelectTool("none");
+                      props.onUpscale(scale, preset);
+                    }}
+                    onClose={() => props.onSelectTool("none")}
+                  />
+                ) : (
+                  <QuickEditPopover
+                    asset={props.activeAsset}
+                    onApply={props.onQuickEdit}
+                    onClose={() => props.onSelectTool("none")}
+                  />
+                )}
+              </div>
             ) : props.compareEnabled && props.compareBeforeAsset && beforeUrl ? (
               <CompareInspector
                 beforeUrl={beforeUrl}

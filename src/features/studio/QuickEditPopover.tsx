@@ -67,9 +67,9 @@ export function QuickEditPopover({ asset, onApply, onClose }: QuickEditPopoverPr
   };
 
   return (
-    <div className="bento-card animate-fade-in absolute top-14 left-1/2 z-30 w-80 -translate-x-1/2 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs shadow-xl">
+    <aside className="bento-card flex w-[228px] shrink-0 self-center max-h-full overflow-y-auto flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 text-xs">
       <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold text-[var(--text-primary)]">
+        <span className="text-xs font-semibold text-[var(--text-primary)]">
           {t("studio.quickEdit.title")}
         </span>
         <button
@@ -200,6 +200,6 @@ export function QuickEditPopover({ asset, onApply, onClose }: QuickEditPopoverPr
           {t("studio.quickEdit.apply")}
         </Button>
       </div>
-    </div>
+    </aside>
   );
 }

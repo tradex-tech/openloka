@@ -584,6 +584,7 @@
       "redo": "Redo",
       "clear": "Clear Mask",
       "exit": "Exit",
+      "sideHint": "Mark a region, then choose Erase Object or Inpaint Region below.",
       "quickErase": "Erase Now"
     },
     "annotateBar": {
@@ -608,6 +609,7 @@
     },
     "upscale": {
       "scale": "Scale",
+      "outputSize": "Output Size",
       "preset": "Preset",
       "photo": "Photo",
       "anime": "Anime",

@@ -22,7 +22,7 @@ import {
 } from "./studioUtils";
 
 export type StudioViewMode = "canvas" | "library";
-export type StudioActiveTool = "none" | "annotate" | "outpaint" | "quick_edit";
+export type StudioActiveTool = "none" | "annotate" | "outpaint" | "upscale" | "quick_edit";
 
 export interface ActiveStudioJob {
   jobId: string;
@@ -466,27 +466,36 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const unlisteners = await Promise.all([
       tauriClient.onStudioJobProgress((p) => {
         set((state) => {
-          const prev = state.activeJob?.jobId === p.jobId ? state.activeJob : null;
+          // Ignore background Model Hub download events so they never hijack Studio canvas.
+          if (!state.activeJob || state.activeJob.jobId !== p.jobId) {
+            return state;
+          }
+          const prev = state.activeJob;
           return {
             activeJob: {
               jobId: p.jobId,
-              batchId: p.batchId ?? prev?.batchId,
+              batchId: p.batchId ?? prev.batchId,
               phase: p.phase,
               percent: p.percent,
-              currentStep: p.currentStep || prev?.currentStep || 0,
-              totalSteps: p.totalSteps || prev?.totalSteps || 0,
-              itemIndex: p.itemIndex ?? prev?.itemIndex,
-              itemTotal: p.itemTotal ?? prev?.itemTotal,
-              startedAtMs: prev?.startedAtMs ?? Date.now(),
-              modelLabel: prev?.modelLabel,
-              promptPreview: prev?.promptPreview,
-              width: prev?.width,
-              height: prev?.height,
+              currentStep: p.currentStep || prev.currentStep || 0,
+              totalSteps: p.totalSteps || prev.totalSteps || 0,
+              itemIndex: p.itemIndex ?? prev.itemIndex,
+              itemTotal: p.itemTotal ?? prev.itemTotal,
+              startedAtMs: prev.startedAtMs ?? Date.now(),
+              modelLabel: prev.modelLabel,
+              promptPreview: prev.promptPreview,
+              width: prev.width,
+              height: prev.height,
             },
           };
         });
       }),
       tauriClient.onStudioJobDone((payload) => {
+        const curJob = get().activeJob;
+        if (!curJob || curJob.jobId !== payload.jobId) {
+          void get().refreshModels();
+          return;
+        }
         const current = get().activeAsset;
         const createdList = payload.assets;
         const created = createdList[0];
@@ -530,6 +539,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }
       }),
       tauriClient.onStudioJobError((payload) => {
+        const curJob = get().activeJob;
+        if (!curJob || curJob.jobId !== payload.jobId) {
+          return;
+        }
         const isCancelled = payload.error.message.toLowerCase().includes("cancelled");
         set({
           activeJob: null,

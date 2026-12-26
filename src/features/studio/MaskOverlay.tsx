@@ -47,26 +47,42 @@ export function MaskOverlay({
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
   const [redoStack, setRedoStack] = useState<ImageData[]>([]);
 
-  // Track available stage area so image and mask canvas stay 1:1 pixel-aligned.
+  // Track available stage area so image and mask canvas stay 1:1 pixel-aligned across resizes.
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return undefined;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        setStageSize({ w: rect.width, h: rect.height });
+        setStageSize((prev) =>
+          Math.abs(prev.w - rect.width) < 1 && Math.abs(prev.h - rect.height) < 1
+            ? prev
+            : { w: rect.width, h: rect.height },
+        );
       }
     };
     updateSize();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver((entries) => {
-      const cr = entries[0]?.contentRect;
-      if (cr && cr.width > 0 && cr.height > 0) {
-        setStageSize({ w: cr.width, h: cr.height });
-      }
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
+    const raf = window.requestAnimationFrame(updateSize);
+    window.addEventListener("resize", updateSize);
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver((entries) => {
+            const cr = entries[0]?.contentRect;
+            if (cr && cr.width > 0 && cr.height > 0) {
+              setStageSize((prev) =>
+                Math.abs(prev.w - cr.width) < 1 && Math.abs(prev.h - cr.height) < 1
+                  ? prev
+                  : { w: cr.width, h: cr.height },
+              );
+            }
+          })
+        : null;
+    ro?.observe(el);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", updateSize);
+      ro?.disconnect();
+    };
   }, []);
 
   const fitBox = useMemo(() => {
@@ -292,97 +308,18 @@ export function MaskOverlay({
   };
 
   const toolBtn = (active: boolean) =>
-    `inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+    `inline-flex flex-1 items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
       active
-        ? "bg-[var(--cta)] text-[var(--on-cta)]"
-        : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+        : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
     }`;
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col items-center gap-2">
-      {/* Focused Mask Drawing Toolbar (no AI actions or trash icons) */}
-      <div className="bento-card flex shrink-0 flex-wrap items-center justify-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1">
-        <button type="button" onClick={() => setMode("brush")} className={toolBtn(mode === "brush")}>
-          <Brush className="h-3.5 w-3.5" />
-          <span>{t("studio.mask.brush")}</span>
-        </button>
-        <button type="button" onClick={() => setMode("box")} className={toolBtn(mode === "box")}>
-          <Square className="h-3.5 w-3.5" />
-          <span>{t("studio.mask.box")}</span>
-        </button>
-        <button type="button" onClick={() => setMode("eraser")} className={toolBtn(mode === "eraser")}>
-          <Eraser className="h-3.5 w-3.5" />
-          <span>{t("studio.mask.eraser")}</span>
-        </button>
-
-        {mode !== "box" && (
-          <>
-            <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-            <label className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-              <span>{t("studio.mask.size")}</span>
-              <input
-                type="range"
-                min={12}
-                max={96}
-                value={brushScreenSize}
-                onChange={(e) => setBrushScreenSize(Number(e.target.value))}
-                className="w-20 accent-[var(--accent)]"
-              />
-              <span className="w-7 tabular-nums text-[var(--text-primary)]">
-                {brushScreenSize}
-              </span>
-            </label>
-          </>
-        )}
-
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-
-        <button
-          type="button"
-          onClick={handleUndo}
-          disabled={undoStack.length === 0 || busy}
-          title={t("studio.mask.undo")}
-          aria-label={t("studio.mask.undo")}
-          className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] disabled:opacity-35 cursor-pointer"
-        >
-          <Undo2 className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={handleRedo}
-          disabled={redoStack.length === 0 || busy}
-          title={t("studio.mask.redo")}
-          aria-label={t("studio.mask.redo")}
-          className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] disabled:opacity-35 cursor-pointer"
-        >
-          <Redo2 className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={handleClear}
-          disabled={!hasMask || busy}
-          className="rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
-        >
-          {t("studio.mask.clear")}
-        </button>
-
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onExit}
-          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-35 cursor-pointer"
-        >
-          <X className="h-3.5 w-3.5" />
-          <span>{t("studio.mask.exit")}</span>
-        </button>
-      </div>
-
-      {/* Exact 1:1 fitted stage: image and canvas share identical dimensions */}
+    <div className="flex h-full min-h-0 w-full items-stretch gap-3">
+      {/* Left: Exact 1:1 fitted stage (image and canvas share identical dimensions) */}
       <div
         ref={stageRef}
-        className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden"
+        className="flex h-full min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden"
       >
         <div
           style={{ width: `${fitBox.width}px`, height: `${fitBox.height}px` }}
@@ -425,6 +362,93 @@ export function MaskOverlay({
           )}
         </div>
       </div>
+
+      {/* Right: Unified Vertical Bento Mask Control Panel */}
+      <aside className="bento-card flex w-[228px] shrink-0 self-center max-h-full overflow-y-auto flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-[var(--text-primary)]">
+            {t("studio.tools.inpaint")}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onExit}
+            aria-label={t("studio.mask.exit")}
+            className="rounded-full p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-35 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-1.5">
+          <button type="button" onClick={() => setMode("brush")} className={toolBtn(mode === "brush")}>
+            <Brush className="h-3.5 w-3.5" />
+            <span>{t("studio.mask.brush")}</span>
+          </button>
+          <button type="button" onClick={() => setMode("box")} className={toolBtn(mode === "box")}>
+            <Square className="h-3.5 w-3.5" />
+            <span>{t("studio.mask.box")}</span>
+          </button>
+          <button type="button" onClick={() => setMode("eraser")} className={toolBtn(mode === "eraser")}>
+            <Eraser className="h-3.5 w-3.5" />
+            <span>{t("studio.mask.eraser")}</span>
+          </button>
+        </div>
+
+        {mode !== "box" && (
+          <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">{t("studio.mask.size")}</span>
+              <span className="tabular-nums font-medium text-[var(--text-primary)]">
+                {brushScreenSize}px
+              </span>
+            </div>
+            <input
+              type="range"
+              min={12}
+              max={96}
+              value={brushScreenSize}
+              onChange={(e) => setBrushScreenSize(Number(e.target.value))}
+              className="w-full accent-[var(--accent)]"
+            />
+          </div>
+        )}
+
+        <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={undoStack.length === 0 || busy}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span>{t("studio.mask.undo")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={redoStack.length === 0 || busy}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+              <span>{t("studio.mask.redo")}</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={handleClear}
+            disabled={!hasMask || busy}
+            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
+          >
+            {t("studio.mask.clear")}
+          </button>
+        </div>
+
+        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+          {t("studio.mask.sideHint")}
+        </p>
+      </aside>
     </div>
   );
 }

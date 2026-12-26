@@ -5,6 +5,7 @@ import {
   AlignHorizontalJustifyEnd,
   AlignHorizontalJustifyStart,
   Expand,
+  X,
 } from "lucide-react";
 import type { OutpaintSpec } from "@/core/types/ipc";
 import { CHECKERBOARD_STYLE } from "./studioUtils";
@@ -13,9 +14,11 @@ interface OutpaintOverlayProps {
   imageUrl: string;
   origWidth: number;
   origHeight: number;
+  activeModelLabel: string;
   busy: boolean;
   onSpecChange: (spec: OutpaintSpec) => void;
   onApply: (spec: OutpaintSpec) => void;
+  onExit: () => void;
 }
 
 const ALIGN_STEP = 16;
@@ -30,9 +33,11 @@ export function OutpaintOverlay({
   imageUrl,
   origWidth,
   origHeight,
+  activeModelLabel,
   busy,
   onSpecChange,
   onApply,
+  onExit,
 }: OutpaintOverlayProps) {
   const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -179,79 +184,14 @@ export function OutpaintOverlay({
   };
 
   const presetBtn =
-    "rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer";
+    "rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer";
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col items-center gap-2.5">
-      {/* Ratio & alignment toolbar */}
-      <div className="bento-card flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1">
-        <button type="button" onClick={() => applyRatioPreset(16, 9)} className={presetBtn}>
-          16:9
-        </button>
-        <button type="button" onClick={() => applyRatioPreset(9, 16)} className={presetBtn}>
-          9:16
-        </button>
-        <button type="button" onClick={() => applyRatioPreset(1, 1)} className={presetBtn}>
-          1:1
-        </button>
-        <button type="button" onClick={() => applyRatioPreset(4, 3)} className={presetBtn}>
-          4:3
-        </button>
-        <button type="button" onClick={() => applyScalePreset(1.25)} className={presetBtn}>
-          1.25x
-        </button>
-        <button type="button" onClick={() => applyScalePreset(1.5)} className={presetBtn}>
-          1.5x
-        </button>
-
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-
-        <button
-          type="button"
-          onClick={() => alignHorizontal("left")}
-          title={t("studio.outpaint.alignLeft")}
-          className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer"
-        >
-          <AlignHorizontalJustifyStart className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => alignHorizontal("center")}
-          title={t("studio.outpaint.alignCenter")}
-          className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer"
-        >
-          <AlignHorizontalJustifyCenter className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => alignHorizontal("right")}
-          title={t("studio.outpaint.alignRight")}
-          className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer"
-        >
-          <AlignHorizontalJustifyEnd className="h-3.5 w-3.5" />
-        </button>
-
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-
-        <span className="px-1.5 text-[11px] font-medium tabular-nums text-[var(--text-primary)]">
-          {targetWidth} x {targetHeight}
-        </span>
-
-        <button
-          type="button"
-          disabled={busy || (targetWidth === origWidth && targetHeight === origHeight)}
-          onClick={() => onApply(spec)}
-          className="inline-flex items-center gap-1 rounded-full bg-[var(--cta)] px-3 py-1 text-xs font-medium text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] disabled:opacity-40 cursor-pointer"
-        >
-          <Expand className="h-3 w-3" />
-          <span>{t("studio.outpaint.apply")}</span>
-        </button>
-      </div>
-
-      {/* Interactive expansion stage */}
+    <div className="flex h-full min-h-0 w-full items-stretch gap-3">
+      {/* Left: Interactive expansion stage */}
       <div
         ref={stageRef}
-        className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+        className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
       >
         <div
           className="relative border-2 border-dashed border-[var(--accent)]"
@@ -305,6 +245,90 @@ export function OutpaintOverlay({
           />
         </div>
       </div>
+
+      {/* Right: Unified Vertical Bento Outpaint Panel */}
+      <aside className="bento-card flex w-[228px] shrink-0 self-center max-h-full overflow-y-auto flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-[var(--text-primary)]">
+            {t("studio.tools.outpaint")}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onExit}
+            aria-label={t("common.close")}
+            className="rounded-full p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-center text-[11px] font-medium tabular-nums text-[var(--text-primary)]">
+          {targetWidth} x {targetHeight}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" onClick={() => applyRatioPreset(16, 9)} className={presetBtn}>
+            16:9
+          </button>
+          <button type="button" onClick={() => applyRatioPreset(9, 16)} className={presetBtn}>
+            9:16
+          </button>
+          <button type="button" onClick={() => applyRatioPreset(1, 1)} className={presetBtn}>
+            1:1
+          </button>
+          <button type="button" onClick={() => applyRatioPreset(4, 3)} className={presetBtn}>
+            4:3
+          </button>
+          <button type="button" onClick={() => applyScalePreset(1.25)} className={presetBtn}>
+            1.25x
+          </button>
+          <button type="button" onClick={() => applyScalePreset(1.5)} className={presetBtn}>
+            1.5x
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+          <button
+            type="button"
+            onClick={() => alignHorizontal("left")}
+            title={t("studio.outpaint.alignLeft")}
+            className="flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer"
+          >
+            <AlignHorizontalJustifyStart className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => alignHorizontal("center")}
+            title={t("studio.outpaint.alignCenter")}
+            className="flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer"
+          >
+            <AlignHorizontalJustifyCenter className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => alignHorizontal("right")}
+            title={t("studio.outpaint.alignRight")}
+            className="flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer"
+          >
+            <AlignHorizontalJustifyEnd className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+          {t("studio.toolEngineHint.outpaint", { model: activeModelLabel })}
+        </p>
+
+        <button
+          type="button"
+          disabled={busy || (targetWidth === origWidth && targetHeight === origHeight)}
+          onClick={() => onApply(spec)}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--cta)] py-2 text-xs font-medium text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] disabled:opacity-40 cursor-pointer"
+        >
+          <Expand className="h-3.5 w-3.5" />
+          <span>{t("studio.outpaint.apply")}</span>
+        </button>
+      </aside>
     </div>
   );
 }
