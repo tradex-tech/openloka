@@ -150,7 +150,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
 
   return (
     <div className="shrink-0 px-5 pb-4 pt-1 lg:px-7">
-      <div className="relative mx-auto max-w-4xl">
+      <div className="relative mx-auto max-w-5xl">
         <StudioParamsPopover
           open={paramsOpen}
           onClose={() => setParamsOpen(false)}
@@ -250,7 +250,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
             className="w-full resize-none bg-transparent px-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
           />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1 text-xs">
               <button
                 type="button"
                 disabled={props.busy}
@@ -292,7 +292,9 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                   leadingDot
                   ariaLabel={t("studio.models.domainImage")}
                   triggerLabel={matchedModel?.displayName ?? modelOptions[0]?.displayName ?? ""}
-                  triggerClassName="max-w-[260px] font-medium"
+                  triggerClassName={`${
+                    props.hasActiveAsset && isGenerateMode ? "max-w-[205px]" : "max-w-[260px]"
+                  } font-medium`}
                   menuWidthClass="w-80"
                   onChange={(val) => {
                     if (val === "__download__") {

@@ -213,27 +213,25 @@ export function CompareInspector({
               // ignore
             }
           }}
-          className="relative flex min-h-0 flex-1 select-none items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] cursor-ew-resize"
+          className="relative flex min-h-0 w-full max-w-4xl flex-1 select-none items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] cursor-ew-resize"
           style={bgStyle}
         >
-          <div className="relative max-h-full max-w-full">
+          <img
+            src={afterUrl}
+            alt={afterLabel}
+            draggable={false}
+            className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
+          />
+          <div
+            className="pointer-events-none absolute inset-0 bg-[var(--bg-surface)]"
+            style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
+          >
             <img
-              src={afterUrl}
-              alt={afterLabel}
+              src={beforeUrl}
+              alt={beforeLabel}
               draggable={false}
-              className="block max-h-[calc(100vh-290px)] max-w-full object-contain"
+              className="h-full w-full select-none object-contain"
             />
-            <div
-              className="absolute inset-0 overflow-hidden"
-              style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
-            >
-              <img
-                src={beforeUrl}
-                alt={beforeLabel}
-                draggable={false}
-                className="block h-full w-full object-contain bg-[var(--bg-surface)]"
-              />
-            </div>
           </div>
 
           {/* Vertical divider line */}
@@ -287,7 +285,7 @@ export function CompareInspector({
               alt={beforeLabel}
               draggable={false}
               style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
-              className="max-h-full max-w-full object-contain transition-transform duration-75"
+              className="h-full w-full object-contain transition-transform duration-75"
             />
             <span className="pointer-events-none absolute top-2.5 left-2.5 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white">
               {beforeLabel}
@@ -302,7 +300,7 @@ export function CompareInspector({
               alt={afterLabel}
               draggable={false}
               style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
-              className="max-h-full max-w-full object-contain transition-transform duration-75"
+              className="h-full w-full object-contain transition-transform duration-75"
             />
             <span className="pointer-events-none absolute top-2.5 right-2.5 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white">
               {afterLabel}
@@ -314,14 +312,14 @@ export function CompareInspector({
       {/* Mode 3: Hold Spacebar Quick Toggle */}
       {mode === "hold_space" && (
         <div
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+          className="relative flex min-h-0 w-full max-w-4xl flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
           style={holdingSpace ? undefined : bgStyle}
         >
           <img
             src={holdingSpace ? beforeUrl : afterUrl}
             alt={holdingSpace ? beforeLabel : afterLabel}
             draggable={false}
-            className="max-h-[calc(100vh-290px)] max-w-full select-none object-contain"
+            className="h-full w-full select-none object-contain"
           />
           <span className="pointer-events-none absolute top-2.5 left-2.5 rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] font-medium text-white">
             {holdingSpace ? beforeLabel : `${afterLabel} · ${t("studio.compare.spaceHint")}`}

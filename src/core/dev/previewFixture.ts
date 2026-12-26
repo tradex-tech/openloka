@@ -29,6 +29,33 @@ const SAMPLE_ARTWORK_SVG = encodeURIComponent(`
 
 const SAMPLE_DATA_URL = `data:image/svg+xml;charset=utf-8,${SAMPLE_ARTWORK_SVG}`;
 
+function buildPortraitSvg(width: number, height: number, isUpscaled: boolean): string {
+  const accent = isUpscaled ? "#38bdf8" : "#f59e0b";
+  const ring = isUpscaled ? "#e0f2fe" : "#fef3c7";
+  const label = isUpscaled ? "4x Upscaled 2304x4096" : "Original 576x1024";
+  const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 576 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${isUpscaled ? "#0f172a" : "#1f2937"}"/>
+      <stop offset="100%" stop-color="${isUpscaled ? "#1e293b" : "#374151"}"/>
+    </linearGradient>
+  </defs>
+  <rect width="576" height="1024" fill="url(#bg)"/>
+  <circle cx="288" cy="400" r="150" fill="none" stroke="${accent}" stroke-width="10"/>
+  <circle cx="288" cy="400" r="96" fill="${ring}" opacity="0.9"/>
+  <circle cx="248" cy="382" r="14" fill="#0f172a"/>
+  <circle cx="328" cy="382" r="14" fill="#0f172a"/>
+  <path d="M242 438 Q288 474 334 438" fill="none" stroke="#0f172a" stroke-width="10" stroke-linecap="round"/>
+  <rect x="96" y="610" width="384" height="220" rx="28" fill="${accent}" opacity="0.22" stroke="${accent}" stroke-width="6"/>
+  <line x1="0" y1="512" x2="576" y2="512" stroke="${ring}" stroke-width="3" stroke-dasharray="14 10" opacity="0.5"/>
+  <line x1="120" y1="0" x2="120" y2="1024" stroke="${ring}" stroke-width="2" opacity="0.3"/>
+  <line x1="456" y1="0" x2="456" y2="1024" stroke="${ring}" stroke-width="2" opacity="0.3"/>
+  <text x="288" y="920" text-anchor="middle" fill="#f8fafc" font-family="sans-serif" font-size="28" font-weight="600">${label}</text>
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 /**
  * Dev-only visual preview fixture activated strictly when:
  * `import.meta.env.DEV && !isTauriRuntime() && ?preview=1`
@@ -114,8 +141,73 @@ export function applyDevPreviewIfRequested(
   };
 
   const isEmpty = state === "empty";
+  const isCompare = state === "compare";
   const tool: StudioActiveTool =
     state === "annotate" ? "annotate" : state === "outpaint" ? "outpaint" : "none";
+
+  if (isCompare) {
+    const beforeUrl = buildPortraitSvg(576, 1024, false);
+    const afterUrl = buildPortraitSvg(2304, 4096, true);
+    const beforeAsset: StudioAsset = {
+      ...sampleAsset,
+      id: "preview-compare-before",
+      versionIndex: BigInt(1),
+      operation: "t2i",
+      filePath: beforeUrl,
+      thumbPath: beforeUrl,
+      width: 576,
+      height: 1024,
+      fileSizeBytes: BigInt(620_000),
+      prompt: "portrait alignment test",
+    };
+    const afterAsset: StudioAsset = {
+      ...sampleAsset,
+      id: "preview-compare-after",
+      parentAssetId: beforeAsset.id,
+      versionIndex: BigInt(2),
+      operation: "upscale",
+      filePath: afterUrl,
+      thumbPath: afterUrl,
+      width: 2304,
+      height: 4096,
+      fileSizeBytes: BigInt(9_930_000),
+      prompt: "portrait alignment test",
+    };
+    const compareSession: StudioSession = {
+      ...sampleSession,
+      title: "Portrait 4x Upscale Compare",
+      assetCount: BigInt(2),
+      coverPath: afterUrl,
+    };
+    useStudioStore.setState({
+      installedModels: [sampleModel],
+      selectedModelFamily: sampleModel.family,
+      sessions: [compareSession],
+      activeSessionId: compareSession.id,
+      sessionAssets: [beforeAsset, afterAsset],
+      activeAsset: afterAsset,
+      compareBeforeAsset: beforeAsset,
+      compareEnabled: true,
+      pendingEditDecision: false,
+      lineage: [beforeAsset, afterAsset],
+      allAssetsCount: 2,
+      inboxCount: 2,
+      favoritesCount: 0,
+      assets: [afterAsset, beforeAsset],
+      activeTool: "none",
+      promptMode: "generate",
+      aspectRatio: "9:16",
+      qualityPreset: "fast",
+      width: 576,
+      height: 1024,
+      steps: 6,
+      cfgScale: 1.0,
+      sampler: "euler",
+      lastError: null,
+      noticeKey: null,
+    });
+    return;
+  }
 
   useStudioStore.setState({
     installedModels: [sampleModel],
