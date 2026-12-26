@@ -578,12 +578,25 @@
     "mask": {
       "brush": "筆刷",
       "box": "框選",
-      "eraser": "橡皮擦",
+      "eraser": "擦除遮罩",
       "size": "粗細",
       "undo": "復原",
       "redo": "重做",
-      "clear": "清除遮罩",
+      "clear": "清空遮罩",
+      "exit": "退出",
       "quickErase": "一鍵消除"
+    },
+    "annotateBar": {
+      "maskReady": "已標記區域，可點左下「一鍵消除」或輸入文字進行局部重繪",
+      "paintFirst": "請先在上方圖片塗抹或框選想修改的區域",
+      "strength": "重繪強度",
+      "std": "標準 85%",
+      "strong": "強改 90%",
+      "full": "徹底 95%",
+      "placeholder": "輸入要把標記區改成什麼（例如：戴上細框眼鏡）；若只要去物請直接點左下「一鍵消除」...",
+      "eraseAction": "一鍵消除 (LaMa)",
+      "inpaintAction": "局部重繪",
+      "t2iNote": "目前使用文生圖模型，新增眼鏡等複雜細節效果較弱；如需精準局部修圖，建議安裝改圖模型。"
     },
     "compare": {
       "toggle": "前後對比",
@@ -714,6 +727,7 @@
       "before": "之前",
       "after": "現在",
       "acceptNew": "採用新版",
+      "retryWithMask": "保留遮罩重試",
       "revertOriginal": "放棄並回到原圖",
       "undoToPrevious": "還原至上一版本",
       "undoShort": "回到上一版"

@@ -58,10 +58,8 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
       void s.runEditImage({ outpaint: s.pendingOutpaint });
       return;
     }
-    if (s.activeTool === "annotate" && s.pendingMaskBase64) {
-      if (!s.prompt.trim()) {
-        void s.runEraseObject(s.pendingMaskBase64);
-      } else {
+    if (s.activeTool === "annotate") {
+      if (s.pendingMaskBase64 && s.prompt.trim()) {
         void s.runEditImage({ maskBase64: s.pendingMaskBase64 });
       }
       return;
@@ -141,6 +139,8 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             compareBeforeAsset={s.compareBeforeAsset}
             compareEnabled={s.compareEnabled}
             pendingEditDecision={s.pendingEditDecision}
+            canRetryWithMask={Boolean(s.lastEditWasMasked && s.lastUsedMaskBase64)}
+            pendingMaskBase64={s.pendingMaskBase64}
             jobPreviewDataUrl={s.jobPreviewDataUrl}
             collections={s.collections}
             activeTool={s.activeTool}
@@ -154,6 +154,7 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             onOpenBatch={() => s.setBatchModalOpen(true)}
             onSelectSessionAsset={(asset) => void s.selectSessionAsset(asset)}
             onSelectTool={s.setActiveTool}
+            onExitAnnotate={s.exitAnnotate}
             onMaskChange={s.setPendingMaskBase64}
             onRemoveBackground={() => void s.runRemoveBackground()}
             onEraseObject={(mask) => void s.runEraseObject(mask)}
@@ -165,6 +166,7 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             onApplyOutpaint={(spec) => void s.runEditImage({ outpaint: spec })}
             onToggleCompare={() => s.setCompareEnabled(!s.compareEnabled)}
             onAcceptEdit={s.acceptEditDecision}
+            onRetryWithMask={() => s.retryEditWithMask()}
             onRevertEdit={() => s.revertEditDecision()}
             onUndoPreviousVersion={() => {
               if (s.compareBeforeAsset) s.selectLineageVersion(s.compareBeforeAsset);
@@ -198,6 +200,7 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             seed={s.seed}
             seedLocked={s.seedLocked}
             denoiseStrength={s.denoiseStrength}
+            inpaintDenoiseStrength={s.inpaintDenoiseStrength}
             featherPx={s.featherPx}
             activeAsset={s.activeAsset}
             referenceAsset={s.referenceAsset}
@@ -221,6 +224,7 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             onSetSeed={s.setSeed}
             onSetSeedLocked={s.setSeedLocked}
             onSetDenoiseStrength={s.setDenoiseStrength}
+            onSetInpaintDenoiseStrength={s.setInpaintDenoiseStrength}
             onSetFeatherPx={s.setFeatherPx}
             onResetDefaults={s.resetModelDefaults}
             onPickReference={() => void pickReferenceImage()}
@@ -236,6 +240,9 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
                     : "t2i",
               )
             }
+            onEraseObject={() => {
+              if (s.pendingMaskBase64) void s.runEraseObject(s.pendingMaskBase64);
+            }}
             onSubmit={handlePromptSubmit}
             onCancel={() => void s.cancelActiveJob()}
           />

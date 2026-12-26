@@ -243,6 +243,11 @@ interface StudioState {
   promptMode: StudioPromptSubmitMode;
   pendingMaskBase64: string | null;
   pendingOutpaint: OutpaintSpec | null;
+  savedPromptBeforeAnnotate: string | null;
+  lastUsedMaskBase64: string | null;
+  lastMaskPrompt: string;
+  lastEditWasMasked: boolean;
+  inpaintDenoiseStrength: number;
   cutoutBg: string;
   batchModalOpen: boolean;
 
@@ -281,6 +286,8 @@ interface StudioState {
   deleteSession: (sessionId: string) => Promise<void>;
   acceptEditDecision: () => void;
   revertEditDecision: () => Promise<void>;
+  retryEditWithMask: () => Promise<void>;
+  exitAnnotate: () => void;
   attachReferenceFromPath: (sourcePath: string) => Promise<void>;
 
   setViewMode: (mode: StudioViewMode) => void;
@@ -322,6 +329,7 @@ interface StudioState {
   setSeed: (seed: number | null) => void;
   setSeedLocked: (locked: boolean) => void;
   setDenoiseStrength: (v: number) => void;
+  setInpaintDenoiseStrength: (v: number) => void;
   setFeatherPx: (px: number) => void;
   setReferenceAsset: (asset: StudioAsset | null) => void;
   applyRemix: (asset: StudioAsset) => void;
@@ -405,6 +413,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   promptMode: "generate",
   pendingMaskBase64: null,
   pendingOutpaint: null,
+  savedPromptBeforeAnnotate: null,
+  lastUsedMaskBase64: null,
+  lastMaskPrompt: "",
+  lastEditWasMasked: false,
+  inpaintDenoiseStrength: 0.9,
   cutoutBg: "checkerboard",
   batchModalOpen: false,
 
@@ -572,6 +585,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         pendingEditDecision: false,
         activeTool: "none",
         pendingMaskBase64: null,
+        savedPromptBeforeAnnotate: null,
+        lastUsedMaskBase64: null,
+        lastMaskPrompt: "",
+        lastEditWasMasked: false,
         prompt: latest?.prompt ?? "",
         lastError: null,
       });
@@ -601,13 +618,25 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   acceptEditDecision: () =>
-    set({ pendingEditDecision: false, compareEnabled: false }),
+    set({
+      pendingEditDecision: false,
+      compareEnabled: false,
+      lastUsedMaskBase64: null,
+      lastMaskPrompt: "",
+      lastEditWasMasked: false,
+    }),
 
   revertEditDecision: async () => {
     const current = get().activeAsset;
     const before = get().compareBeforeAsset;
     if (!current || !before) {
-      set({ pendingEditDecision: false, compareEnabled: false });
+      set({
+        pendingEditDecision: false,
+        compareEnabled: false,
+        lastUsedMaskBase64: null,
+        lastMaskPrompt: "",
+        lastEditWasMasked: false,
+      });
       return;
     }
     try {
@@ -617,6 +646,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         compareBeforeAsset: null,
         compareEnabled: false,
         pendingEditDecision: false,
+        lastUsedMaskBase64: null,
+        lastMaskPrompt: "",
+        lastEditWasMasked: false,
         sessionAssets: s.sessionAssets.filter((a) => a.id !== current.id),
         lineage: s.lineage.filter((a) => a.id !== current.id),
       }));
@@ -630,6 +662,49 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set({ lastError: toAppError(err) });
     }
   },
+
+  retryEditWithMask: async () => {
+    const current = get().activeAsset;
+    const before = get().compareBeforeAsset;
+    const mask = get().lastUsedMaskBase64;
+    const savedMaskPrompt = get().lastMaskPrompt;
+    if (!current || !before || !mask) {
+      await get().revertEditDecision();
+      return;
+    }
+    try {
+      await tauriClient.studioDeleteAsset(current.id, true);
+      set((s) => ({
+        activeAsset: before,
+        compareBeforeAsset: null,
+        compareEnabled: false,
+        pendingEditDecision: false,
+        activeTool: "annotate",
+        promptMode: "edit",
+        pendingMaskBase64: mask,
+        prompt: savedMaskPrompt,
+        savedPromptBeforeAnnotate: null,
+        sessionAssets: s.sessionAssets.filter((a) => a.id !== current.id),
+        lineage: s.lineage.filter((a) => a.id !== current.id),
+      }));
+      await Promise.all([
+        get().refreshCollections(),
+        get().refreshSessions(),
+        get().refreshAssets(),
+        get().refreshCounts(),
+      ]);
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
+  exitAnnotate: () =>
+    set((s) => ({
+      activeTool: "none",
+      pendingMaskBase64: null,
+      prompt: s.savedPromptBeforeAnnotate !== null ? s.savedPromptBeforeAnnotate : s.prompt,
+      savedPromptBeforeAnnotate: null,
+    })),
 
   attachReferenceFromPath: async (sourcePath) => {
     try {
@@ -725,6 +800,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeTool: "none",
       promptMode: "generate",
       pendingMaskBase64: null,
+      savedPromptBeforeAnnotate: null,
+      lastUsedMaskBase64: null,
+      lastMaskPrompt: "",
+      lastEditWasMasked: false,
       lastError: null,
     }),
 
@@ -739,7 +818,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         : [...s.sessionAssets, asset],
       activeTool: "none",
       promptMode: "edit",
+      pendingEditDecision: false,
       pendingMaskBase64: null,
+      savedPromptBeforeAnnotate: null,
       lastError: null,
     }));
     if (!isTauriRuntime()) return;
@@ -763,7 +844,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       viewMode: "canvas",
       activeAsset: asset,
       activeTool: "none",
+      pendingEditDecision: false,
       pendingMaskBase64: null,
+      savedPromptBeforeAnnotate: null,
       lastError: null,
     });
     if (!isTauriRuntime()) return;
@@ -788,18 +871,43 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeAsset: asset,
       compareBeforeAsset: parent,
       compareEnabled: false,
+      pendingEditDecision: false,
       activeTool: "none",
       pendingMaskBase64: null,
+      savedPromptBeforeAnnotate: null,
     });
   },
 
   setCompareEnabled: (enabled) => set({ compareEnabled: enabled }),
   setActiveTool: (tool) =>
-    set((s) => ({
-      activeTool: tool,
-      promptMode: tool === "annotate" || tool === "outpaint" ? "edit" : s.promptMode,
-      pendingMaskBase64: tool === "annotate" ? s.pendingMaskBase64 : null,
-    })),
+    set((s) => {
+      if (tool === "annotate" && s.activeTool !== "annotate") {
+        return {
+          activeTool: "annotate",
+          promptMode: "edit",
+          compareEnabled: false,
+          pendingEditDecision: false,
+          savedPromptBeforeAnnotate: s.prompt,
+          prompt: "",
+        };
+      }
+      if (tool !== "annotate" && s.activeTool === "annotate") {
+        return {
+          activeTool: tool,
+          promptMode: tool === "outpaint" ? "edit" : s.promptMode,
+          pendingEditDecision: false,
+          pendingMaskBase64: null,
+          prompt: s.savedPromptBeforeAnnotate !== null ? s.savedPromptBeforeAnnotate : s.prompt,
+          savedPromptBeforeAnnotate: null,
+        };
+      }
+      return {
+        activeTool: tool,
+        promptMode: tool === "outpaint" ? "edit" : s.promptMode,
+        pendingEditDecision: tool !== "none" ? false : s.pendingEditDecision,
+        pendingMaskBase64: tool === "annotate" ? s.pendingMaskBase64 : null,
+      };
+    }),
   setPromptMode: (promptMode) => {
     const s = get();
     if (promptMode === "edit") {
@@ -884,6 +992,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setSeed: (seed) => set({ seed }),
   setSeedLocked: (seedLocked) => set({ seedLocked }),
   setDenoiseStrength: (denoiseStrength) => set({ denoiseStrength }),
+  setInpaintDenoiseStrength: (inpaintDenoiseStrength) => set({ inpaintDenoiseStrength }),
   setFeatherPx: (featherPx) => set({ featherPx }),
   setReferenceAsset: (referenceAsset) => set({ referenceAsset }),
 
@@ -1174,7 +1283,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const current = get().activeAsset;
     if (!current) return;
     try {
-      set({ lastError: null, noticeKey: null });
+      set({
+        lastError: null,
+        noticeKey: null,
+        lastUsedMaskBase64: maskBase64,
+        lastMaskPrompt: "",
+        lastEditWasMasked: true,
+        savedPromptBeforeAnnotate: null,
+      });
       const jobId = await tauriClient.studioEraseObject(
         current.id,
         maskBase64,
@@ -1314,7 +1430,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return;
     }
     try {
-      set({ lastError: null, noticeKey: null });
+      set({
+        lastError: null,
+        noticeKey: null,
+        lastUsedMaskBase64: opts?.maskBase64 ?? null,
+        lastMaskPrompt: opts?.maskBase64 ? s.prompt.trim() : "",
+        lastEditWasMasked: Boolean(opts?.maskBase64),
+        savedPromptBeforeAnnotate: opts?.maskBase64 ? null : s.savedPromptBeforeAnnotate,
+      });
+      const isMasked = Boolean(opts?.maskBase64);
       const jobId = await tauriClient.studioEditImage({
         assetId: current.id,
         modelId: matched.id,
@@ -1325,7 +1449,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         outpaint: opts?.outpaint ?? null,
         steps: s.steps,
         cfgScale: s.cfgScale,
-        denoiseStrength: s.denoiseStrength,
+        denoiseStrength: isMasked ? s.inpaintDenoiseStrength : s.denoiseStrength,
         seed: s.seedLocked && s.seed !== null ? BigInt(Math.round(s.seed)) : null,
         featherPx: s.featherPx,
       });

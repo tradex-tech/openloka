@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square, Upload, X } from "lucide-react";
+import { Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square, Upload, Wand2, X } from "lucide-react";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import type { StudioAsset, StudioModelRecord, StudioQualityPreset } from "@/core/types/ipc";
 import { getStudioModelCapability } from "@/features/models/studioCapability";
@@ -27,6 +27,7 @@ interface StudioPromptBarProps {
   seed: number | null;
   seedLocked: boolean;
   denoiseStrength: number;
+  inpaintDenoiseStrength: number;
   featherPx: number;
   activeAsset: StudioAsset | null;
   referenceAsset: StudioAsset | null;
@@ -50,6 +51,7 @@ interface StudioPromptBarProps {
   onSetSeed: (seed: number | null) => void;
   onSetSeedLocked: (locked: boolean) => void;
   onSetDenoiseStrength: (v: number) => void;
+  onSetInpaintDenoiseStrength: (v: number) => void;
   onSetFeatherPx: (px: number) => void;
   onResetDefaults: () => void;
   onPickReference: () => void;
@@ -57,6 +59,7 @@ interface StudioPromptBarProps {
   onImportBase: () => void;
   onOpenImageModels: () => void;
   onEnhancePrompt: () => void;
+  onEraseObject: () => void;
   onSubmit: () => void;
   onCancel: () => void;
 }
@@ -144,9 +147,25 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!props.busy) props.onSubmit();
+      if (props.busy) return;
+      if (props.isAnnotating && (!props.hasMask || !props.prompt.trim())) {
+        return;
+      }
+      props.onSubmit();
     }
   };
+
+  const inpaintStrengthPresets = [
+    { key: "std", value: 0.85 },
+    { key: "strong", value: 0.9 },
+    { key: "full", value: 0.95 },
+  ] as const;
+  const nearestInpaintStrength = inpaintStrengthPresets.reduce((best, cur) =>
+    Math.abs(cur.value - props.inpaintDenoiseStrength) <
+    Math.abs(best.value - props.inpaintDenoiseStrength)
+      ? cur
+      : best,
+  ).value;
 
   return (
     <div className="shrink-0 px-5 pb-4 pt-1 lg:px-7">
@@ -164,7 +183,9 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
           seed={props.seed}
           seedLocked={props.seedLocked}
           negativePrompt={props.negativePrompt}
-          denoiseStrength={props.denoiseStrength}
+          denoiseStrength={
+            props.isAnnotating ? props.inpaintDenoiseStrength : props.denoiseStrength
+          }
           featherPx={props.featherPx}
           hasActiveAsset={props.hasActiveAsset}
           isAnnotating={props.isAnnotating}
@@ -176,11 +197,154 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
           onSetSeed={props.onSetSeed}
           onSetSeedLocked={props.onSetSeedLocked}
           onSetNegativePrompt={props.onChangeNegativePrompt}
-          onSetDenoiseStrength={props.onSetDenoiseStrength}
+          onSetDenoiseStrength={
+            props.isAnnotating ? props.onSetInpaintDenoiseStrength : props.onSetDenoiseStrength
+          }
           onSetFeatherPx={props.onSetFeatherPx}
           onResetDefaults={props.onResetDefaults}
         />
 
+        {props.isAnnotating ? (
+          <div className="bento-card rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+            {/* Compact mask readiness & local strength row */}
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px]">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    props.hasMask ? "bg-emerald-500" : "bg-[var(--text-muted)]/60"
+                  }`}
+                />
+                <span
+                  className={
+                    props.hasMask
+                      ? "font-medium text-[var(--text-primary)]"
+                      : "text-[var(--text-muted)]"
+                  }
+                >
+                  {props.hasMask
+                    ? t("studio.annotateBar.maskReady")
+                    : t("studio.annotateBar.paintFirst")}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 text-[11px]">
+                <span className="mr-1 text-[var(--text-muted)]">
+                  {t("studio.annotateBar.strength")}
+                </span>
+                {inpaintStrengthPresets.map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    disabled={props.busy}
+                    onClick={() => props.onSetInpaintDenoiseStrength(p.value)}
+                    className={`rounded-full border px-2 py-0.5 tabular-nums transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+                      nearestInpaintStrength === p.value
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {t(`studio.annotateBar.${p.key}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <textarea
+              rows={2}
+              value={props.prompt}
+              disabled={props.busy}
+              onChange={(e) => props.onChangePrompt(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={t("studio.annotateBar.placeholder")}
+              className="w-full resize-none bg-transparent px-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            />
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!props.hasMask || props.busy}
+                  onClick={props.onEraseObject}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--accent)] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  <span>{t("studio.annotateBar.eraseAction")}</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {modelOptions.length > 0 && (
+                  <SelectPopover
+                    value={selectedValue}
+                    options={modelPopoverOptions}
+                    placement="top"
+                    align="right"
+                    disabled={props.busy}
+                    leadingDot
+                    ariaLabel={t("studio.models.domainImage")}
+                    triggerLabel={matchedModel?.displayName ?? modelOptions[0]?.displayName ?? ""}
+                    triggerClassName="max-w-[260px] font-medium"
+                    menuWidthClass="w-80"
+                    onChange={(val) => {
+                      if (val === "__download__") {
+                        props.onOpenImageModels();
+                        return;
+                      }
+                      props.onSelectModelFamily(val);
+                    }}
+                  />
+                )}
+
+                <button
+                  type="button"
+                  disabled={props.busy}
+                  onClick={() => setParamsOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+                    paramsOpen
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:bg-[var(--bg-well)]"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  <span>{t("studio.advancedParams")}</span>
+                </button>
+
+                {props.busy ? (
+                  <button
+                    type="button"
+                    onClick={props.onCancel}
+                    aria-label={t("studio.job.cancel")}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-red-500 text-white transition hover:bg-red-600 cursor-pointer"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!props.hasMask || !props.prompt.trim() || props.busy}
+                    onClick={props.onSubmit}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--cta)] px-3.5 py-1.5 text-xs font-medium text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{t("studio.annotateBar.inpaintAction")}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {activeCap === "t2i" && modelOptions.length > 0 && (
+              <p className="mt-2 px-1 text-[11px] text-[var(--text-muted)]">
+                {t("studio.annotateBar.t2iNote")}{" "}
+                <button
+                  type="button"
+                  onClick={props.onOpenImageModels}
+                  className="font-medium text-[var(--accent)] underline underline-offset-2 transition hover:opacity-80 cursor-pointer"
+                >
+                  {t("studio.models.downloadEditCta")}
+                </button>
+              </p>
+            )}
+          </div>
+        ) : (
         <div className="bento-card rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           {/* Compact Img2Img base indicator & quick denoise selector when restyling with pure T2I */}
           {isT2iImg2ImgMode && props.activeAsset && (
@@ -452,6 +616,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
             </p>
           )}
         </div>
+        )}
       </div>
     </div>
   );

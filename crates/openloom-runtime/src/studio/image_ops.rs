@@ -53,10 +53,13 @@ pub fn decode_mask_base64(
     let mask = GrayImage::from_fn(expected_width, expected_height, |x, y| {
         let p = resized.get_pixel(x, y);
         let v = if has_transparency {
-            p[3]
+            // Binarize semi-transparent brush/box strokes to full solid 255 so LaMa
+            // never drops box selections and feathered compositing never leaves ghosts.
+            if p[3] > 16 { 255 } else { 0 }
         } else {
             // Standard perceived luminance for grayscale/BW masks.
-            ((0.299 * p[0] as f32) + (0.587 * p[1] as f32) + (0.114 * p[2] as f32)).round() as u8
+            let lum = (0.299 * p[0] as f32) + (0.587 * p[1] as f32) + (0.114 * p[2] as f32);
+            lum.round() as u8
         };
         Luma([v])
     });
@@ -583,5 +586,18 @@ mod tests {
         let decoded = decode_mask_base64(&data_url, 128, 128).unwrap();
         assert_eq!(decoded.dimensions(), (128, 128));
         assert!(compute_mask_roi(&decoded, 0.3, 16).is_none());
+    }
+
+    #[test]
+    fn decode_mask_base64_binarizes_semitransparent_strokes_to_full_255() {
+        let mut mask_img = RgbaImage::from_pixel(32, 32, Rgba([0, 0, 0, 0]));
+        mask_img.put_pixel(4, 4, Rgba([56, 189, 248, 115])); // box opacity (~0.45)
+        mask_img.put_pixel(10, 10, Rgba([56, 189, 248, 140])); // brush opacity (~0.55)
+        let (png, _) = encode_image_bytes(&mask_img, "png", 100).unwrap();
+        let data_url = format!("data:image/png;base64,{}", BASE64.encode(&png));
+        let decoded = decode_mask_base64(&data_url, 32, 32).unwrap();
+        assert_eq!(decoded.get_pixel(0, 0)[0], 0);
+        assert_eq!(decoded.get_pixel(4, 4)[0], 255);
+        assert_eq!(decoded.get_pixel(10, 10)[0], 255);
     }
 }

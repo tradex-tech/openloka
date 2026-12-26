@@ -578,12 +578,25 @@
     "mask": {
       "brush": "Brush",
       "box": "Box",
-      "eraser": "Eraser",
+      "eraser": "Erase Mask",
       "size": "Size",
       "undo": "Undo",
       "redo": "Redo",
-      "clear": "Clear",
+      "clear": "Clear Mask",
+      "exit": "Exit",
       "quickErase": "Erase Now"
+    },
+    "annotateBar": {
+      "maskReady": "Region marked. Click Erase Object or describe a local edit.",
+      "paintFirst": "Brush or draw a box over the area you want to edit first",
+      "strength": "Strength",
+      "std": "85%",
+      "strong": "90%",
+      "full": "95%",
+      "placeholder": "Describe what to draw inside the mask (e.g. add thin glasses), or click Erase Object on the left...",
+      "eraseAction": "Erase Object (LaMa)",
+      "inpaintAction": "Inpaint Region",
+      "t2iNote": "Using a Text-to-Image model; adding new objects locally can be weak. Install a dedicated edit model for better results."
     },
     "compare": {
       "toggle": "Compare",
@@ -714,6 +727,7 @@
       "before": "Before",
       "after": "After",
       "acceptNew": "Keep New",
+      "retryWithMask": "Retry with Mask",
       "revertOriginal": "Discard & Revert",
       "undoToPrevious": "Revert to previous version",
       "undoShort": "Previous"

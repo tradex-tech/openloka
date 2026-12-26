@@ -9,6 +9,7 @@ import {
   FolderOpen,
   ImagePlus,
   Layers,
+  RotateCcw,
   SplitSquareHorizontal,
   Trash2,
   Undo2,
@@ -47,6 +48,8 @@ interface StudioCanvasProps {
   compareBeforeAsset: StudioAsset | null;
   compareEnabled: boolean;
   pendingEditDecision: boolean;
+  canRetryWithMask: boolean;
+  pendingMaskBase64: string | null;
   jobPreviewDataUrl: string | null;
   collections: StudioCollection[];
   activeTool: StudioActiveTool;
@@ -60,6 +63,7 @@ interface StudioCanvasProps {
   onOpenBatch: () => void;
   onSelectSessionAsset: (asset: StudioAsset) => void;
   onSelectTool: (tool: StudioActiveTool) => void;
+  onExitAnnotate: () => void;
   onMaskChange: (mask: string | null) => void;
   onRemoveBackground: () => void;
   onEraseObject: (maskBase64: string) => void;
@@ -69,6 +73,7 @@ interface StudioCanvasProps {
   onApplyOutpaint: (spec: OutpaintSpec) => void;
   onToggleCompare: () => void;
   onAcceptEdit: () => void;
+  onRetryWithMask: () => Promise<void>;
   onRevertEdit: () => Promise<void>;
   onUndoPreviousVersion: () => void;
   onChangeCutoutBg: (bg: string) => void;
@@ -287,11 +292,9 @@ export function StudioCanvas(props: StudioCanvasProps) {
             onOpenBatch={props.onOpenBatch}
           />
 
-          {(props.activeTool === "annotate" || props.activeTool === "outpaint") && (
+          {props.activeTool === "outpaint" && (
             <div className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-3 py-1 text-[11px] text-[var(--text-secondary)]">
-              {props.activeTool === "annotate"
-                ? t("studio.toolEngineHint.annotate", { model: props.activeModelLabel })
-                : t("studio.toolEngineHint.outpaint", { model: props.activeModelLabel })}
+              {t("studio.toolEngineHint.outpaint", { model: props.activeModelLabel })}
             </div>
           )}
 
@@ -310,8 +313,9 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 imageUrl={activeUrl}
                 naturalWidth={props.activeAsset.width}
                 naturalHeight={props.activeAsset.height}
+                initialMaskDataUrl={props.pendingMaskBase64}
                 onMaskChange={props.onMaskChange}
-                onErase={props.onEraseObject}
+                onExit={props.onExitAnnotate}
                 busy={busy}
               />
             ) : props.activeTool === "outpaint" ? (
@@ -383,6 +387,12 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 <Check className="h-3.5 w-3.5" />
                 <span>{t("studio.decision.acceptNew")}</span>
               </Button>
+              {props.canRetryWithMask && (
+                <Button variant="secondary" size="sm" onClick={() => void props.onRetryWithMask()}>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{t("studio.decision.retryWithMask")}</span>
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 size="sm"
@@ -396,7 +406,9 @@ export function StudioCanvas(props: StudioCanvasProps) {
           )}
 
           {/* Session thumbnail filmstrip when multiple images exist in this canvas */}
-          {props.sessionAssets.length > 1 && !props.pendingEditDecision && (
+          {props.sessionAssets.length > 1 &&
+            !props.pendingEditDecision &&
+            props.activeTool !== "annotate" && (
             <div className="flex max-w-full items-center gap-1.5 overflow-x-auto px-2 py-0.5">
               {props.sessionAssets.map((item) => {
                 const isSelected = item.id === props.activeAsset?.id;
@@ -421,7 +433,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
             </div>
           )}
 
-          {/* Bottom minimal floating action capsule */}
+          {/* Bottom minimal floating action capsule (hidden during focused Annotate mode) */}
+          {props.activeTool !== "annotate" && (
           <div className="flex flex-wrap items-center justify-center gap-2">
             <div className="bento-card flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1 text-xs">
               <span className="px-2 tabular-nums text-[11px] text-[var(--text-muted)]">
@@ -544,6 +557,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
               </button>
             </div>
           </div>
+          )}
 
           <Modal
             open={confirmDeleteOpen}

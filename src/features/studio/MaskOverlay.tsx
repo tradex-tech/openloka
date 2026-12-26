@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Brush, Eraser, Redo2, Square, Trash2, Undo2 } from "lucide-react";
+import { Brush, Eraser, Redo2, Square, Undo2, X } from "lucide-react";
 
 type MaskToolMode = "brush" | "box" | "eraser";
 
@@ -8,23 +8,30 @@ interface MaskOverlayProps {
   imageUrl: string;
   naturalWidth: number;
   naturalHeight: number;
+  initialMaskDataUrl?: string | null;
   onMaskChange: (maskBase64: string | null) => void;
-  onErase: (maskBase64: string) => void;
+  onExit: () => void;
   busy: boolean;
 }
 
 const MAX_HISTORY = 20;
+const SOLID_MASK_COLOR = "#38bdf8";
+const SOLID_BOX_STROKE = "#0284c7";
 
 export function MaskOverlay({
   imageUrl,
   naturalWidth,
   naturalHeight,
+  initialMaskDataUrl = null,
   onMaskChange,
-  onErase,
+  onExit,
   busy,
 }: MaskOverlayProps) {
   const { t } = useTranslation();
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const restoreAppliedRef = useRef<string | null>(null);
+
   const drawState = useRef<{
     drawing: boolean;
     startX: number;
@@ -32,59 +39,128 @@ export function MaskOverlay({
     snapshot: ImageData | null;
   }>({ drawing: false, startX: 0, startY: 0, snapshot: null });
 
+  const [stageSize, setStageSize] = useState({ w: 720, h: 420 });
   const [mode, setMode] = useState<MaskToolMode>("brush");
-  const [brushSize, setBrushSize] = useState(36);
+  const [brushScreenSize, setBrushScreenSize] = useState(32);
+  const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
   const [hasMask, setHasMask] = useState(false);
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
   const [redoStack, setRedoStack] = useState<ImageData[]>([]);
 
+  // Track available stage area so image and mask canvas stay 1:1 pixel-aligned.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return undefined;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ w: rect.width, h: rect.height });
+      }
+    };
+    updateSize();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const cr = entries[0]?.contentRect;
+      if (cr && cr.width > 0 && cr.height > 0) {
+        setStageSize({ w: cr.width, h: cr.height });
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const fitBox = useMemo(() => {
+    const nw = Math.max(1, naturalWidth);
+    const nh = Math.max(1, naturalHeight);
+    const availW = Math.max(64, stageSize.w - 16);
+    const availH = Math.max(64, stageSize.h - 16);
+    const scale = Math.min(availW / nw, availH / nh);
+    return {
+      scale,
+      width: Math.max(1, Math.floor(nw * scale)),
+      height: Math.max(1, Math.floor(nh * scale)),
+    };
+  }, [stageSize, naturalWidth, naturalHeight]);
+
+  const computeHasMaskAndEmit = (emit = true) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return false;
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let nonEmpty = false;
+    for (let i = 3; i < data.length; i += 16) {
+      if (data[i] > 16) {
+        nonEmpty = true;
+        break;
+      }
+    }
+    setHasMask(nonEmpty);
+    if (emit) {
+      onMaskChange(nonEmpty ? canvas.toDataURL("image/png") : null);
+    }
+    return nonEmpty;
+  };
+
+  // Initialize / reset backing canvas when image or resolution changes.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     canvas.width = Math.max(1, naturalWidth);
     canvas.height = Math.max(1, naturalHeight);
     const ctx = canvas.getContext("2d");
-    ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     setUndoStack([]);
     setRedoStack([]);
     setHasMask(false);
-    onMaskChange(null);
-  }, [imageUrl, naturalWidth, naturalHeight, onMaskChange]);
+    restoreAppliedRef.current = null;
+
+    if (initialMaskDataUrl) {
+      restoreAppliedRef.current = initialMaskDataUrl;
+      const img = new Image();
+      img.onload = () => {
+        const c = canvasRef.current;
+        const cCtx = c?.getContext("2d");
+        if (!c || !cCtx || restoreAppliedRef.current !== initialMaskDataUrl) return;
+        cCtx.setTransform(1, 0, 0, 1, 0, 0);
+        cCtx.globalCompositeOperation = "source-over";
+        cCtx.clearRect(0, 0, c.width, c.height);
+        cCtx.drawImage(img, 0, 0, c.width, c.height);
+        computeHasMaskAndEmit(true);
+      };
+      img.src = initialMaskDataUrl;
+    } else {
+      onMaskChange(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imageUrl, naturalWidth, naturalHeight]);
 
   const getCanvasPoint = (e: PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
+    if (!canvas) return { x: 0, y: 0, localX: 0, localY: 0 };
     const rect = canvas.getBoundingClientRect();
+    const localX = e.clientX - rect.left;
+    const localY = e.clientY - rect.top;
     const scaleX = canvas.width / Math.max(1, rect.width);
     const scaleY = canvas.height / Math.max(1, rect.height);
     return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
+      x: localX * scaleX,
+      y: localY * scaleY,
+      localX,
+      localY,
     };
   };
 
-  const computeHasMaskAndEmit = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    let nonEmpty = false;
-    for (let i = 3; i < data.length; i += 16) {
-      if (data[i] > 10) {
-        nonEmpty = true;
-        break;
-      }
-    }
-    setHasMask(nonEmpty);
-    onMaskChange(nonEmpty ? canvas.toDataURL("image/png") : null);
+  const getNaturalBrushSize = () => {
+    return Math.max(2, brushScreenSize / Math.max(0.05, fitBox.scale));
   };
 
   const pushUndoSnapshot = () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
     const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
     setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), snap]);
     setRedoStack([]);
@@ -93,33 +169,36 @@ export function MaskOverlay({
   const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     if (busy) return;
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
     canvas.setPointerCapture(e.pointerId);
     const pt = getCanvasPoint(e);
+    setCursorPos({ x: pt.localX, y: pt.localY });
     pushUndoSnapshot();
     const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
     drawState.current = { drawing: true, startX: pt.x, startY: pt.y, snapshot: snap };
 
     if (mode === "brush" || mode === "eraser") {
+      const natSize = getNaturalBrushSize();
       ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = mode === "eraser" ? "destination-out" : "source-over";
-      ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
+      ctx.fillStyle = SOLID_MASK_COLOR;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, brushSize / 2, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, natSize / 2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   };
 
   const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (!drawState.current.drawing) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const pt = getCanvasPoint(e);
+    setCursorPos({ x: pt.localX, y: pt.localY });
+    if (!drawState.current.drawing) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const pt = getCanvasPoint(e);
 
     if (mode === "box") {
       if (drawState.current.snapshot) {
@@ -130,8 +209,10 @@ export function MaskOverlay({
       const w = Math.abs(pt.x - drawState.current.startX);
       const h = Math.abs(pt.y - drawState.current.startY);
       ctx.save();
-      ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
-      ctx.strokeStyle = "rgba(14, 165, 233, 0.95)";
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = SOLID_MASK_COLOR;
+      ctx.strokeStyle = SOLID_BOX_STROKE;
       ctx.lineWidth = Math.max(2, Math.round(canvas.width / 400));
       ctx.fillRect(x, y, w, h);
       ctx.strokeRect(x, y, w, h);
@@ -139,10 +220,12 @@ export function MaskOverlay({
       return;
     }
 
+    const natSize = getNaturalBrushSize();
     ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = mode === "eraser" ? "destination-out" : "source-over";
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
-    ctx.lineWidth = brushSize;
+    ctx.strokeStyle = SOLID_MASK_COLOR;
+    ctx.lineWidth = natSize;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
@@ -163,7 +246,7 @@ export function MaskOverlay({
     } catch {
       // ignore
     }
-    computeHasMaskAndEmit();
+    computeHasMaskAndEmit(true);
   };
 
   const handleUndo = () => {
@@ -172,10 +255,12 @@ export function MaskOverlay({
     if (!canvas || !ctx || undoStack.length === 0) return;
     const cur = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const prev = undoStack[undoStack.length - 1];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
     ctx.putImageData(prev, 0, 0);
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((s) => [...s, cur]);
-    computeHasMaskAndEmit();
+    computeHasMaskAndEmit(true);
   };
 
   const handleRedo = () => {
@@ -184,10 +269,12 @@ export function MaskOverlay({
     if (!canvas || !ctx || redoStack.length === 0) return;
     const cur = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const next = redoStack[redoStack.length - 1];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
     ctx.putImageData(next, 0, 0);
     setRedoStack((s) => s.slice(0, -1));
     setUndoStack((s) => [...s, cur]);
-    computeHasMaskAndEmit();
+    computeHasMaskAndEmit(true);
   };
 
   const handleClear = () => {
@@ -195,28 +282,26 @@ export function MaskOverlay({
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     pushUndoSnapshot();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Guarantee zeroed backing pixels across all WebView2 GPU canvas drivers.
+    ctx.putImageData(ctx.createImageData(canvas.width, canvas.height), 0, 0);
     setHasMask(false);
     onMaskChange(null);
   };
 
-  const handleEraseClick = () => {
-    const canvas = canvasRef.current;
-    if (!canvas || !hasMask) return;
-    onErase(canvas.toDataURL("image/png"));
-  };
-
   const toolBtn = (active: boolean) =>
-    `inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+    `inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
       active
         ? "bg-[var(--cta)] text-[var(--on-cta)]"
         : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
     }`;
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-2.5">
-      {/* Sub-toolbar for annotation tools */}
-      <div className="bento-card flex flex-wrap items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1">
+    <div className="flex h-full min-h-0 w-full flex-col items-center gap-2">
+      {/* Focused Mask Drawing Toolbar (no AI actions or trash icons) */}
+      <div className="bento-card flex shrink-0 flex-wrap items-center justify-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1">
         <button type="button" onClick={() => setMode("brush")} className={toolBtn(mode === "brush")}>
           <Brush className="h-3.5 w-3.5" />
           <span>{t("studio.mask.brush")}</span>
@@ -230,28 +315,34 @@ export function MaskOverlay({
           <span>{t("studio.mask.eraser")}</span>
         </button>
 
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-
-        <label className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-          <span>{t("studio.mask.size")}</span>
-          <input
-            type="range"
-            min={8}
-            max={120}
-            value={brushSize}
-            onChange={(e) => setBrushSize(Number(e.target.value))}
-            className="w-20 accent-[var(--accent)]"
-          />
-          <span className="w-7 tabular-nums text-[var(--text-primary)]">{brushSize}</span>
-        </label>
+        {mode !== "box" && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
+            <label className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+              <span>{t("studio.mask.size")}</span>
+              <input
+                type="range"
+                min={12}
+                max={96}
+                value={brushScreenSize}
+                onChange={(e) => setBrushScreenSize(Number(e.target.value))}
+                className="w-20 accent-[var(--accent)]"
+              />
+              <span className="w-7 tabular-nums text-[var(--text-primary)]">
+                {brushScreenSize}
+              </span>
+            </label>
+          </>
+        )}
 
         <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
 
         <button
           type="button"
           onClick={handleUndo}
-          disabled={undoStack.length === 0}
+          disabled={undoStack.length === 0 || busy}
           title={t("studio.mask.undo")}
+          aria-label={t("studio.mask.undo")}
           className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] disabled:opacity-35 cursor-pointer"
         >
           <Undo2 className="h-3.5 w-3.5" />
@@ -259,8 +350,9 @@ export function MaskOverlay({
         <button
           type="button"
           onClick={handleRedo}
-          disabled={redoStack.length === 0}
+          disabled={redoStack.length === 0 || busy}
           title={t("studio.mask.redo")}
+          aria-label={t("studio.mask.redo")}
           className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] disabled:opacity-35 cursor-pointer"
         >
           <Redo2 className="h-3.5 w-3.5" />
@@ -268,42 +360,69 @@ export function MaskOverlay({
         <button
           type="button"
           onClick={handleClear}
-          disabled={!hasMask}
-          title={t("studio.mask.clear")}
-          className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] disabled:opacity-35 cursor-pointer"
+          disabled={!hasMask || busy}
+          className="rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          {t("studio.mask.clear")}
         </button>
 
         <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
 
         <button
           type="button"
-          disabled={!hasMask || busy}
-          onClick={handleEraseClick}
-          className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer"
+          disabled={busy}
+          onClick={onExit}
+          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-35 cursor-pointer"
         >
-          <Eraser className="h-3 w-3" />
-          <span>{t("studio.mask.quickErase")}</span>
+          <X className="h-3.5 w-3.5" />
+          <span>{t("studio.mask.exit")}</span>
         </button>
       </div>
 
-      {/* Image + synchronized drawing canvas */}
-      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <div className="relative max-h-full max-w-full">
+      {/* Exact 1:1 fitted stage: image and canvas share identical dimensions */}
+      <div
+        ref={stageRef}
+        className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden"
+      >
+        <div
+          style={{ width: `${fitBox.width}px`, height: `${fitBox.height}px` }}
+          className="relative shrink-0 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+        >
           <img
             src={imageUrl}
             alt="canvas"
             draggable={false}
-            className="block max-h-[calc(100vh-280px)] max-w-full select-none object-contain"
+            className="pointer-events-none block h-full w-full select-none"
           />
           <canvas
             ref={canvasRef}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
-            className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+            onPointerLeave={() => {
+              setCursorPos(null);
+            }}
+            style={{ opacity: 0.55 }}
+            className={`absolute inset-0 h-full w-full touch-none ${
+              mode === "box" ? "cursor-crosshair" : "cursor-none"
+            }`}
           />
+          {cursorPos && mode !== "box" && !busy && (
+            <div
+              aria-hidden="true"
+              style={{
+                width: `${brushScreenSize}px`,
+                height: `${brushScreenSize}px`,
+                left: `${cursorPos.x - brushScreenSize / 2}px`,
+                top: `${cursorPos.y - brushScreenSize / 2}px`,
+              }}
+              className={`pointer-events-none absolute rounded-full border-2 ${
+                mode === "eraser"
+                  ? "border-amber-300 bg-amber-300/15"
+                  : "border-sky-300 bg-sky-400/20"
+              }`}
+            />
+          )}
         </div>
       </div>
     </div>

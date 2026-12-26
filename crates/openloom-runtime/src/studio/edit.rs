@@ -225,7 +225,9 @@ pub async fn run_edit_image(
 
     let steps = req.steps.unwrap_or(profile.default_steps).max(1);
     let cfg_scale = req.cfg_scale.unwrap_or(profile.default_cfg);
-    let denoise = req.denoise_strength.unwrap_or(0.85);
+    let denoise = req
+        .denoise_strength
+        .unwrap_or(if is_masked { 0.90 } else { 0.85 });
     let feather_px = req
         .feather_px
         .unwrap_or_else(|| studio.default_feather_px(store));
@@ -312,10 +314,27 @@ pub async fn run_edit_image(
                 ));
             };
 
-            let roi_img =
+            let raw_roi_img =
                 imageops::crop_imm(&orig_rgba, roi.x, roi.y, roi.width, roi.height).to_image();
-            let roi_mask =
+            let raw_roi_mask =
                 imageops::crop_imm(&full_mask, roi.x, roi.y, roi.width, roi.height).to_image();
+
+            // Protect small masked ROIs from collapsing below DiT effective resolution.
+            let max_side = roi.width.max(roi.height);
+            let (infer_w, infer_h, roi_img, roi_mask) = if max_side < 512 {
+                let scale = 512.0 / max_side.max(1) as f32;
+                let iw = align_dim((roi.width as f32 * scale).round() as u32, 16).min(1024);
+                let ih = align_dim((roi.height as f32 * scale).round() as u32, 16).min(1024);
+                (
+                    iw,
+                    ih,
+                    imageops::resize(&raw_roi_img, iw, ih, imageops::FilterType::Lanczos3),
+                    imageops::resize(&raw_roi_mask, iw, ih, imageops::FilterType::Nearest),
+                )
+            } else {
+                (roi.width, roi.height, raw_roi_img, raw_roi_mask)
+            };
+
             let roi_img_path = tmp_dir.join("roi_in.png");
             let roi_mask_path = tmp_dir.join("roi_mask.png");
             roi_img
@@ -333,8 +352,8 @@ pub async fn run_edit_image(
                 Some(roi_mask_path),
                 second_ref.clone(),
                 tmp_out.clone(),
-                roi.width,
-                roi.height,
+                infer_w,
+                infer_h,
                 steps,
                 cfg_scale,
                 denoise,
