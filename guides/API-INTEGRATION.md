@@ -9,6 +9,16 @@ OpenLoom runs a unified localhost API gateway at **`http://127.0.0.1:11435`** su
 | **OpenAI Compatible** | `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/completions`, `POST /v1/embeddings` |
 | **Anthropic Messages** | `POST /v1/messages` (supports `tools`, `tool_choice`, `tool_use`, `tool_result`, and `thinking` SSE streaming) |
 
+## Dual-Brain Virtual Model Aliases
+
+Once you assign a **Fast** and **Deep** model in **Settings → Dual-Brain Routing**, `GET /v1/models` exposes three virtual aliases that work seamlessly on both `/v1/chat/completions` and `/v1/messages`:
+
+| Alias | Routing Behavior |
+| :--- | :--- |
+| `openloom/auto` | Deterministic heuristic router dispatches simple prompts to **Fast** and complex reasoning / refactoring prompts to **Deep** (with automatic Hot-Swap Handoff on 16–32 GB laptops) |
+| `openloom/fast` | Always routes to your configured **Fast** resident model |
+| `openloom/deep` | Always routes to your configured **Deep** model |
+
 ## Recommended Background Settings
 
 1. Open **Settings** (top-right gear icon) → enable **Minimize to System Tray on Close** so OpenLoom stays quietly ready in the background.
