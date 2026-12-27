@@ -1,7 +1,11 @@
+pub mod calibrate;
 pub mod controller;
+pub mod dual_brain;
 pub mod job;
 pub mod llamacpp;
 pub mod manager;
+pub mod moe_guard;
+pub mod speculative;
 
 use job::ChildJobGuard;
 

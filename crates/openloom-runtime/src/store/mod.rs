@@ -31,6 +31,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "0004_studio_sessions",
         include_str!("migrations/0004_studio_sessions.sql"),
     ),
+    (
+        5,
+        "0005_large_model_routing",
+        include_str!("migrations/0005_large_model_routing.sql"),
+    ),
 ];
 
 /// Resolves `%LOCALAPPDATA%\OpenLoom\openloom.db` on Windows.
@@ -46,6 +51,11 @@ pub fn resolve_managed_models_dir() -> PathBuf {
 /// Resolves `%LOCALAPPDATA%\OpenLoom\studio` on Windows.
 pub fn resolve_default_studio_root() -> PathBuf {
     resolve_app_data_dir().join("studio")
+}
+
+/// Resolves `%LOCALAPPDATA%\OpenLoom\cache\slots` for `llama-server --slot-save-path`.
+pub fn resolve_slot_cache_dir() -> PathBuf {
+    resolve_app_data_dir().join("cache").join("slots")
 }
 
 fn resolve_app_data_dir() -> PathBuf {
@@ -240,7 +250,7 @@ mod tests {
                     .map_err(|e| AppError::Database(e.to_string()))
             })
             .unwrap();
-        assert_eq!(mig_count, 4);
+        assert_eq!(mig_count, 5);
 
         drop(s2);
         let _ = fs::remove_dir_all(&dir);

@@ -6,4 +6,4 @@ import type { StudioPlacementMode } from "./StudioPlacementMode";
 /**
  * Pure acceleration plan resolved for a Studio generation or edit request.
  */
-export type StudioAccelerationPlan = { hardwareClass: HardwareClass, cacheMode: StudioCacheMode, placement: StudioPlacementMode, vaeTiling: boolean, reason: string, };
+export type StudioAccelerationPlan = { hardwareClass: HardwareClass, cacheMode: StudioCacheMode, placement: StudioPlacementMode, vaeTiling: boolean, modelArgs: string | null, reason: string, };

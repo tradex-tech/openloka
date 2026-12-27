@@ -1,11 +1,14 @@
 pub mod kv_cache;
+pub mod moe_tier;
 pub mod oom;
 
 use crate::acceleration::{
     classify_hardware, default_batch_for_hardware, is_swa_architecture,
 };
 use crate::planner::kv_cache::estimate_kv_cache_bytes;
+use crate::planner::moe_tier::{check_commit_guard, compute_moe_hybrid_cache, plan_moe_tiering};
 use crate::profiles::match_model_profile;
+use crate::speculative::{classify_drafter_method, SpeculativeMethod};
 use crate::types::{
     BackendKind, ExperienceRating, GgufMetadata, GpuAdapter, HardwareSnapshot, KvCacheType,
     LaunchPlan, PlanOverrides,
@@ -44,12 +47,16 @@ pub fn build_llama_cli_args(
     if plan.flash_attention {
         args.push("-fa".to_string());
         args.push("on".to_string());
+    } else {
+        args.push("-fa".to_string());
+        args.push("off".to_string());
     }
 
     args.push("-ctk".to_string());
     args.push(plan.kv_cache_type.as_cli_value().to_string());
+    let ctv = plan.kv_cache_type_v.unwrap_or(plan.kv_cache_type);
     args.push("-ctv".to_string());
-    args.push(plan.kv_cache_type.as_cli_value().to_string());
+    args.push(ctv.as_cli_value().to_string());
 
     args.push("-t".to_string());
     args.push(plan.threads.to_string());
@@ -77,6 +84,15 @@ pub fn build_llama_cli_args(
     if plan.swa_full {
         args.push("--swa-full".to_string());
     }
+    if let Some(slot_dir) = plan
+        .slot_save_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--slot-save-path".to_string());
+        args.push(slot_dir.to_string());
+    }
     // Modern llama.cpp (b13638+) uses `--load-mode auto` (mmap by default) and removed `--mmap`.
     let _ = plan.mmap;
     args.push("--no-webui".to_string());
@@ -89,6 +105,55 @@ pub fn build_llama_cli_args(
             args.push("--n-cpu-moe".to_string());
             args.push(n.to_string());
         }
+    }
+
+    for ot in &plan.tensor_overrides {
+        let trimmed = ot.trim();
+        if !trimmed.is_empty() {
+            args.push("-ot".to_string());
+            args.push(trimmed.to_string());
+        }
+    }
+
+    if let Some(cache_mib) = plan.moe_cache_mib {
+        if cache_mib > 0 {
+            args.push("--moe-cache-mib".to_string());
+            args.push(cache_mib.to_string());
+            if let Some(share) = plan.moe_cache_cpu_share {
+                args.push("--moe-cache-cpu-share".to_string());
+                args.push(format!("{:.2}", share.clamp(0.0, 1.0)));
+            }
+        }
+    }
+
+    if let Some(draft_path) = plan
+        .draft_model_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let spec_type = plan
+            .spec_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("draft-simple");
+        args.push("--spec-type".to_string());
+        args.push(spec_type.to_string());
+        args.push("-md".to_string());
+        args.push(draft_path.to_string());
+        if let Some(n_max) = plan.spec_draft_n_max {
+            if n_max > 0 {
+                args.push("--spec-draft-n-max".to_string());
+                args.push(n_max.to_string());
+            }
+        }
+        if let Some(p_min) = plan.spec_draft_p_min {
+            args.push("--spec-draft-p-min".to_string());
+            args.push(format!("{:.2}", p_min.clamp(0.0, 1.0)));
+        }
+        args.push("-ngld".to_string());
+        args.push(if plan.gpu_layers > 0 { "all" } else { "0" }.to_string());
     }
 
     args
@@ -358,6 +423,51 @@ pub fn compute_launch_plan(
     let hw_class = classify_hardware(hw, backend);
     let default_batch = default_batch_for_hardware(hw_class);
     let swa_full = is_swa_architecture(&meta.architecture);
+    let has_cpu_moe = cpu_moe_all || n_cpu_moe.is_some_and(|n| n > 0);
+    let auto_moe_cache = compute_moe_hybrid_cache(hw_class, safe_gpu, estimated_gpu_bytes, has_cpu_moe);
+    let (moe_cache_mib, moe_cache_cpu_share) = match overrides.and_then(|o| o.moe_cache_mib) {
+        Some(0) => (None, None),
+        Some(explicit_mib) => (
+            Some(explicit_mib),
+            auto_moe_cache.map(|c| c.cpu_share).or(Some(0.0)),
+        ),
+        None => match auto_moe_cache {
+            Some(c) => (Some(c.cache_mib), Some(c.cpu_share)),
+            None => (None, None),
+        },
+    };
+    if let Some(commit_warn) = check_commit_guard(hw, full_need) {
+        warnings.push(commit_warn.to_string());
+    }
+    let (memory_tier_mode, tensor_overrides, kv_cache_type_v) =
+        plan_moe_tiering(meta.is_moe, full_need, safe_gpu, safe_ram);
+    let effective_ctv = if overrides.and_then(|o| o.kv_cache_type).is_some() {
+        None
+    } else {
+        kv_cache_type_v
+    };
+    let draft_model_path = overrides
+        .and_then(|o| o.draft_model_path.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let (spec_type, spec_draft_n_max, spec_draft_p_min) = match &draft_model_path {
+        Some(path) => {
+            let inferred = classify_drafter_method(path, "").unwrap_or(SpeculativeMethod::DraftSimple);
+            let method = overrides
+                .and_then(|o| o.spec_type.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| inferred.as_cli_value())
+                .to_string();
+            let n_max = overrides
+                .and_then(|o| o.spec_draft_n_max)
+                .filter(|&n| n > 0)
+                .unwrap_or_else(|| inferred.default_draft_n_max());
+            (Some(method), Some(n_max), Some(0.50))
+        }
+        None => (None, None, None),
+    };
     let batch_size = overrides
         .and_then(|o| o.batch_size)
         .unwrap_or(default_batch.0);
@@ -400,7 +510,16 @@ pub fn compute_launch_plan(
         warnings,
         profile,
         fallback_level: 0,
-        draft_model_path: None,
+        draft_model_path,
+        moe_cache_mib,
+        moe_cache_cpu_share,
+        spec_type,
+        spec_draft_n_max,
+        spec_draft_p_min,
+        slot_save_path: None,
+        memory_tier_mode: Some(memory_tier_mode),
+        tensor_overrides,
+        kv_cache_type_v: effective_ctv,
         cli_args: Vec::new(),
     };
     plan.cli_args = build_llama_cli_args(&plan, &meta.file_path, "127.0.0.1", DEFAULT_INTERNAL_PORT);
@@ -465,6 +584,8 @@ mod tests {
             available_backends: vec![BackendKind::Vulkan, BackendKind::Cpu],
             recommended_backend: BackendKind::Vulkan,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         }
     }
 
@@ -492,6 +613,8 @@ mod tests {
             available_backends: vec![BackendKind::Cuda, BackendKind::Vulkan, BackendKind::Cpu],
             recommended_backend: BackendKind::Cuda,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         }
     }
 
@@ -519,6 +642,8 @@ mod tests {
             available_backends: vec![BackendKind::Cuda, BackendKind::Vulkan, BackendKind::Cpu],
             recommended_backend: BackendKind::Cuda,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         }
     }
 
@@ -537,6 +662,8 @@ mod tests {
             available_backends: vec![BackendKind::Cpu],
             recommended_backend: BackendKind::Cpu,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         }
     }
 
@@ -569,6 +696,8 @@ mod tests {
             embedding_and_output_bytes: emb,
             per_layer_expert_bytes: 0,
             per_layer_total_bytes: size_bytes.saturating_sub(emb) / blocks as u64,
+            tokenizer_model: None,
+            vocab_size: None,
         }
     }
 
@@ -603,6 +732,8 @@ mod tests {
             embedding_and_output_bytes: 500_000_000,
             per_layer_expert_bytes: expert / blocks as u64,
             per_layer_total_bytes: (total - 500_000_000) / blocks as u64,
+            tokenizer_model: None,
+            vocab_size: None,
         }
     }
 

@@ -312,6 +312,8 @@ mod tests {
             available_backends: vec![BackendKind::Vulkan, BackendKind::Cpu],
             recommended_backend: BackendKind::Vulkan,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         }
     }
 
@@ -358,6 +360,8 @@ mod tests {
                 embedding_and_output_bytes: 0,
                 per_layer_expert_bytes: 0,
                 per_layer_total_bytes: 0,
+                tokenizer_model: None,
+                vocab_size: None,
             }),
             last_used_at: None,
             created_at: 0,

@@ -270,10 +270,83 @@ async fn health_handler(State(state): State<GatewayAppState>) -> impl IntoRespon
     }))
 }
 
-pub(crate) async fn resolve_upstream_base_url(
+pub(crate) fn extract_openai_routing_hint(body: &serde_json::Value) -> (String, usize, bool) {
+    let has_tools = body
+        .get("tools")
+        .and_then(|v| v.as_array())
+        .is_some_and(|a| !a.is_empty());
+    let Some(msgs) = body.get("messages").and_then(|v| v.as_array()) else {
+        let prompt = body
+            .get("prompt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        return (prompt, 0, has_tools);
+    };
+    let history_len = msgs.len();
+    let last_user = msgs
+        .iter()
+        .rev()
+        .find(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+        .and_then(|m| m.get("content"))
+        .map(|c| match c {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Array(arr) => arr
+                .iter()
+                .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        })
+        .unwrap_or_default();
+    (last_user, history_len, has_tools)
+}
+
+pub(crate) async fn resolve_upstream_base_url_routed(
     state: &GatewayAppState,
     requested_model: Option<&str>,
+    prompt_hint: &str,
+    history_len: usize,
+    has_tools: bool,
 ) -> Result<String, Response> {
+    if let Some((target_id, role)) = crate::engine::dual_brain::resolve_dual_brain_target(
+        &state.store,
+        requested_model,
+        prompt_hint,
+        history_len,
+        has_tools,
+    ) {
+        if !state.auto_load_enabled && !state.runtime.is_running().await {
+            return Err(no_model_response());
+        }
+        tracing::info!(
+            alias = requested_model.unwrap_or(""),
+            role = ?role,
+            target_model_id = %target_id,
+            "Dual-Brain gateway alias routed request"
+        );
+        return state
+            .runtime
+            .ensure_target_model_running(&state.store, &target_id, Arc::clone(&state.sink))
+            .await
+            .map_err(|err| {
+                let status = match &err {
+                    AppError::RuntimeBusy(_) => StatusCode::CONFLICT,
+                    AppError::ModelNotLoaded(_) | AppError::EngineNotFound(_) => {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    }
+                    _ => StatusCode::BAD_GATEWAY,
+                };
+                (
+                    status,
+                    Json(json!({
+                        "error": { "code": err.code(), "message": err.to_string() }
+                    })),
+                )
+                    .into_response()
+            });
+    }
+
     if let Some(url) = state.runtime.active_internal_base_url().await {
         return Ok(url);
     }

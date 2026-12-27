@@ -79,6 +79,7 @@ pub struct StudioAccelerationPlan {
     pub cache_mode: StudioCacheMode,
     pub placement: StudioPlacementMode,
     pub vae_tiling: bool,
+    pub model_args: Option<String>,
     pub reason: String,
 }
 
@@ -209,8 +210,13 @@ pub fn resolve_studio_acceleration(
         || (hardware_class == HardwareClass::DiscreteGpuMid
             && safe_gpu_bytes <= TIGHT_DGPU_SAFE_THRESHOLD);
 
+    // Keep `--model-args` plumbing available, but leave `qwen_image_2_1_prefix_cache` off by
+    // default: S2 real-hardware benchmark showed Edit 2 regressed from 322.6s -> 378.0s (+55.4s).
+    let model_args = None;
+
     let reason = format!(
-        "class={hardware_class:?} placement={placement:?} cache={cache_mode:?} tiling={vae_tiling}"
+        "class={hardware_class:?} placement={placement:?} cache={cache_mode:?} tiling={vae_tiling} model_args={}",
+        model_args.as_deref().unwrap_or("none")
     );
 
     StudioAccelerationPlan {
@@ -218,6 +224,7 @@ pub fn resolve_studio_acceleration(
         cache_mode,
         placement,
         vae_tiling,
+        model_args,
         reason,
     }
 }
@@ -267,6 +274,8 @@ mod tests {
             available_backends: vec![backend, BackendKind::Cpu],
             recommended_backend: backend,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         }
     }
 
@@ -365,6 +374,7 @@ mod tests {
         assert_eq!(q_arc.cache_mode, StudioCacheMode::EasyCache);
         assert_eq!(q_arc.placement, StudioPlacementMode::AllGpu);
         assert!(!q_arc.vae_tiling);
+        assert_eq!(q_arc.model_args, None);
 
         // Large 1MP+ SDXL on RTX 4060 8GB: UCache + vae_tiling ON.
         let sdxl_4060 = resolve_studio_acceleration(

@@ -8,8 +8,10 @@ use axum::Json;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 
+use crate::engine::dual_brain::{VIRTUAL_MODEL_AUTO, VIRTUAL_MODEL_DEEP, VIRTUAL_MODEL_FAST};
 use crate::gateway::{
-    check_api_key, resolve_upstream_base_url, unauthorized_response, GatewayAppState,
+    check_api_key, extract_openai_routing_hint, resolve_upstream_base_url_routed,
+    unauthorized_response, GatewayAppState,
 };
 
 pub(crate) async fn list_models_handler(
@@ -52,6 +54,20 @@ pub(crate) async fn list_models_handler(
         }
     }
 
+    if !data.is_empty() {
+        for alias in [VIRTUAL_MODEL_AUTO, VIRTUAL_MODEL_FAST, VIRTUAL_MODEL_DEEP] {
+            if !data.iter().any(|item| item["id"].as_str() == Some(alias)) {
+                data.push(json!({
+                    "id": alias,
+                    "object": "model",
+                    "created": 0,
+                    "owned_by": "openloom-router",
+                    "loaded": true,
+                }));
+            }
+        }
+    }
+
     Json(json!({ "object": "list", "data": data })).into_response()
 }
 
@@ -91,7 +107,16 @@ async fn proxy_openai_post(
 
     state.request_count.fetch_add(1, Ordering::Relaxed);
     let requested_model = body.get("model").and_then(|v| v.as_str());
-    let base_url = match resolve_upstream_base_url(&state, requested_model).await {
+    let (prompt_hint, history_len, has_tools) = extract_openai_routing_hint(&body);
+    let base_url = match resolve_upstream_base_url_routed(
+        &state,
+        requested_model,
+        &prompt_hint,
+        history_len,
+        has_tools,
+    )
+    .await
+    {
         Ok(url) => url,
         Err(resp) => return resp,
     };

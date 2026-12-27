@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,6 +21,8 @@ struct RunningSdServer {
     offload_to_cpu: bool,
     backend_override: Option<String>,
     cache_mode: Option<String>,
+    model_args: Option<String>,
+    lora_model_dir: Option<PathBuf>,
     vae_tiling: bool,
     child: Child,
     pid: Option<u32>,
@@ -120,6 +122,19 @@ pub fn build_sd_server_args(inv: &SdCppInvocation, idle_ttl_secs: Option<u64>) -
     {
         args.push("--cache-mode".to_string());
         args.push(cache.to_string());
+    }
+    if let Some(model_args) = inv
+        .model_args
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--model-args".to_string());
+        args.push(model_args.to_string());
+    }
+    if let Some(lora_dir) = &inv.lora_model_dir {
+        args.push("--lora-model-dir".to_string());
+        args.push(lora_dir.to_string_lossy().into_owned());
     }
     if inv.vae_tiling {
         args.push("--vae-tiling".to_string());
@@ -325,6 +340,8 @@ impl SdServerManager {
                         || srv.offload_to_cpu != inv.offload_to_cpu
                         || srv.backend_override != inv.backend_override
                         || srv.cache_mode != inv.cache_mode
+                        || srv.model_args != inv.model_args
+                        || srv.lora_model_dir != inv.lora_model_dir
                         || srv.vae_tiling != inv.vae_tiling
                 }
             } else {
@@ -381,6 +398,8 @@ impl SdServerManager {
                 offload_to_cpu: inv.offload_to_cpu,
                 backend_override: inv.backend_override.clone(),
                 cache_mode: inv.cache_mode.clone(),
+                model_args: inv.model_args.clone(),
+                lora_model_dir: inv.lora_model_dir.clone(),
                 vae_tiling: inv.vae_tiling,
                 child,
                 pid,
@@ -743,7 +762,6 @@ async fn parse_b64_image_response(resp: reqwest::Response) -> Result<Vec<u8>, Ap
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
     fn builds_sd_server_args_with_warm_cache_and_ttl() {

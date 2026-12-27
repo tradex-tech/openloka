@@ -63,6 +63,8 @@ mod tests {
             embedding_and_output_bytes: 500_000_000,
             per_layer_expert_bytes: 0,
             per_layer_total_bytes: 125_000_000,
+            tokenizer_model: None,
+            vocab_size: None,
         }
     }
 

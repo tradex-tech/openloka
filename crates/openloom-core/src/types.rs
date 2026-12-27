@@ -159,6 +159,12 @@ pub struct HardwareSnapshot {
     pub recommended_backend: BackendKind,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub captured_at_ms: i64,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub commit_total_bytes: Option<u64>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub commit_available_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,6 +266,10 @@ pub struct GgufMetadata {
     pub per_layer_expert_bytes: u64,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub per_layer_total_bytes: u64,
+    #[serde(default)]
+    pub tokenizer_model: Option<String>,
+    #[serde(default)]
+    pub vocab_size: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -292,6 +302,14 @@ pub struct PlanOverrides {
     pub threads_batch: Option<u32>,
     pub batch_size: Option<u32>,
     pub ubatch_size: Option<u32>,
+    #[serde(default)]
+    pub draft_model_path: Option<String>,
+    #[serde(default)]
+    pub spec_type: Option<String>,
+    #[serde(default)]
+    pub spec_draft_n_max: Option<u32>,
+    #[serde(default)]
+    pub moe_cache_mib: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -337,6 +355,24 @@ pub struct LaunchPlan {
     pub profile: ModelProfile,
     pub fallback_level: u8,
     pub draft_model_path: Option<String>,
+    #[serde(default)]
+    pub moe_cache_mib: Option<u32>,
+    #[serde(default)]
+    pub moe_cache_cpu_share: Option<f32>,
+    #[serde(default)]
+    pub spec_type: Option<String>,
+    #[serde(default)]
+    pub spec_draft_n_max: Option<u32>,
+    #[serde(default)]
+    pub spec_draft_p_min: Option<f32>,
+    #[serde(default)]
+    pub slot_save_path: Option<String>,
+    #[serde(default)]
+    pub memory_tier_mode: Option<crate::planner::moe_tier::MemoryTierMode>,
+    #[serde(default)]
+    pub tensor_overrides: Vec<String>,
+    #[serde(default)]
+    pub kv_cache_type_v: Option<KvCacheType>,
     pub cli_args: Vec<String>,
 }
 

@@ -50,6 +50,8 @@ impl HardwareProbe for FallbackHardwareProbe {
                 available_backends: vec![BackendKind::Cpu],
                 recommended_backend: BackendKind::Cpu,
                 captured_at_ms: current_timestamp_ms(),
+                commit_total_bytes: None,
+                commit_available_bytes: None,
             })
         })
         .await

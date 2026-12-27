@@ -1,4 +1,5 @@
 pub mod acceleration;
+pub mod calibration;
 pub mod error;
 pub mod fit;
 pub mod gguf;
@@ -7,12 +8,18 @@ pub mod planner;
 pub mod profiles;
 pub mod quant;
 pub mod rankings;
+pub mod router;
+pub mod speculative;
 pub mod studio;
 pub mod types;
 
 pub use acceleration::*;
+pub use calibration::*;
 pub use error::{AppError, AppErrorPayload};
 pub use id_photo::*;
+pub use planner::moe_tier::MemoryTierMode;
 pub use rankings::*;
+pub use router::*;
+pub use speculative::*;
 pub use studio::*;
 pub use types::*;

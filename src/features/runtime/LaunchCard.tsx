@@ -8,7 +8,8 @@ import { MemoryTierBar } from "@/core/components/MemoryTierBar";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { ratingBadgeClass } from "@/core/components/format";
 import { tauriClient } from "@/core/ipc/tauriClient";
-import type { ModelRecord } from "@/core/types/ipc";
+import type { DraftPairCandidate, ModelRecord } from "@/core/types/ipc";
+import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { ExpertDrawer } from "./ExpertDrawer";
 import { useRuntimeStore } from "./useRuntimeStore";
 
@@ -21,6 +22,7 @@ interface LaunchCardProps {
 export function LaunchCard({ embedded = false, onStarted, onOpenModels }: LaunchCardProps) {
   const { t } = useTranslation();
   const [models, setModels] = useState<ModelRecord[]>([]);
+  const [drafters, setDrafters] = useState<DraftPairCandidate[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const {
@@ -68,7 +70,31 @@ export function LaunchCard({ embedded = false, onStarted, onOpenModels }: Launch
     };
   }, [loadModels]);
 
+  useEffect(() => {
+    if (!selectedModelId || !isTauriRuntime()) {
+      setDrafters([]);
+      return;
+    }
+    let cancelled = false;
+    void tauriClient
+      .listCompatibleDrafters(selectedModelId)
+      .then((items) => {
+        if (!cancelled) setDrafters(items);
+      })
+      .catch(() => {
+        if (!cancelled) setDrafters([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedModelId]);
+
   const isRunning = status.state === "running";
+  const specDisabled = overrides.specType === "none";
+  const activeDrafterPath = specDisabled
+    ? null
+    : (overrides.draftModelPath ?? previewPlan?.draftModelPath ?? null);
+  const activeDrafter = drafters.find((d) => d.path === activeDrafterPath) ?? drafters[0] ?? null;
   const hasOverrides = Object.keys(overrides).some(
     (k) => overrides[k as keyof typeof overrides] !== undefined,
   );
@@ -209,11 +235,55 @@ export function LaunchCard({ embedded = false, onStarted, onOpenModels }: Launch
                 </div>
               )}
 
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Zap className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {t("planner.speculativeLabel")}
+                  </span>
+                  {activeDrafter ? (
+                    <Badge className="truncate border-emerald-500/25 bg-emerald-500/12 text-[var(--accent-emerald)]">
+                      {activeDrafter.method.replace("draft_", "").toUpperCase()} ·{" "}
+                      {activeDrafter.displayName}
+                    </Badge>
+                  ) : (
+                    <span className="truncate text-[var(--text-muted)]">
+                      {t("planner.speculativeNoDrafter")}
+                    </span>
+                  )}
+                </div>
+                <label className="inline-flex shrink-0 items-center gap-1.5 cursor-pointer text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    disabled={drafters.length === 0 && !activeDrafterPath}
+                    checked={!specDisabled && Boolean(activeDrafterPath)}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        const next = { ...overrides };
+                        delete next.specType;
+                        delete next.draftModelPath;
+                        delete next.specDraftNMax;
+                        setOverrides(next);
+                      } else {
+                        setOverrides({
+                          ...overrides,
+                          specType: "none",
+                          draftModelPath: null,
+                        });
+                      }
+                    }}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span>{!specDisabled && activeDrafterPath ? t("common.active") : t("planner.speculativeOff")}</span>
+                </label>
+              </div>
+
               <ExpertDrawer
                 open={drawerOpen}
                 onToggle={() => setDrawerOpen((v) => !v)}
                 plan={previewPlan}
                 overrides={overrides}
+                drafters={drafters}
                 onChangeOverrides={setOverrides}
               />
             </>

@@ -88,7 +88,11 @@
     "benchmarkDecode": "Decode",
     "benchmarkTtft": "首字",
     "benchmarkVram": "显存峰值",
-    "benchmarkRam": "RAM 峰值"
+    "benchmarkRam": "RAM 峰值",
+    "calibrationTitle": "硬件极速自动校准（15 秒）",
+    "calibrationDesc": "调用 llama-bench 实测本机 FA 与 KV Cache（F16 / Q8_0）真实速度，内存宽裕时自动启用更快配置。",
+    "calibrationRun": "执行 15 秒校准",
+    "calibrationRunning": "校准中..."
   },
   "engines": {
     "title": "推理引擎管理（llama.cpp）",
@@ -166,6 +170,10 @@
     "batchSize": "Batch 大小 (-b)",
     "ubatchSize": "uBatch 大小 (-ub)",
     "flashAttn": "Flash Attention (-fa on)",
+    "speculativeLabel": "原生推测加速",
+    "speculativeAuto": "自动配对最佳草稿",
+    "speculativeOff": "已关闭",
+    "speculativeNoDrafter": "暂无兼容草稿模型",
     "cliArgs": "生成 llama-server 启动命令",
     "profile": "匹配模型黄金参数",
     "profileDetail": "{{id}} · temp={{temp}}, top_p={{topP}}, top_k={{topK}}, min_p={{minP}}, repeat={{repeat}}, strip_think={{strip}}",
@@ -174,6 +182,7 @@
     "warnings": {
       "HINT_INTEL_SHARED_MEM_OVERRIDE": "检测到 Intel Arc 核显共享显存仍接近 Windows 默认 50% 上限。在 Intel Graphics Software 调高“共享 GPU 内存覆写”有机会全量进核显加速。",
       "WARN_LOW_MEMORY": "扣除系统安全预留后，当前可用内存不足以装载此模型。",
+      "WARN_COMMIT_LIMIT": "模型内存需求接近 Windows 可用虚拟内存（Commit）上限，建议调大系统分页文件或改选较小量化。",
       "OOM_DOWNGRADE_LEVEL_1": "已自动应用 OOM 第 1 级降档策略。",
       "OOM_DOWNGRADE_LEVEL_2": "已自动应用 OOM 第 2 级降档策略（KV q4_0 + --cpu-moe）。"
     }
@@ -403,6 +412,10 @@
     "maxTokens": "最大输出 Tokens（0 = 自动）",
     "stripThinking": "剥离历史 <think>",
     "engineLogs": "引擎日志",
+    "brainFast": "快脑",
+    "brainAuto": "自动双脑",
+    "brainDeep": "深脑",
+    "brainManual": "手动",
     "engineLogsEmpty": "暂无引擎日志。",
     "onboardingTitle": "三步完成本机 AI 底座",
     "onboardingEngine": "安装 Vulkan / CUDA 引擎",
@@ -477,6 +490,12 @@
     "hfToken": "可选 HuggingFace Token（仅存本机）",
     "hfTokenPlaceholder": "hf_...（解锁 Llama / Gemma 等授权仓库）",
     "hfTokenDesc": "仅存储于本机 SQLite，只会发送到 HuggingFace / hf-mirror，绝不会传给 ModelScope 或写入日志。",
+    "dualBrainTitle": "快慢双脑自动路由（openloom/auto）",
+    "dualBrainDesc": "将简单任务派发给常驻快脑，复杂重构／架构推理交由深脑模型；API 网关同步开放 openloom/auto、fast、deep 别名。",
+    "dualBrainFast": "快脑模型",
+    "dualBrainDeep": "深脑模型",
+    "dualBrainMode": "默认路由模式",
+    "dualBrainAutoPick": "依模型体积自动挑选",
     "logsTitle": "诊断与日志",
     "logsDesc": "滚动日志仅保存在本机，绝不包含对话正文或 API Key。",
     "openLogs": "打开日志文件夹",

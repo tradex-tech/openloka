@@ -88,7 +88,11 @@
     "benchmarkDecode": "Decode",
     "benchmarkTtft": "首字",
     "benchmarkVram": "顯存峰值",
-    "benchmarkRam": "RAM 峰值"
+    "benchmarkRam": "RAM 峰值",
+    "calibrationTitle": "硬體極速自動校準（15 秒）",
+    "calibrationDesc": "呼叫 llama-bench 實測本機 FA 與 KV Cache（F16 / Q8_0）真實速度，記憶體寬裕時自動啟用更快配置。",
+    "calibrationRun": "執行 15 秒校準",
+    "calibrationRunning": "校準中..."
   },
   "engines": {
     "title": "推理引擎管理（llama.cpp）",
@@ -166,6 +170,10 @@
     "batchSize": "Batch 大小 (-b)",
     "ubatchSize": "uBatch 大小 (-ub)",
     "flashAttn": "Flash Attention (-fa on)",
+    "speculativeLabel": "原生推測加速",
+    "speculativeAuto": "自動配對最佳草稿",
+    "speculativeOff": "已關閉",
+    "speculativeNoDrafter": "尚無相容草稿模型",
     "cliArgs": "產出 llama-server 啟動指令",
     "profile": "匹配模型黃金參數",
     "profileDetail": "{{id}} · temp={{temp}}, top_p={{topP}}, top_k={{topK}}, min_p={{minP}}, repeat={{repeat}}, strip_think={{strip}}",
@@ -174,6 +182,7 @@
     "warnings": {
       "HINT_INTEL_SHARED_MEM_OVERRIDE": "偵測到 Intel Arc 核顯共享顯存仍接近 Windows 預設 50% 上限。於 Intel Graphics Software 調高「共享 GPU 記憶體覆寫」有機會全量進核顯加速。",
       "WARN_LOW_MEMORY": "扣除系統安全預留後，目前可用記憶體不足以裝載此模型。",
+      "WARN_COMMIT_LIMIT": "模型記憶體需求接近 Windows 可用虛擬記憶體（Commit）上限，建議調大系統分頁檔或改選較小量化。",
       "OOM_DOWNGRADE_LEVEL_1": "已自動套用 OOM 第 1 級降檔策略。",
       "OOM_DOWNGRADE_LEVEL_2": "已自動套用 OOM 第 2 級降檔策略（KV q4_0 + --cpu-moe）。"
     }
@@ -403,6 +412,10 @@
     "maxTokens": "最大輸出 Tokens（0 = 自動）",
     "stripThinking": "剝離歷史 <think>",
     "engineLogs": "引擎日誌",
+    "brainFast": "快腦",
+    "brainAuto": "自動雙腦",
+    "brainDeep": "深腦",
+    "brainManual": "手動",
     "engineLogsEmpty": "尚無引擎日誌。",
     "onboardingTitle": "三步驟完成本機 AI 底座",
     "onboardingEngine": "安裝 Vulkan / CUDA 引擎",
@@ -477,6 +490,12 @@
     "hfToken": "可選 HuggingFace Token（僅存於本機）",
     "hfTokenPlaceholder": "hf_...（解鎖 Llama / Gemma 等授權倉庫）",
     "hfTokenDesc": "僅儲存於本機 SQLite，只會傳送至 HuggingFace / hf-mirror，絕不會傳給 ModelScope 或寫入日誌。",
+    "dualBrainTitle": "快慢雙腦自動路由（openloom/auto）",
+    "dualBrainDesc": "將簡單任務派發給常駐快腦，複雜重構／架構推理交由深腦模型；API 閘道同步開放 openloom/auto、fast、deep 別名。",
+    "dualBrainFast": "快腦模型",
+    "dualBrainDeep": "深腦模型",
+    "dualBrainMode": "預設路由模式",
+    "dualBrainAutoPick": "依模型體積自動挑選",
     "logsTitle": "診斷與日誌",
     "logsDesc": "滾動日誌僅保存於本機，絕不包含對話正文或 API Key。",
     "openLogs": "開啟日誌資料夾",

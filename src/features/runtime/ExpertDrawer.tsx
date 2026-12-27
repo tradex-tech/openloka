@@ -3,13 +3,20 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { CopyButton } from "@/core/components/CopyButton";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { formatCliCommand } from "@/core/components/format";
-import type { BackendKind, KvCacheType, LaunchPlan, PlanOverrides } from "@/core/types/ipc";
+import type {
+  BackendKind,
+  DraftPairCandidate,
+  KvCacheType,
+  LaunchPlan,
+  PlanOverrides,
+} from "@/core/types/ipc";
 
 interface ExpertDrawerProps {
   open: boolean;
   onToggle: () => void;
   plan: LaunchPlan;
   overrides: PlanOverrides;
+  drafters?: DraftPairCandidate[];
   onChangeOverrides: (next: PlanOverrides) => void;
 }
 
@@ -18,6 +25,7 @@ export function ExpertDrawer({
   onToggle,
   plan,
   overrides,
+  drafters = [],
   onChangeOverrides,
 }: ExpertDrawerProps) {
   const { t } = useTranslation();
@@ -156,7 +164,7 @@ export function ExpertDrawer({
               />
             </label>
 
-            <label className="space-y-1 sm:col-span-2">
+            <label className="space-y-1">
               <span className="text-[var(--text-muted)]">{t("planner.ubatchSize")}</span>
               <input
                 type="number"
@@ -170,6 +178,46 @@ export function ExpertDrawer({
                 className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 tabular-nums"
               />
             </label>
+
+            <div className="space-y-1">
+              <span className="block text-[var(--text-muted)]">{t("planner.speculativeLabel")}</span>
+              <SelectPopover
+                variant="field"
+                value={
+                  overrides.specType === "none"
+                    ? "none"
+                    : (overrides.draftModelPath ?? "auto")
+                }
+                ariaLabel={t("planner.speculativeLabel")}
+                triggerClassName="rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                onChange={(val) => {
+                  if (val === "none") {
+                    patch({ specType: "none", draftModelPath: null });
+                  } else if (val === "auto") {
+                    const next = { ...overrides };
+                    delete next.specType;
+                    delete next.draftModelPath;
+                    delete next.specDraftNMax;
+                    onChangeOverrides(next);
+                  } else {
+                    const chosen = drafters.find((d) => d.path === val);
+                    patch({
+                      draftModelPath: val,
+                      specType: chosen?.method.replace("_", "-") ?? "draft-simple",
+                      specDraftNMax: chosen?.suggestedDraftNMax ?? 6,
+                    });
+                  }
+                }}
+                options={[
+                  { value: "auto", label: t("planner.speculativeAuto") },
+                  { value: "none", label: t("planner.speculativeOff") },
+                  ...drafters.map((d) => ({
+                    value: d.path,
+                    label: `${d.method.replace("draft_", "").toUpperCase()} · ${d.displayName}`,
+                  })),
+                ]}
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-5">

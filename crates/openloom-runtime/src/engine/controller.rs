@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use openloom_core::planner::{compute_launch_plan, DEFAULT_INTERNAL_PORT};
 use openloom_core::profiles::match_model_profile;
 use openloom_core::{
-    AppError, EngineRecord, HardwareSnapshot, ModelRecord, PlanOverrides, RuntimeStateKind,
-    RuntimeStatus,
+    apply_calibration_to_plan, AppError, EngineRecord, HardwareSnapshot, MemoryTierMode,
+    ModelRecord, PlanOverrides, RuntimeStateKind, RuntimeStatus,
 };
 use serde_json::json;
 use tokio::sync::{Mutex, OwnedMutexGuard};
@@ -170,8 +170,63 @@ impl RuntimeController {
         self.status.lock().await.state == RuntimeStateKind::Running
     }
 
+    pub async fn active_model_id(&self) -> Option<String> {
+        self.status.lock().await.active_model_id.clone()
+    }
+
     pub async fn active_model_name(&self) -> Option<String> {
         self.status.lock().await.active_model_name.clone()
+    }
+
+    /// Ensures a specific model ID is running, performing a clean Hot-Swap Handoff
+    /// if a different model is active and no request is currently in flight.
+    pub async fn ensure_target_model_running(
+        &self,
+        store: &Store,
+        target_model_id: &str,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<String, AppError> {
+        if self.is_running().await && self.active_model_id().await.as_deref() == Some(target_model_id) {
+            if let Some(url) = self.active_internal_base_url().await {
+                return Ok(url);
+            }
+        }
+
+        let _wake_guard = self.start_mutex.lock().await;
+        if self.is_running().await && self.active_model_id().await.as_deref() == Some(target_model_id) {
+            if let Some(url) = self.active_internal_base_url().await {
+                return Ok(url);
+            }
+        }
+
+        if self.is_running().await {
+            if self.in_flight_count() > 0 {
+                return Err(AppError::RuntimeBusy(
+                    "Another model generation is currently in flight; please retry after it finishes.".to_string(),
+                ));
+            }
+            let _ = self.stop_model(Arc::clone(&sink)).await?;
+        }
+
+        let target = store.get_model(target_model_id)?;
+        let engine = store.get_active_engine()?.ok_or_else(|| {
+            AppError::EngineNotFound("No active inference engine installed".to_string())
+        })?;
+        let hw = create_hardware_probe().snapshot().await?;
+        let effective_overrides = resolve_auto_overrides(store, &target, None);
+        self.start_model(
+            &target,
+            &engine,
+            &hw,
+            effective_overrides.as_ref(),
+            sink,
+        )
+        .await?;
+        let _ = store.touch_model_used(&target.id);
+
+        self.active_internal_base_url().await.ok_or_else(|| {
+            AppError::ModelNotLoaded("Engine started but internal URL unavailable".to_string())
+        })
     }
 
     pub async fn active_internal_base_url(&self) -> Option<String> {
@@ -277,7 +332,29 @@ impl RuntimeController {
             emit_status(&sink, &snapshot);
             return Err(err);
         }
-        let plan = compute_launch_plan(hw, &meta, overrides);
+        let mut plan = compute_launch_plan(hw, &meta, overrides);
+        let slot_dir = crate::store::resolve_slot_cache_dir();
+        if std::fs::create_dir_all(&slot_dir).is_ok() {
+            plan.slot_save_path = Some(slot_dir.to_string_lossy().to_string());
+            plan.cli_args = openloom_core::planner::build_llama_cli_args(
+                &plan,
+                &model.path,
+                "127.0.0.1",
+                self.internal_port,
+            );
+        }
+        if plan.memory_tier_mode == Some(MemoryTierMode::NvmeStretchMoE) {
+            let warmed = crate::engine::moe_guard::prefetch_model_hot_prefix(
+                Path::new(&model.path),
+                None,
+            )
+            .await;
+            tracing::info!(
+                model = %model.display_name,
+                warmed_bytes = warmed,
+                "Sequential hot-prefix warmup completed for NvmeStretchMoE model"
+            );
+        }
         let profile = plan.profile.clone();
 
         // Release any resident external GPU engine (e.g. Studio `sd-server`) before spawning LLM.
@@ -391,6 +468,49 @@ impl Drop for InFlightGuard {
 /// RAII guard serializing heavy Studio (`sd.cpp`) inference jobs.
 pub struct StudioHeavySlotGuard {
     _guard: OwnedMutexGuard<()>,
+}
+
+/// Applies saved hardware calibration and automatic compatible speculative drafter
+/// selection without overriding explicit user choices.
+pub fn resolve_auto_overrides(
+    store: &Store,
+    model: &ModelRecord,
+    user_overrides: Option<&PlanOverrides>,
+) -> Option<PlanOverrides> {
+    let mut ov = user_overrides.cloned().unwrap_or_default();
+    let wants_auto_spec = store.get_auto_speculative_enabled()
+        && ov.draft_model_path.is_none()
+        && ov.spec_type.as_deref() != Some("none");
+    if wants_auto_spec {
+        let meta = match &model.metadata {
+            Some(m) => Some(m.clone()),
+            None => openloom_core::gguf::parse_gguf_file(Path::new(&model.path)).ok(),
+        };
+        if let Some(m) = meta {
+            if let Some(best) =
+                crate::engine::speculative::find_compatible_drafters_for_model(store, &m)
+                    .into_iter()
+                    .next()
+            {
+                ov.draft_model_path = Some(best.path);
+                ov.spec_type = Some(best.method.as_cli_value().to_string());
+                ov.spec_draft_n_max = Some(best.suggested_draft_n_max);
+            }
+        }
+    }
+    Some(ov)
+}
+
+/// Applies persisted `llama-bench` calibration profile to a `LaunchPlan` if safe.
+pub fn apply_saved_calibration(
+    store: &Store,
+    plan: &mut openloom_core::LaunchPlan,
+    meta: &openloom_core::GgufMetadata,
+    overrides: Option<&PlanOverrides>,
+) {
+    if let Some(cal) = store.get_hardware_calibration() {
+        apply_calibration_to_plan(plan, &cal, meta, overrides);
+    }
 }
 
 /// Detects speculative-decoding drafters, MTP prediction heads, or adapter GGUFs

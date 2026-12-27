@@ -2,13 +2,47 @@ use std::path::Path;
 use std::sync::Arc;
 
 use openloom_core::gguf::parse_gguf_file;
-use openloom_core::planner::compute_launch_plan as core_compute_plan;
-use openloom_core::{AppError, BenchmarkResult, LaunchPlan, PlanOverrides, RuntimeStatus};
+use openloom_core::planner::{build_llama_cli_args, compute_launch_plan as core_compute_plan};
+use openloom_core::{
+    AppError, BenchmarkResult, DraftPairCandidate, DualBrainConfig, LaunchPlan, PlanOverrides,
+    RuntimeStatus,
+};
 use openloom_runtime::create_hardware_probe;
+use openloom_runtime::engine::controller::{apply_saved_calibration, resolve_auto_overrides};
+use openloom_runtime::engine::speculative::find_compatible_drafters_for_model;
+use openloom_runtime::store::resolve_slot_cache_dir;
 use tauri::{AppHandle, State};
 
 use crate::event_sink::TauriEventSink;
 use crate::AppState;
+
+#[tauri::command]
+pub async fn list_compatible_drafters(
+    model_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<DraftPairCandidate>, AppError> {
+    let model = state.store.get_model(&model_id)?;
+    let meta = match model.metadata {
+        Some(m) => m,
+        None => parse_gguf_file(Path::new(&model.path))?,
+    };
+    Ok(find_compatible_drafters_for_model(&state.store, &meta))
+}
+
+#[tauri::command]
+pub async fn get_dual_brain_config(
+    state: State<'_, AppState>,
+) -> Result<DualBrainConfig, AppError> {
+    Ok(state.store.get_dual_brain_config())
+}
+
+#[tauri::command]
+pub async fn set_dual_brain_config(
+    config: DualBrainConfig,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    state.store.set_dual_brain_config(&config)
+}
 
 #[tauri::command]
 pub async fn compute_launch_plan(
@@ -18,11 +52,22 @@ pub async fn compute_launch_plan(
 ) -> Result<LaunchPlan, AppError> {
     let model = state.store.get_model(&model_id)?;
     let hw = create_hardware_probe().snapshot().await?;
-    let meta = match model.metadata {
-        Some(m) => m,
+    let meta = match &model.metadata {
+        Some(m) => m.clone(),
         None => parse_gguf_file(Path::new(&model.path))?,
     };
-    Ok(core_compute_plan(&hw, &meta, overrides.as_ref()))
+    let effective_ov = resolve_auto_overrides(&state.store, &model, overrides.as_ref());
+    let mut plan = core_compute_plan(&hw, &meta, effective_ov.as_ref());
+    apply_saved_calibration(&state.store, &mut plan, &meta, effective_ov.as_ref());
+    let slot_dir = resolve_slot_cache_dir();
+    plan.slot_save_path = Some(slot_dir.to_string_lossy().to_string());
+    plan.cli_args = build_llama_cli_args(
+        &plan,
+        &model.path,
+        "127.0.0.1",
+        state.runtime.internal_port(),
+    );
+    Ok(plan)
 }
 
 #[tauri::command]
@@ -37,10 +82,11 @@ pub async fn start_model(
         AppError::EngineNotFound("No active inference engine installed".to_string())
     })?;
     let hw = create_hardware_probe().snapshot().await?;
+    let effective_ov = resolve_auto_overrides(&state.store, &model, overrides.as_ref());
     let sink = Arc::new(TauriEventSink::new(app));
     let status = state
         .runtime
-        .start_model(&model, &engine, &hw, overrides.as_ref(), sink)
+        .start_model(&model, &engine, &hw, effective_ov.as_ref(), sink)
         .await?;
     let _ = state.store.touch_model_used(&model_id);
     Ok(status)

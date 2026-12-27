@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase S2 & S3 Differentiated Speed Engine**:
+  - **Windows Commit Limit Guard**: Probes real OS commit limits via `GlobalMemoryStatusEx` and warns (`WARN_COMMIT_LIMIT`) before launching models exceeding available RAM + pagefile headroom.
+  - **Zero-Allocation GGUF Tokenizer Parsing & Speculative Decoding Auto-Pairing**: Reads `tokenizer.ggml.model` and `tokenizer.ggml.tokens` array length with zero heap allocation, pairs compatible local drafters (`draft-dflash2`, `draft-eagle3`, `draft-mtp`, `draft-dflash`, and `draft-simple` guarded to `≥ 7 GiB` targets to prevent slowdowns on compact 4B models), wires `--spec-*` / `-md` / `-ngld` with legacy fallback stripping, and adds toggle + explicit drafter selectors in `LaunchCard` and `ExpertDrawer`.
+  - **MoE Hybrid Expert Cache (Discrete GPU Only)**: Enables `--moe-cache-mib` + `--moe-cache-cpu-share` automatically when experts spill to CPU on discrete GPUs; disables automatically on unified-memory iGPUs where RAM-to-RAM caching regressed prefill by 20–25%.
+  - **15-Second `llama-bench` Auto-Calibration & `--slot-save-path` Disk Prefix Cache**: New **Hardware Speed Calibration** card in **Hardware & Engines** benchmarks `fa=0 f16`, `fa=1 f16`, and `fa=1 q8_0` locally and applies the fastest safe profile automatically when headroom is generous; persists prompt KV slots to `%LOCALAPPDATA%\OpenLoom\cache\slots`.
+  - **Fast + Deep Dual-Brain Orchestrator (`openloom/auto`, `openloom/fast`, `openloom/deep`)**: Adds deterministic `HeuristicRoutingPolicy`, SQLite migration `0005_large_model_routing.sql`, Hot-Swap Handoff inside `RuntimeController`, virtual gateway aliases exposed on `/v1/models`, a **Dual-Brain Routing** card in Settings, and a `Fast | Auto | Deep` segmented pill in Chat.
+  - **Studio 4-Step Lightning LoRA & 80B+ MoE `NvmeStretchMoE`**: Detects matching 4-step Lightning/LCM LoRAs (`--lora-model-dir`), adds `NvmeStretchMoE` `-ot` tensor overrides + asymmetric `q4_0` V-cache + sequential 256 MiB hot-prefix warmup + thrashing detection helper.
 - **Universal Speed Engine (Phase S1)**:
   - Pure-core `HardwareClass` planner (`crates/openloom-core/src/acceleration.rs`) classifying `DiscreteCudaHigh`, `DiscreteGpuMid`, `UnifiedMemoryIgpu`, and `CpuOnly` machines with tailored `-b`/`-ub` batch defaults and Studio acceleration plans.
   - Sliding-Window Attention (`Gemma-2/3/4`, `Cohere2`, `SmolLM3`) auto-enables `--swa-full` so `llama.cpp` preserves `--cache-reuse` across multi-turn chats (with legacy flag-strip fallback); `fit.rs` prefers linear K-quants (`Q4_K_M`, `Q5_K_M`, `Q6_K`) over lookup-table `IQ4_*` on Vulkan/CPU when both fit with the same rating.

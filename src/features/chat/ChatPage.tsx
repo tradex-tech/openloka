@@ -10,9 +10,13 @@ import {
   Zap,
 } from "lucide-react";
 import { Button } from "@/core/components/Button";
+import { SegmentedControl } from "@/core/components/SegmentedControl";
 import { BarcodeTickMeter } from "@/core/components/TelemetryWidgets";
+import { tauriClient } from "@/core/ipc/tauriClient";
+import type { DualBrainConfig } from "@/core/types/ipc";
 import { OnboardingBanner } from "@/features/onboarding/OnboardingBanner";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
+import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { ChatSidebar } from "./ChatSidebar";
 import { EngineLogDrawer } from "./EngineLogDrawer";
 import { MessageBubble } from "./MessageBubble";
@@ -31,6 +35,16 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
   const [showSampling, setShowSampling] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showJumpBtn, setShowJumpBtn] = useState(false);
+  const [dualBrain, setDualBrain] = useState<DualBrainConfig | null>(null);
+  const [brainSelection, setBrainSelection] = useState<"fast" | "auto" | "deep">("auto");
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void tauriClient
+      .getDualBrainConfig()
+      .then((cfg) => setDualBrain(cfg))
+      .catch(() => setDualBrain(null));
+  }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -319,6 +333,27 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
                     <Terminal className="h-3.5 w-3.5" />
                     <span>{t("chat.engineLogs")}</span>
                   </button>
+
+                  {dualBrain?.enabled && (
+                    <SegmentedControl
+                      ariaLabel={t("settings.dualBrainTitle")}
+                      value={brainSelection}
+                      onChange={(val) => {
+                        setBrainSelection(val);
+                        if (isTauriRuntime()) {
+                          void tauriClient.setDualBrainConfig({
+                            ...dualBrain,
+                            routingMode: val === "auto" ? "auto" : "manual",
+                          });
+                        }
+                      }}
+                      options={[
+                        { value: "fast", label: t("chat.brainFast") },
+                        { value: "auto", label: t("chat.brainAuto") },
+                        { value: "deep", label: t("chat.brainDeep") },
+                      ]}
+                    />
+                  )}
 
                   {isRunning && plan && (
                     <button

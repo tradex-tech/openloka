@@ -66,6 +66,53 @@ pub fn strip_swa_full_flag(args: Vec<String>) -> Vec<String> {
     args.into_iter().filter(|arg| arg != "--swa-full").collect()
 }
 
+/// Pure helper stripping `--moe-cache-mib <N>` and `--moe-cache-cpu-share <F>`.
+pub fn strip_moe_cache_flags(args: Vec<String>) -> Vec<String> {
+    strip_flags_with_value(args, &["--moe-cache-mib", "--moe-cache-cpu-share"])
+}
+
+/// Pure helper stripping `--slot-save-path <DIR>`.
+pub fn strip_slot_save_path_flag(args: Vec<String>) -> Vec<String> {
+    strip_flags_with_value(args, &["--slot-save-path"])
+}
+
+/// Pure helper stripping `-ot <rule>` / `--override-tensor <rule>`.
+pub fn strip_tensor_override_flags(args: Vec<String>) -> Vec<String> {
+    strip_flags_with_value(args, &["-ot", "--override-tensor"])
+}
+
+/// Pure helper stripping speculative decoding flags when an older `llama.cpp` build rejects them.
+pub fn strip_speculative_flags(args: Vec<String>) -> Vec<String> {
+    strip_flags_with_value(
+        args,
+        &[
+            "--spec-type",
+            "-md",
+            "--spec-draft-model",
+            "--spec-draft-n-max",
+            "--spec-draft-p-min",
+            "-ngld",
+        ],
+    )
+}
+
+fn strip_flags_with_value(args: Vec<String>, names: &[&str]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut skip_next = false;
+    for arg in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if names.contains(&arg.as_str()) {
+            skip_next = true;
+            continue;
+        }
+        out.push(arg);
+    }
+    out
+}
+
 #[async_trait]
 impl InferenceEngine for LlamaCppEngine {
     fn kind(&self) -> EngineKind {
@@ -214,6 +261,25 @@ impl InferenceEngine for LlamaCppEngine {
         if is_unsupported && lower.contains("--swa-full") {
             return FailureKind::UnsupportedFlag("--swa-full".to_string());
         }
+        if is_unsupported && lower.contains("--slot-save-path") {
+            return FailureKind::UnsupportedFlag("--slot-save-path".to_string());
+        }
+        if is_unsupported && (lower.contains("--override-tensor") || lower.contains(" -ot")) {
+            return FailureKind::UnsupportedFlag("-ot".to_string());
+        }
+        if is_unsupported
+            && (lower.contains("--moe-cache-mib") || lower.contains("--moe-cache-cpu-share"))
+        {
+            return FailureKind::UnsupportedFlag("--moe-cache".to_string());
+        }
+        if is_unsupported
+            && (lower.contains("--spec-type")
+                || lower.contains("--spec-draft-n-max")
+                || lower.contains("--spec-draft-p-min")
+                || lower.contains(" -md"))
+        {
+            return FailureKind::UnsupportedFlag("--spec".to_string());
+        }
         if classify_oom(stderr_tail) {
             return FailureKind::Oom;
         }
@@ -269,6 +335,10 @@ pub async fn start_with_oom_fallback(
     let mut current_plan = initial_plan.clone();
     let mut drop_cache_reuse = false;
     let mut drop_swa_full = false;
+    let mut drop_moe_cache = false;
+    let mut drop_spec = false;
+    let mut drop_slot_save = false;
+    let mut drop_ot = false;
 
     loop {
         let mut args = engine.build_args(
@@ -280,6 +350,18 @@ pub async fn start_with_oom_fallback(
         );
         if drop_swa_full {
             args = strip_swa_full_flag(args);
+        }
+        if drop_moe_cache {
+            args = strip_moe_cache_flags(args);
+        }
+        if drop_spec {
+            args = strip_speculative_flags(args);
+        }
+        if drop_slot_save {
+            args = strip_slot_save_path_flag(args);
+        }
+        if drop_ot {
+            args = strip_tensor_override_flags(args);
         }
         match engine
             .start(binary_path, &args, bind_port, Arc::clone(&sink))
@@ -312,6 +394,58 @@ pub async fn start_with_oom_fallback(
                             "runtime://log",
                             json!({
                                 "line": "Older llama.cpp build does not support --swa-full; retrying without it.",
+                                "level": "warn"
+                            }),
+                        );
+                        continue;
+                    }
+                    FailureKind::UnsupportedFlag(flag) if flag == "--moe-cache" && !drop_moe_cache => {
+                        drop_moe_cache = true;
+                        current_plan.moe_cache_mib = None;
+                        current_plan.moe_cache_cpu_share = None;
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Older llama.cpp build does not support --moe-cache flags; retrying without them.",
+                                "level": "warn"
+                            }),
+                        );
+                        continue;
+                    }
+                    FailureKind::UnsupportedFlag(flag) if flag == "--spec" && !drop_spec => {
+                        drop_spec = true;
+                        current_plan.draft_model_path = None;
+                        current_plan.spec_type = None;
+                        current_plan.spec_draft_n_max = None;
+                        current_plan.spec_draft_p_min = None;
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Older llama.cpp build does not support speculative flags; retrying without them.",
+                                "level": "warn"
+                            }),
+                        );
+                        continue;
+                    }
+                    FailureKind::UnsupportedFlag(flag) if flag == "--slot-save-path" && !drop_slot_save => {
+                        drop_slot_save = true;
+                        current_plan.slot_save_path = None;
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Older llama.cpp build does not support --slot-save-path; retrying without it.",
+                                "level": "warn"
+                            }),
+                        );
+                        continue;
+                    }
+                    FailureKind::UnsupportedFlag(flag) if flag == "-ot" && !drop_ot => {
+                        drop_ot = true;
+                        current_plan.tensor_overrides.clear();
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Older llama.cpp build does not support -ot tensor overrides; retrying without them.",
                                 "level": "warn"
                             }),
                         );
@@ -376,6 +510,8 @@ mod tests {
             embedding_and_output_bytes: 500_000_000,
             per_layer_expert_bytes: 15_000_000_000 / 48,
             per_layer_total_bytes: 17_000_000_000 / 48,
+            tokenizer_model: None,
+            vocab_size: None,
         }
     }
 
@@ -403,6 +539,8 @@ mod tests {
             available_backends: vec![BackendKind::Vulkan, BackendKind::Cpu],
             recommended_backend: BackendKind::Vulkan,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         }
     }
 
@@ -446,6 +584,29 @@ mod tests {
             engine.classify_failure("error: unknown argument: --swa-full"),
             FailureKind::UnsupportedFlag("--swa-full".to_string())
         );
+        assert_eq!(
+            engine.classify_failure("error: unknown argument: --moe-cache-mib"),
+            FailureKind::UnsupportedFlag("--moe-cache".to_string())
+        );
+        assert_eq!(
+            engine.classify_failure("error: unknown argument: --spec-type"),
+            FailureKind::UnsupportedFlag("--spec".to_string())
+        );
+        let spec_args = vec![
+            "-m".to_string(), "m.gguf".to_string(),
+            "--moe-cache-mib".to_string(), "512".to_string(),
+            "--moe-cache-cpu-share".to_string(), "0.00".to_string(),
+            "--spec-type".to_string(), "draft-simple".to_string(),
+            "-md".to_string(), "d.gguf".to_string(),
+            "--spec-draft-n-max".to_string(), "6".to_string(),
+            "--spec-draft-p-min".to_string(), "0.50".to_string(),
+            "-ngld".to_string(), "all".to_string(),
+        ];
+        let no_moe = strip_moe_cache_flags(spec_args);
+        assert!(!no_moe.contains(&"--moe-cache-mib".to_string()));
+        assert!(!no_moe.contains(&"--moe-cache-cpu-share".to_string()));
+        let no_spec = strip_speculative_flags(no_moe);
+        assert_eq!(no_spec, vec!["-m", "m.gguf"]);
         assert!(matches!(
             engine.classify_failure("corrupted gguf header"),
             FailureKind::Other(_)

@@ -88,7 +88,11 @@
     "benchmarkDecode": "Decode",
     "benchmarkTtft": "TTFT",
     "benchmarkVram": "Peak VRAM",
-    "benchmarkRam": "Peak RAM"
+    "benchmarkRam": "Peak RAM",
+    "calibrationTitle": "Hardware Speed Calibration (15s)",
+    "calibrationDesc": "Runs llama-bench locally to measure real FA and KV cache (F16 / Q8_0) speeds and auto-select the fastest safe profile.",
+    "calibrationRun": "Run 15s Calibration",
+    "calibrationRunning": "Calibrating..."
   },
   "engines": {
     "title": "Inference Engine Manager (llama.cpp)",
@@ -166,6 +170,10 @@
     "batchSize": "Batch Size (-b)",
     "ubatchSize": "uBatch Size (-ub)",
     "flashAttn": "Flash Attention (-fa on)",
+    "speculativeLabel": "Speculative Decoding",
+    "speculativeAuto": "Auto-pair best drafter",
+    "speculativeOff": "Off",
+    "speculativeNoDrafter": "No compatible drafter installed",
     "cliArgs": "Generated llama-server Command",
     "profile": "Matched Model Profile",
     "profileDetail": "{{id}} · temp={{temp}}, top_p={{topP}}, top_k={{topK}}, min_p={{minP}}, repeat={{repeat}}, strip_think={{strip}}",
@@ -174,6 +182,7 @@
     "warnings": {
       "HINT_INTEL_SHARED_MEM_OVERRIDE": "Intel Arc shared GPU memory is near the default 50% Windows limit. Raising the shared memory override in Intel Graphics Software may fit the whole model on iGPU.",
       "WARN_LOW_MEMORY": "Available system memory is insufficient for this model after reserving OS safety headroom.",
+      "WARN_COMMIT_LIMIT": "Model memory requirement is close to the available Windows commit limit (RAM + pagefile). Increase your pagefile or choose a smaller quantization.",
       "OOM_DOWNGRADE_LEVEL_1": "Automatic OOM downgrade level 1 applied.",
       "OOM_DOWNGRADE_LEVEL_2": "Automatic OOM downgrade level 2 applied (KV q4_0 + --cpu-moe)."
     }
@@ -403,6 +412,10 @@
     "maxTokens": "Max Tokens (0 = auto)",
     "stripThinking": "Strip history <think>",
     "engineLogs": "Engine Logs",
+    "brainFast": "Fast",
+    "brainAuto": "Auto",
+    "brainDeep": "Deep",
+    "brainManual": "Manual",
     "engineLogsEmpty": "No engine logs yet.",
     "onboardingTitle": "Get Ready in 3 Steps",
     "onboardingEngine": "Install Vulkan / CUDA Engine",
@@ -477,6 +490,12 @@
     "hfToken": "Optional HuggingFace Token (Local Only)",
     "hfTokenPlaceholder": "hf_... (unlocks gated Llama / Gemma repos)",
     "hfTokenDesc": "Stored locally in SQLite only. Sent solely to HuggingFace / hf-mirror; never sent to ModelScope or logged.",
+    "dualBrainTitle": "Dual-Brain Routing (openloom/auto)",
+    "dualBrainDesc": "Routes simple prompts to your fast resident model and complex architecture or refactoring tasks to your deep model. Exposed via openloom/auto, fast, and deep.",
+    "dualBrainFast": "Fast Model",
+    "dualBrainDeep": "Deep Model",
+    "dualBrainMode": "Default Routing Mode",
+    "dualBrainAutoPick": "Auto-select by size",
     "logsTitle": "Diagnostics & Logs",
     "logsDesc": "Rolling logs are stored locally with zero conversation content or API keys.",
     "openLogs": "Open Logs Folder",

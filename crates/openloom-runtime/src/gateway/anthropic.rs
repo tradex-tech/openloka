@@ -12,7 +12,8 @@ use openloom_core::AppError;
 use serde_json::{json, Value};
 
 use crate::gateway::{
-    check_api_key, resolve_upstream_base_url, unauthorized_response, GatewayAppState,
+    check_api_key, extract_openai_routing_hint, resolve_upstream_base_url_routed,
+    unauthorized_response, GatewayAppState,
 };
 
 /// Translates an Anthropic `/v1/messages` request JSON (including tools, `tool_use`,
@@ -331,16 +332,25 @@ pub(crate) async fn messages_handler(
         .unwrap_or("openloom-local")
         .to_string();
 
-    let base_url = match resolve_upstream_base_url(&state, Some(&requested_model)).await {
-        Ok(url) => url,
-        Err(resp) => return resp,
-    };
-
     let (openai_req, is_stream) = match translate_anthropic_request_to_openai(&body) {
         Ok(res) => res,
         Err(err) => {
             return (StatusCode::BAD_REQUEST, Json(err.to_payload())).into_response();
         }
+    };
+
+    let (prompt_hint, history_len, has_tools) = extract_openai_routing_hint(&openai_req);
+    let base_url = match resolve_upstream_base_url_routed(
+        &state,
+        Some(&requested_model),
+        &prompt_hint,
+        history_len,
+        has_tools,
+    )
+    .await
+    {
+        Ok(url) => url,
+        Err(resp) => return resp,
     };
 
     let guard = state.runtime.acquire_in_flight().await;

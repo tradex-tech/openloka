@@ -69,8 +69,8 @@ OpenLoom 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 | | |
 | :--- | :--- |
-| **Auto-Tiering 智能规划**<br>依硬件分级（`CUDA` / `Vulkan` / `UMA` / `CPU`）、实时 PDH 显存与 P-Core 性能核数自动配置 `-b`/`-ub`、SWA `--swa-full` 多轮前缀缓存、Vulkan/CPU 线性量化偏好与 MoE 混合卸载，开箱即达最佳速度。 | **联邦模型库、LMArena 排行与预演**<br>内置 LLM 与生图／改图双领域 **LMArena 实时排行**（本机评估硬件适配），整合 HuggingFace / `hf-mirror` / ModelScope 魔搭搜索、`4 MiB` 免费多连接断点加速下载与下载前预演。 |
-| **Local Studio 2.0（零 Python 离线工坊）**<br>整合文生图／指令改图（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、`sd-server` `/v1/images/edits` 常驻热机与 `EasyCache`/`UCache` 加速、渐进预览、**离线证件照排版**、常驻 ONNX 池（`RMBG-1.4` 去背、`LaMa` 魔术橡皮擦）、AI 扩图、`Real-ESRGAN` 2x/4x 放大、创作记录、前后对比检视与 GPU 双向自动释放。 | **双主题 Bento 对话工作室**<br>一体化无边框标题栏、零遮挡阅读界面、**项目分组侧边栏**（拖拽分类 + 项目级 System Prompt），并实时显示 TTFT / Decode / VRAM 体检条。 |
+| **Auto-Tiering 与极速加速引擎**<br>依硬件分级（`CUDA` / `Vulkan` / `UMA` / `CPU`）、Windows Commit 守护、15 秒 `llama-bench` 本机校准、SWA `--swa-full` 多轮缓存、`--slot-save-path` 磁盘前缀缓存、线性量化偏好与原生推测解码自动配对（`DFlash2`/`EAGLE-3`/`MTP`/`draft-simple`），开箱即达极速。 | **联邦模型库、LMArena 排行与预演**<br>内置 LLM 与生图／改图双领域 **LMArena 实时排行**（本机评估硬件适配），整合 HuggingFace / `hf-mirror` / ModelScope 魔搭搜索、`4 MiB` 免费多连接断点加速下载与下载前预演。 |
+| **Local Studio 2.0（零 Python 离线工坊）**<br>整合文生图／指令改图（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、`sd-server` `/v1/images/edits` 常驻热机、`EasyCache`/`UCache` 与 4 步 Lightning LoRA 检测、渐进预览、**离线证件照排版**、常驻 ONNX 池（`RMBG-1.4`、`LaMa`）、AI 扩图、`Real-ESRGAN` 2x/4x 放大与 GPU 双向自动释放。 | **快慢双脑对话工作室**<br>一体化无边框标题栏、零遮挡阅读界面、**项目分组侧边栏**（拖拽分类 + 项目级 System Prompt）、**快脑／自动／深脑** 路由切换（同步开放 `openloom/auto`、`fast`、`deep`），并实时显示 TTFT / Decode / VRAM 体检条。 |
 | **Harness 等级本地 API 网关**<br>固定 `http://127.0.0.1:11435`，完整支持 Tool Calling 与 Thinking 流式输出，一键接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **热插拔引擎与 100% 零遥测**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支持一键回滚与 3 秒跑分），本地 SQLite WAL 存储、零硬件指纹上报，并通过 Windows Job Object 确保关闭时无残留进程。 |
 
 ---

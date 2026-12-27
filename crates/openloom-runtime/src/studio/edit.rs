@@ -119,6 +119,8 @@ pub fn build_edit_invocation(
         offload_to_cpu: comp.contains_key("llm"),
         backend_override: None,
         cache_mode: None,
+        model_args: None,
+        lora_model_dir: None,
         vae_tiling: false,
         threads: None,
         preview_path: None,
@@ -248,8 +250,24 @@ pub async fn run_edit_image(
         }
     };
 
-    let steps = req.steps.unwrap_or(profile.default_steps).max(1);
-    let cfg_scale = req.cfg_scale.unwrap_or(profile.default_cfg);
+    let loras_dir = crate::studio::lora::resolve_studio_loras_dir();
+    let lightning_lora = if req.steps.is_none() {
+        crate::studio::lora::detect_matching_lightning_lora(&loras_dir, &model.family)
+    } else {
+        None
+    };
+    let prompt = match &lightning_lora {
+        Some(l) => format!("{prompt} <lora:{}:{:.2}>", l.name, l.weight),
+        None => prompt,
+    };
+    let steps = lightning_lora
+        .as_ref()
+        .map(|l| l.recommended_steps)
+        .unwrap_or_else(|| req.steps.unwrap_or(profile.default_steps).max(1));
+    let cfg_scale = lightning_lora
+        .as_ref()
+        .map(|l| l.recommended_cfg)
+        .unwrap_or_else(|| req.cfg_scale.unwrap_or(profile.default_cfg));
     let denoise = req
         .denoise_strength
         .unwrap_or(if is_masked { 0.90 } else { 0.85 });
@@ -611,6 +629,10 @@ fn apply_studio_acceleration(
     inv.offload_to_cpu = accel.placement.offload_to_cpu();
     inv.backend_override = accel.placement.backend_override().map(str::to_string);
     inv.cache_mode = accel.cache_mode.as_cli_value().map(str::to_string);
+    inv.model_args = accel.model_args.clone();
+    if inv.prompt.contains("<lora:") {
+        inv.lora_model_dir = Some(crate::studio::lora::resolve_studio_loras_dir());
+    }
     inv.vae_tiling = accel.vae_tiling;
     inv.threads = threads;
     inv.preview_path = preview_path;

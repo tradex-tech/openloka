@@ -17,6 +17,7 @@ import type {
   BenchmarkResult,
   EngineRecord,
   EngineReleaseInfo,
+  HardwareCalibrationProfile,
   HardwareSnapshot,
   StudioEngineStatus,
 } from "@/core/types/ipc";
@@ -58,6 +59,10 @@ export function HardwareEnginesPage() {
   const [benchResult, setBenchResult] = useState<BenchmarkResult | null>(null);
   const [benchError, setBenchError] = useState<string | null>(null);
 
+  const [calibration, setCalibration] = useState<HardwareCalibrationProfile | null>(null);
+  const [calibrating, setCalibrating] = useState(false);
+  const [calError, setCalError] = useState<string | null>(null);
+
   const translateErr = useCallback(
     (err: unknown): string => {
       if (isAppErrorPayload(err)) {
@@ -78,15 +83,17 @@ export function HardwareEnginesPage() {
     setHwLoading(true);
     setHwError(null);
     try {
-      const [snap, engines, mem, sdStatuses] = await Promise.all([
+      const [snap, engines, mem, sdStatuses, cal] = await Promise.all([
         tauriClient.getHardwareSnapshot(),
         tauriClient.listEngines(),
         tauriClient.refreshMemory(),
         tauriClient.studioListEngineStatuses().catch(() => [] as StudioEngineStatus[]),
+        tauriClient.getHardwareCalibration().catch(() => null),
       ]);
       setSnapshot(snap);
       setInstalled(engines);
       setStudioEngines(sdStatuses);
+      setCalibration(cal);
       setZipBackend(snap.recommendedBackend);
       if (mem.gpuVramUsedBytes !== null && mem.gpuVramBudgetBytes !== null) {
         setLiveVram({
@@ -587,7 +594,77 @@ export function HardwareEnginesPage() {
         </div>
       </Card>
 
-      {/* Row 5: Full-Width Compact Quick Local Benchmark */}
+      {/* Row 5: Hardware Auto-Calibration (llama-bench) */}
+      <Card className="space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <RefreshCw className={`h-4 w-4 shrink-0 text-[var(--accent)] ${calibrating ? "animate-spin" : ""}`} />
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                {t("hardware.calibrationTitle")}
+              </h2>
+              {calibration && (
+                <Badge className="border-emerald-500/25 bg-emerald-500/12 text-[var(--accent-emerald)]">
+                  {calibration.preferF16KvWhenGenerous
+                    ? calibration.preferFaOffForF16
+                      ? "F16 KV · FA Off"
+                      : "F16 KV · FA On"
+                    : "Q8_0 KV · FA On"}
+                </Badge>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{t("hardware.calibrationDesc")}</p>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={calibrating || installed.length === 0 || !isTauriRuntime()}
+            onClick={() => {
+              setCalibrating(true);
+              setCalError(null);
+              void tauriClient
+                .runHardwareCalibration()
+                .then((prof) => setCalibration(prof))
+                .catch((err) => setCalError(translateErr(err)))
+                .finally(() => setCalibrating(false));
+            }}
+          >
+            <Gauge className="h-3.5 w-3.5" />
+            {calibrating ? t("hardware.calibrationRunning") : t("hardware.calibrationRun")}
+          </Button>
+        </div>
+
+        {calError && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-700 dark:text-red-300">
+            {calError}
+          </div>
+        )}
+
+        {calibration && (
+          <div className="grid gap-3 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-3">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 p-3">
+              <div className="text-[11px] text-[var(--text-muted)]">FA Off · F16 KV</div>
+              <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
+                {calibration.fa0F16Tps.toFixed(1)} tok/s
+              </div>
+            </div>
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 p-3">
+              <div className="text-[11px] text-[var(--text-muted)]">FA On · F16 KV</div>
+              <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
+                {calibration.fa1F16Tps.toFixed(1)} tok/s
+              </div>
+            </div>
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 p-3">
+              <div className="text-[11px] text-[var(--text-muted)]">FA On · Q8_0 KV</div>
+              <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
+                {calibration.fa1Q8Tps.toFixed(1)} tok/s
+              </div>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {/* Row 6: Full-Width Compact Quick Local Benchmark */}
       <Card className="space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">

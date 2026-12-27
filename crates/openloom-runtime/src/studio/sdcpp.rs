@@ -341,6 +341,8 @@ pub struct SdCppInvocation {
     pub offload_to_cpu: bool,
     pub backend_override: Option<String>,
     pub cache_mode: Option<String>,
+    pub model_args: Option<String>,
+    pub lora_model_dir: Option<PathBuf>,
     pub vae_tiling: bool,
     pub threads: Option<usize>,
     pub preview_path: Option<PathBuf>,
@@ -473,6 +475,21 @@ pub fn build_sdcpp_args(inv: &SdCppInvocation) -> Vec<String> {
     {
         args.push("--cache-mode".to_string());
         args.push(cache.to_string());
+    }
+
+    if let Some(model_args) = inv
+        .model_args
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--model-args".to_string());
+        args.push(model_args.to_string());
+    }
+
+    if let Some(lora_dir) = &inv.lora_model_dir {
+        args.push("--lora-model-dir".to_string());
+        args.push(lora_dir.to_string_lossy().into_owned());
     }
 
     if inv.vae_tiling {
@@ -1001,6 +1018,8 @@ mod tests {
             available_backends: vec![BackendKind::Vulkan, BackendKind::Cpu],
             recommended_backend: BackendKind::Vulkan,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         };
         assert!(!should_offload_to_cpu(true, 6_500 * 1024 * 1024, Some(&arc_hw)));
         assert!(should_offload_to_cpu(true, 18 * GIB, Some(&arc_hw)));

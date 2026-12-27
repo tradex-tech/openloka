@@ -137,6 +137,8 @@ pub fn parse_gguf_reader<R: Read + Seek>(
         get_u64(&kv_map, &format!("{architecture}.expert_count")).map(|v| v as u32);
     let expert_used_count =
         get_u64(&kv_map, &format!("{architecture}.expert_used_count")).map(|v| v as u32);
+    let tokenizer_model = get_string(&kv_map, "tokenizer.ggml.model");
+    let vocab_size = get_u64(&kv_map, "tokenizer.ggml.tokens").map(|v| v as u32);
 
     let filename = Path::new(file_path)
         .file_name()
@@ -172,6 +174,8 @@ pub fn parse_gguf_reader<R: Read + Seek>(
         embedding_and_output_bytes: 0,
         per_layer_expert_bytes: 0,
         per_layer_total_bytes: 0,
+        tokenizer_model,
+        vocab_size,
     };
 
     apply_tensor_stats(&mut meta, stats);
@@ -268,7 +272,11 @@ fn read_tensor_descriptors<R: Read + Seek>(
 fn is_wanted_key(key: &str) -> bool {
     matches!(
         key,
-        "general.name" | "general.architecture" | "general.file_type"
+        "general.name"
+            | "general.architecture"
+            | "general.file_type"
+            | "tokenizer.ggml.model"
+            | "tokenizer.ggml.tokens"
     ) || key.ends_with(".block_count")
         || key.ends_with(".context_length")
         || key.ends_with(".embedding_length")
@@ -346,7 +354,11 @@ fn read_or_skip_value<R: Read + Seek>(
                 for _ in 0..count {
                     skip_string(reader)?;
                 }
-                Ok(MetaValue::Ignored)
+                if wanted {
+                    Ok(MetaValue::UInt(count))
+                } else {
+                    Ok(MetaValue::Ignored)
+                }
             } else if let Some(elem_size) = scalar_type_size(elem_type) {
                 skip_bytes(reader, count.saturating_mul(elem_size))?;
                 Ok(MetaValue::Ignored)

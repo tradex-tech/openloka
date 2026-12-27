@@ -1,10 +1,13 @@
 import type {
   BackendKind,
+  DraftPairCandidate,
+  DualBrainConfig,
   EngineKind,
   EngineRecord,
   EngineReleaseInfo,
   GatewayStatus,
   HardwareBudgetSummary,
+  HardwareCalibrationProfile,
   HardwareSnapshot,
   InspectAndPlanResult,
   MemoryReading,
@@ -35,6 +38,23 @@ export const systemClient = {
       path,
       overrides: overrides ?? null,
     });
+  },
+  getHardwareCalibration(): Promise<HardwareCalibrationProfile | null> {
+    return callIpc<HardwareCalibrationProfile | null>("get_hardware_calibration");
+  },
+  runHardwareCalibration(modelId?: string): Promise<HardwareCalibrationProfile> {
+    return callIpc<HardwareCalibrationProfile>("run_hardware_calibration", {
+      modelId: modelId ?? null,
+    });
+  },
+  listCompatibleDrafters(modelId: string): Promise<DraftPairCandidate[]> {
+    return callIpc<DraftPairCandidate[]>("list_compatible_drafters", { modelId });
+  },
+  getDualBrainConfig(): Promise<DualBrainConfig> {
+    return callIpc<DualBrainConfig>("get_dual_brain_config");
+  },
+  setDualBrainConfig(config: DualBrainConfig): Promise<void> {
+    return callIpc<void>("set_dual_brain_config", { config });
   },
 
   // Engine

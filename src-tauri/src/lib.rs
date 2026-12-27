@@ -206,6 +206,8 @@ pub fn run() {
             commands::hardware::refresh_memory,
             commands::hardware::get_top_memory_processes,
             commands::hardware::inspect_gguf_and_plan,
+            commands::hardware::get_hardware_calibration,
+            commands::hardware::run_hardware_calibration,
             // Engine
             commands::engine::list_engines,
             commands::engine::fetch_available_engine_releases,
@@ -235,6 +237,9 @@ pub fn run() {
             commands::runtime::get_runtime_status,
             commands::runtime::get_engine_logs,
             commands::runtime::run_quick_benchmark,
+            commands::runtime::list_compatible_drafters,
+            commands::runtime::get_dual_brain_config,
+            commands::runtime::set_dual_brain_config,
             // Chat
             commands::chat::list_projects,
             commands::chat::create_project,

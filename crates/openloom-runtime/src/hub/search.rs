@@ -544,6 +544,8 @@ mod tests {
             available_backends: vec![BackendKind::Vulkan, BackendKind::Cpu],
             recommended_backend: BackendKind::Vulkan,
             captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
         }
     }
 

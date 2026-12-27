@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_QUERY_VIDEO_MEMORY_INFO,
 };
 use windows::Win32::System::SystemInformation::{
-    GetLogicalProcessorInformationEx, RelationProcessorCore,
-    SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+    GetLogicalProcessorInformationEx, GlobalMemoryStatusEx, RelationProcessorCore,
+    MEMORYSTATUSEX, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
 };
 
 use super::{current_timestamp_ms, HardwareProbe};
@@ -256,6 +256,8 @@ fn collect_windows_snapshot() -> Result<HardwareSnapshot, AppError> {
     let selected_gpu_index = select_primary_gpu(&gpus);
     let (available_backends, recommended_backend) = probe_backends(&gpus, selected_gpu_index);
 
+    let (commit_total_bytes, commit_available_bytes) = query_windows_commit_limits();
+
     Ok(HardwareSnapshot {
         os: os_name,
         arch: std::env::consts::ARCH.to_string(),
@@ -270,7 +272,22 @@ fn collect_windows_snapshot() -> Result<HardwareSnapshot, AppError> {
         available_backends,
         recommended_backend,
         captured_at_ms: current_timestamp_ms(),
+        commit_total_bytes,
+        commit_available_bytes,
     })
+}
+
+fn query_windows_commit_limits() -> (Option<u64>, Option<u64>) {
+    let mut ms = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    let ok = unsafe { GlobalMemoryStatusEx(&mut ms) }.is_ok();
+    if ok && ms.ullTotalPageFile > 0 {
+        (Some(ms.ullTotalPageFile), Some(ms.ullAvailPageFile))
+    } else {
+        (None, None)
+    }
 }
 
 fn enumerate_dxgi_adapters() -> Vec<GpuAdapter> {

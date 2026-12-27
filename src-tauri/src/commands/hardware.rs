@@ -1,14 +1,80 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use openloom_core::fit::compute_hardware_budget;
 use openloom_core::gguf::parse_gguf_file;
 use openloom_core::planner::compute_launch_plan;
 use openloom_core::{
-    AppError, HardwareBudgetSummary, HardwareSnapshot, InspectAndPlanResult, MemoryReading,
-    MemoryUsageReport, PlanOverrides,
+    AppError, HardwareBudgetSummary, HardwareCalibrationProfile, HardwareSnapshot,
+    InspectAndPlanResult, MemoryReading, MemoryUsageReport, PlanOverrides,
 };
 use openloom_runtime::create_hardware_probe;
+use openloom_runtime::engine::calibrate::run_llama_bench_calibration;
+use tauri::{AppHandle, State};
+
+use crate::event_sink::TauriEventSink;
+use crate::AppState;
+
+#[tauri::command]
+pub async fn get_hardware_calibration(
+    state: State<'_, AppState>,
+) -> Result<Option<HardwareCalibrationProfile>, AppError> {
+    Ok(state.store.get_hardware_calibration())
+}
+
+#[tauri::command]
+pub async fn run_hardware_calibration(
+    model_id: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<HardwareCalibrationProfile, AppError> {
+    let engine = state.store.get_active_engine()?.ok_or_else(|| {
+        AppError::EngineNotFound("No active inference engine installed".to_string())
+    })?;
+    let (model_path, model_name) = if let Some(id) = model_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        let m = state.store.get_model(id)?;
+        (PathBuf::from(m.path), m.display_name)
+    } else if let Some(smallest) = state
+        .store
+        .list_models()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| openloom_runtime::engine::controller::detect_non_standalone_model(&m.path, m.architecture.as_deref().unwrap_or("")).is_none())
+        .min_by_key(|m| m.file_size_bytes)
+    {
+        (PathBuf::from(smallest.path), smallest.display_name)
+    } else {
+        let fallback = state
+            .store
+            .get_managed_models_dir()?
+            .join("studio")
+            .join("shared")
+            .join("Qwen3-4B-Q4_K_M.gguf");
+        if fallback.exists() {
+            (fallback, "Qwen3-4B-Q4_K_M".to_string())
+        } else {
+            return Err(AppError::NotFound(
+                "No local GGUF model found for hardware calibration.".to_string(),
+            ));
+        }
+    };
+
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    state.studio.unload_runtime(&sink).await;
+    let _ = state.runtime.stop_model(sink).await;
+
+    let hw = create_hardware_probe().snapshot().await?;
+    let profile = run_llama_bench_calibration(
+        Path::new(&engine.binary_path),
+        &model_path,
+        &model_name,
+        &hw,
+    )
+    .await?;
+    state.store.set_hardware_calibration(&profile)?;
+    Ok(profile)
+}
 
 #[tauri::command]
 pub async fn get_hardware_snapshot() -> Result<HardwareSnapshot, AppError> {

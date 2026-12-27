@@ -112,4 +112,43 @@ impl Store {
             .map(|n| (n as usize).clamp(1, 12))
             .unwrap_or(crate::hub::chunked::DEFAULT_DOWNLOAD_CONCURRENCY)
     }
+
+    pub fn get_dual_brain_config(&self) -> openloom_core::DualBrainConfig {
+        self.get_setting("dual_brain_config")
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_dual_brain_config(
+        &self,
+        cfg: &openloom_core::DualBrainConfig,
+    ) -> Result<(), AppError> {
+        let val = serde_json::to_value(cfg).map_err(|e| AppError::Internal(e.to_string()))?;
+        self.set_setting("dual_brain_config", &val)
+    }
+
+    pub fn get_hardware_calibration(&self) -> Option<openloom_core::HardwareCalibrationProfile> {
+        self.get_setting("hardware_calibration_profile")
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value(v).ok())
+    }
+
+    pub fn set_hardware_calibration(
+        &self,
+        profile: &openloom_core::HardwareCalibrationProfile,
+    ) -> Result<(), AppError> {
+        let val = serde_json::to_value(profile).map_err(|e| AppError::Internal(e.to_string()))?;
+        self.set_setting("hardware_calibration_profile", &val)
+    }
+
+    pub fn get_auto_speculative_enabled(&self) -> bool {
+        self.get_setting("auto_speculative_decoding")
+            .ok()
+            .flatten()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+    }
 }

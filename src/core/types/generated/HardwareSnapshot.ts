@@ -2,4 +2,4 @@
 import type { BackendKind } from "./BackendKind";
 import type { GpuAdapter } from "./GpuAdapter";
 
-export type HardwareSnapshot = { os: string, arch: string, cpuBrand: string, physicalCores: number, pCoreCount: number, logicalCores: number, totalRamBytes: number, freeRamBytes: number, gpus: Array<GpuAdapter>, selectedGpuIndex: number | null, availableBackends: Array<BackendKind>, recommendedBackend: BackendKind, capturedAtMs: number, };
+export type HardwareSnapshot = { os: string, arch: string, cpuBrand: string, physicalCores: number, pCoreCount: number, logicalCores: number, totalRamBytes: number, freeRamBytes: number, gpus: Array<GpuAdapter>, selectedGpuIndex: number | null, availableBackends: Array<BackendKind>, recommendedBackend: BackendKind, capturedAtMs: number, commitTotalBytes: number | null, commitAvailableBytes: number | null, };

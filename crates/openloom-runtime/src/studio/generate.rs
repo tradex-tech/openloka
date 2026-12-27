@@ -88,8 +88,24 @@ pub async fn run_generate_image(
 
     let hw_snap = create_hardware_probe().snapshot().await.ok();
 
-    let steps = req.steps.unwrap_or(profile.default_steps).max(1);
-    let cfg_scale = req.cfg_scale.unwrap_or(profile.default_cfg);
+    let loras_dir = crate::studio::lora::resolve_studio_loras_dir();
+    let lightning_lora = if req.steps.is_none() {
+        crate::studio::lora::detect_matching_lightning_lora(&loras_dir, &model.family)
+    } else {
+        None
+    };
+    let steps = lightning_lora
+        .as_ref()
+        .map(|l| l.recommended_steps)
+        .unwrap_or_else(|| req.steps.unwrap_or(profile.default_steps).max(1));
+    let cfg_scale = lightning_lora
+        .as_ref()
+        .map(|l| l.recommended_cfg)
+        .unwrap_or_else(|| req.cfg_scale.unwrap_or(profile.default_cfg));
+    let effective_prompt = match &lightning_lora {
+        Some(l) => format!("{prompt} <lora:{}:{:.2}>", l.name, l.weight),
+        None => prompt.to_string(),
+    };
     let sampler = req
         .sampler
         .clone()
@@ -171,7 +187,7 @@ pub async fn run_generate_image(
             t5xxl_path: comp.get("t5xxl").map(PathBuf::from),
             llm_path: comp.get("llm").map(PathBuf::from),
             llm_vision_path: comp.get("llm_vision").map(PathBuf::from),
-            prompt: prompt.to_string(),
+            prompt: effective_prompt.clone(),
             negative_prompt: if profile.supports_negative_prompt {
                 req.negative_prompt.clone()
             } else {
@@ -192,6 +208,8 @@ pub async fn run_generate_image(
             offload_to_cpu: accel.placement.offload_to_cpu(),
             backend_override: accel.placement.backend_override().map(str::to_string),
             cache_mode: accel.cache_mode.as_cli_value().map(str::to_string),
+            model_args: accel.model_args.clone(),
+            lora_model_dir: lightning_lora.as_ref().map(|_| loras_dir.clone()),
             vae_tiling: accel.vae_tiling,
             threads,
             preview_path: Some(tmp_preview),

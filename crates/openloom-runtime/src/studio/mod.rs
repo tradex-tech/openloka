@@ -3,6 +3,7 @@ pub mod edit;
 pub mod generate;
 pub mod id_photo;
 pub mod image_ops;
+pub mod lora;
 pub mod onnx_bg;
 pub mod onnx_erase;
 pub mod onnx_runtime;
