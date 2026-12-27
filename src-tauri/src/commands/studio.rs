@@ -342,6 +342,13 @@ pub fn studio_get_engine_status(state: State<'_, AppState>) -> Result<StudioEngi
 }
 
 #[tauri::command]
+pub fn studio_list_engine_statuses(
+    state: State<'_, AppState>,
+) -> Result<Vec<StudioEngineStatus>, AppError> {
+    Ok(state.studio.list_all_studio_engine_statuses())
+}
+
+#[tauri::command]
 pub async fn studio_install_sdcpp_engine(
     app: AppHandle,
     state: State<'_, AppState>,

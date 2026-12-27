@@ -5,6 +5,22 @@ All notable changes to OpenLoom are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Normalized Bento Selection Controls**: Added reusable `SegmentedControl` and `field`-variant `SelectPopover` components, replacing all remaining native OS `<select>` dropdowns across Studio, Models, Chat, Hardware & Engines, and Settings (`0` raw `<select>` elements app-wide).
+- **Unified Studio Local Engines Card**: Added a **Studio Local Engines** status table on **Hardware & Engines** backed by `studio_list_engine_statuses` (`sd.cpp`, `ONNX Runtime`, and `Real-ESRGAN`).
+- **Declarative Studio Tool Registry**: Added `studioToolRegistry` so Studio canvas toolbar items are registered declaratively.
+
+### Changed
+- **Modular Architecture Decomposition**: Split monolithic Studio backend and frontend modules into single-responsibility packages (`studio/catalog/`, `studio/service/`, modular `src/core/ipc/*Client.ts`, and Zustand store slices in `src/features/studio/store/`) with zero behavioral regressions.
+
+### Fixed
+- **Foundational Studio Edit & Outpaint Routing**: Introduced `StudioEditStrategy` (`InstructionRefFullCanvas` vs `DiffusionMaskRoi`) so instruction-based models (`Qwen-Image-2.1`, `Qwen-Image-Edit`, `FLUX.2`, `Kontext`) run full-canvas `-r` edits without `--mask` and feather-composite masked pixels cleanly back; upgraded outpainting to use expanded-sides-only reflect padding with smoothstep feathering (`48px` overlap) and automatic routing from T2I selections (`Z-Image-Turbo`) to installed edit/hybrid models when available.
+- **Finer Chunked Download Resume Granularity**: Lowered the multi-connection chunked downloader chunk size from `16 MiB` to `4 MiB` for 4× finer pause and restart resume persistence.
+- **Thinking-Model Prompt Enhancer Compatibility**: Updated local LLM prompt enhancement to pass `enable_thinking: false`, `reasoning_budget: 0`, and `max_tokens: 1024`, and to reject empty or `<think>`-only outputs.
+- **Cross-Page UI/UX Polish**: Improved disabled Send button states in Chat and Studio, `EditToolbar` active `aria-pressed` states, `LaunchCard` header and empty-state Model Hub shortcut, 2-state Light/Dark theme toggle, `DownloadQueue` empty-state CTA, `HardwareEnginesPage` Tauri environment guard, `SettingsPage` copy/layout alignment, and 3-locale terminology consistency.
+
 ## [0.2.3] - 2026-12-27
 
 **Studio 2.0**: hot-resident `sd-server` acceleration with progressive live previews, unified bidirectional LLM/Studio GPU arbitration with automatic idle release, model capability labels & filters (`T2I` / `Edit` / `Hybrid`) with real `-r` reference image attachment, left-sidebar **Creation Sessions**, Canvas-native **Before vs After** edit decision controls, unified **Right Vertical Bento Side Panel (`228px`)**, redesigned **Local Annotate / LaMa Erase / Masked Inpaint** flow, and custom Bento prompt-bar popovers.

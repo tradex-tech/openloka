@@ -1,0 +1,80 @@
+import type {
+  BackendKind,
+  EngineKind,
+  EngineRecord,
+  EngineReleaseInfo,
+  GatewayStatus,
+  HardwareBudgetSummary,
+  HardwareSnapshot,
+  InspectAndPlanResult,
+  MemoryReading,
+  MemoryUsageReport,
+  PlanOverrides,
+} from "@/core/types/ipc";
+import { callIpc } from "./invoke";
+
+export const systemClient = {
+  // Hardware
+  getHardwareSnapshot(): Promise<HardwareSnapshot> {
+    return callIpc<HardwareSnapshot>("get_hardware_snapshot");
+  },
+  getHardwareBudget(): Promise<HardwareBudgetSummary> {
+    return callIpc<HardwareBudgetSummary>("get_hardware_budget");
+  },
+  refreshMemory(): Promise<MemoryReading> {
+    return callIpc<MemoryReading>("refresh_memory");
+  },
+  getTopMemoryProcesses(limit = 8): Promise<MemoryUsageReport> {
+    return callIpc<MemoryUsageReport>("get_top_memory_processes", { limit });
+  },
+  inspectGgufAndPlan(
+    path: string,
+    overrides?: PlanOverrides,
+  ): Promise<InspectAndPlanResult> {
+    return callIpc<InspectAndPlanResult>("inspect_gguf_and_plan", {
+      path,
+      overrides: overrides ?? null,
+    });
+  },
+
+  // Engine
+  listEngines(): Promise<EngineRecord[]> {
+    return callIpc<EngineRecord[]>("list_engines");
+  },
+  fetchAvailableEngineReleases(kind: EngineKind = "llama.cpp"): Promise<EngineReleaseInfo[]> {
+    return callIpc<EngineReleaseInfo[]>("fetch_available_engine_releases", { kind });
+  },
+  installEngine(releaseId: string, backend: BackendKind): Promise<EngineRecord> {
+    return callIpc<EngineRecord>("install_engine", { releaseId, backend });
+  },
+  importEngineZip(zipPath: string, backend: BackendKind): Promise<EngineRecord> {
+    return callIpc<EngineRecord>("import_engine_zip", { zipPath, backend });
+  },
+  setActiveEngine(engineId: string): Promise<void> {
+    return callIpc<void>("set_active_engine", { engineId });
+  },
+
+  // Gateway
+  getGatewayStatus(): Promise<GatewayStatus> {
+    return callIpc<GatewayStatus>("get_gateway_status");
+  },
+  updateGatewayConfig(params: {
+    port: number;
+    apiKey: string | null;
+    idleUnloadMinutes: number;
+    autoLoadEnabled?: boolean;
+  }): Promise<GatewayStatus> {
+    return callIpc<GatewayStatus>("update_gateway_config", params);
+  },
+
+  // Settings
+  getAllSettings(): Promise<Record<string, unknown>> {
+    return callIpc<Record<string, unknown>>("get_all_settings");
+  },
+  setSetting(key: string, value: unknown): Promise<void> {
+    return callIpc<void>("set_setting", { key, value });
+  },
+  openLogsDir(): Promise<void> {
+    return callIpc<void>("open_logs_dir");
+  },
+};

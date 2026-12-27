@@ -41,7 +41,7 @@ export function HardwareEnginesPage() {
   const [hwError, setHwError] = useState<string | null>(null);
 
   const [installed, setInstalled] = useState<EngineRecord[]>([]);
-  const [studioEngine, setStudioEngine] = useState<StudioEngineStatus | null>(null);
+  const [studioEngines, setStudioEngines] = useState<StudioEngineStatus[]>([]);
   const [studioBusy, setStudioBusy] = useState<string | null>(null);
   const [studioMsg, setStudioMsg] = useState<string | null>(null);
   const [releases, setReleases] = useState<EngineReleaseInfo[]>([]);
@@ -78,15 +78,15 @@ export function HardwareEnginesPage() {
     setHwLoading(true);
     setHwError(null);
     try {
-      const [snap, engines, mem, sdStatus] = await Promise.all([
+      const [snap, engines, mem, sdStatuses] = await Promise.all([
         tauriClient.getHardwareSnapshot(),
         tauriClient.listEngines(),
         tauriClient.refreshMemory(),
-        tauriClient.studioGetEngineStatus().catch(() => null),
+        tauriClient.studioListEngineStatuses().catch(() => [] as StudioEngineStatus[]),
       ]);
       setSnapshot(snap);
       setInstalled(engines);
-      setStudioEngine(sdStatus);
+      setStudioEngines(sdStatuses);
       setZipBackend(snap.recommendedBackend);
       if (mem.gpuVramUsedBytes !== null && mem.gpuVramBudgetBytes !== null) {
         setLiveVram({
@@ -122,10 +122,10 @@ export function HardwareEnginesPage() {
     setStudioBusy("sd.cpp");
     setStudioMsg(null);
     try {
-      const next = await tauriClient.studioInstallSdcppEngine(
+      await tauriClient.studioInstallSdcppEngine(
         snapshot?.recommendedBackend ?? "vulkan",
       );
-      setStudioEngine(next);
+      setStudioEngines(await tauriClient.studioListEngineStatuses());
     } catch (err) {
       setStudioMsg(translateErr(err));
     } finally {
@@ -139,6 +139,7 @@ export function HardwareEnginesPage() {
     setStudioMsg(null);
     try {
       await tauriClient.studioInstallToolRuntime(kind);
+      setStudioEngines(await tauriClient.studioListEngineStatuses());
       setStudioMsg(t("engines.studioToolReady", { kind: kind.toUpperCase() }));
     } catch (err) {
       setStudioMsg(translateErr(err));
@@ -254,6 +255,44 @@ export function HardwareEnginesPage() {
   };
 
   const activeEngine = installed.find((e) => e.isActive) ?? installed[0] ?? null;
+  const studioEngineList: StudioEngineStatus[] =
+    studioEngines.length > 0
+      ? studioEngines
+      : [
+          {
+            kind: "sd.cpp",
+            installed: false,
+            version: null,
+            backend: snapshot?.recommendedBackend ?? "vulkan",
+            binaryPath: null,
+          },
+          { kind: "onnx", installed: false, version: null, backend: null, binaryPath: null },
+          {
+            kind: "realesrgan",
+            installed: false,
+            version: null,
+            backend: "vulkan",
+            binaryPath: null,
+          },
+        ];
+  const studioEngineMeta: Record<string, { label: string; backend: string; descKey: string }> = {
+    "sd.cpp": {
+      label: "stable-diffusion.cpp",
+      backend: (snapshot?.recommendedBackend ?? "vulkan").toUpperCase(),
+      descKey: "engines.studioSdcppDesc",
+    },
+    onnx: {
+      label: "ONNX Runtime",
+      backend: "DirectML / CPU",
+      descKey: "engines.studioOnnxDesc",
+    },
+    realesrgan: {
+      label: "Real-ESRGAN",
+      backend: "Vulkan",
+      descKey: "engines.studioEsrganDesc",
+    },
+  };
+  const sdcppStatus = studioEngineList.find((e) => e.kind === "sd.cpp");
   const showRunningPlan = runtimeStatus.state === "running" && runtimeStatus.plan !== null;
 
   return (
@@ -463,10 +502,10 @@ export function HardwareEnginesPage() {
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 {t("engines.studioTitle")}
               </h2>
-              {studioEngine?.installed && (
+              {sdcppStatus?.installed && (
                 <Badge className="border-emerald-500/25 bg-emerald-500/12 text-[var(--accent-emerald)]">
-                  {studioEngine.version ?? "sd.cpp"}
-                  {studioEngine.backend ? ` · ${studioEngine.backend.toUpperCase()}` : ""}
+                  {sdcppStatus.version ?? "sd.cpp"}
+                  {sdcppStatus.backend ? ` · ${sdcppStatus.backend.toUpperCase()}` : ""}
                 </Badge>
               )}
             </div>
@@ -491,80 +530,58 @@ export function HardwareEnginesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              <tr className="transition hover:bg-[var(--bg-muted)]/40">
-                <td className="whitespace-nowrap px-4 py-3 font-semibold text-[var(--text-primary)]">
-                  stable-diffusion.cpp
-                </td>
-                <td className="px-4 py-3">
-                  <Badge className="font-mono uppercase">
-                    {studioEngine?.backend ?? snapshot?.recommendedBackend ?? "vulkan"}
-                  </Badge>
-                </td>
-                <td className="max-w-[380px] truncate px-4 py-3 font-mono text-[11px] text-[var(--text-muted)]">
-                  {studioEngine?.binaryPath ?? t("engines.studioSdcppDesc")}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-right">
-                  {studioEngine?.installed ? (
-                    <Badge className="border-emerald-500/25 bg-emerald-500/12 text-[var(--accent-emerald)]">
-                      {t("engines.activeBadge")}
-                    </Badge>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      disabled={studioBusy !== null}
-                      onClick={() => void handleInstallStudioSdcpp()}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      {studioBusy === "sd.cpp" ? t("engines.fetching") : t("engines.install")}
-                    </Button>
-                  )}
-                </td>
-              </tr>
-              <tr className="transition hover:bg-[var(--bg-muted)]/40">
-                <td className="whitespace-nowrap px-4 py-3 font-semibold text-[var(--text-primary)]">
-                  ONNX Runtime
-                </td>
-                <td className="px-4 py-3">
-                  <Badge className="font-mono uppercase">DirectML / CPU</Badge>
-                </td>
-                <td className="max-w-[380px] truncate px-4 py-3 text-[11px] text-[var(--text-muted)]">
-                  {t("engines.studioOnnxDesc")}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-right">
-                  <Button
-                    size="sm"
-                    disabled={studioBusy !== null}
-                    onClick={() => void handleInstallStudioTool("onnx")}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    {studioBusy === "onnx" ? t("engines.fetching") : t("engines.studioVerifyTool")}
-                  </Button>
-                </td>
-              </tr>
-              <tr className="transition hover:bg-[var(--bg-muted)]/40">
-                <td className="whitespace-nowrap px-4 py-3 font-semibold text-[var(--text-primary)]">
-                  Real-ESRGAN
-                </td>
-                <td className="px-4 py-3">
-                  <Badge className="font-mono uppercase">Vulkan</Badge>
-                </td>
-                <td className="max-w-[380px] truncate px-4 py-3 text-[11px] text-[var(--text-muted)]">
-                  {t("engines.studioEsrganDesc")}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-right">
-                  <Button
-                    size="sm"
-                    disabled={studioBusy !== null}
-                    onClick={() => void handleInstallStudioTool("realesrgan")}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    {studioBusy === "realesrgan"
-                      ? t("engines.fetching")
-                      : t("engines.studioVerifyTool")}
-                  </Button>
-                </td>
-              </tr>
+              {studioEngineList.map((eng) => {
+                const meta = studioEngineMeta[eng.kind] ?? {
+                  label: eng.kind,
+                  backend: (eng.backend ?? "cpu").toUpperCase(),
+                  descKey: "engines.studioSubtitle",
+                };
+                return (
+                  <tr key={eng.kind} className="transition hover:bg-[var(--bg-muted)]/40">
+                    <td className="whitespace-nowrap px-4 py-3 font-semibold text-[var(--text-primary)]">
+                      {meta.label}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge className="font-mono uppercase">
+                        {eng.backend ? eng.backend.toUpperCase() : meta.backend}
+                      </Badge>
+                    </td>
+                    <td className="max-w-[380px] truncate px-4 py-3 font-mono text-[11px] text-[var(--text-muted)]">
+                      {eng.binaryPath ?? t(meta.descKey)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                      {eng.installed ? (
+                        <Badge className="border-emerald-500/25 bg-emerald-500/12 text-[var(--accent-emerald)]">
+                          {t("engines.activeBadge")}
+                        </Badge>
+                      ) : eng.kind === "sd.cpp" ? (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={studioBusy !== null}
+                          onClick={() => void handleInstallStudioSdcpp()}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {studioBusy === "sd.cpp" ? t("engines.fetching") : t("engines.install")}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={studioBusy !== null}
+                          onClick={() =>
+                            void handleInstallStudioTool(eng.kind as "onnx" | "realesrgan")
+                          }
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {studioBusy === eng.kind
+                            ? t("engines.fetching")
+                            : t("engines.studioVerifyTool")}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

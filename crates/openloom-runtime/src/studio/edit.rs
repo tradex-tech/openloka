@@ -18,7 +18,7 @@ use crate::engine::controller::RuntimeController;
 use crate::events::EventSink;
 use crate::hardware::create_hardware_probe;
 use crate::store::Store;
-use crate::studio::batch::StudioService;
+use crate::studio::StudioService;
 use crate::studio::generate::parse_components_map;
 use crate::studio::image_ops::{
     composite_roi_feathered, compute_mask_roi, decode_mask_base64, encode_image_bytes,

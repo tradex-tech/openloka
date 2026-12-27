@@ -15,7 +15,7 @@ use crate::engine::controller::RuntimeController;
 use crate::events::EventSink;
 use crate::hardware::create_hardware_probe;
 use crate::store::Store;
-use crate::studio::batch::StudioService;
+use crate::studio::StudioService;
 use crate::studio::sdcpp::{
     find_sd_server_binary, find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir,
     run_sdcpp_cli, should_offload_to_cpu, SdCppInvocation,

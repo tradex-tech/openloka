@@ -15,7 +15,7 @@
   <a href="#系統架構"><img alt="Stack: Tauri v2 + Rust + React" src="https://img.shields.io/badge/Stack-Tauri%20v2%20%7C%20Rust%20%7C%20React-orange.svg"></a>
 </p>
 
-> **專為一般筆電與個人電腦打造的本地優先、零遙測桌面 AI 運行底座與工作室 —— 自動硬體分層規劃、MoE 混合卸載、熱插拔 `llama.cpp` 引擎，並內建統一的 OpenAI + Anthropic 本地 API 網關。**
+> **專為一般筆電與個人電腦打造的本地優先、零遙測桌面 AI 運行底座與創作工坊 —— 自動硬體分層規劃、MoE 混合卸載、熱插拔 `llama.cpp` 引擎、離線 Local Studio 2.0 影像工坊、硬體感知 LMArena 排行榜，並內建統一的 OpenAI + Anthropic 本地 API 網關。**
 
 <p align="center">
   <picture>
@@ -62,15 +62,16 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 | **硬碟被多套工具重複塞爆** | Ollama、LM Studio 與其他工具各自存一份模型 | **零拷貝唯讀接管**本機資料夾與既有 Ollama / LM Studio 模型，絕不重複佔空間 |
 | **抓十幾 GB 模型像開盲盒** | 下載完才發現電腦根本跑不動 | **Pre-Flight Fit** 下載前僅讀 ≤ 8 MiB 檔頭，提前算出精準記憶體配置與體驗評級 |
 | **引擎更新總要等主程式發版** | 推理核心綁死在安裝包裡，無法自行回滾 | **熱插拔 `llama.cpp`**，支援 SHA-256 官方一鍵安裝、多版本切換與離線 `.zip` 匯入 |
+| **修圖生圖工具分散又吃雲端** | 得同時裝多套工具與 Python 環境，或將照片上傳雲端 | **Local Studio 2.0** 零 Python 純本機運行，內建 `sd-server` 常駐加速、去背、消除、擴圖、放大與 LLM 雙向 GPU 仲裁 |
 | **串接 AI 寫程式工具設定麻煩** | 只支援單一協定，閒置時還一直佔著顯存 | 內建 **OpenAI + Anthropic 雙協定**本地網關，支援請求自動喚醒、閒置卸載與一鍵複製配置 |
 
 ### 核心能力一覽
 
 | | |
 | :--- | :--- |
-| **Auto-Tiering 智慧規劃**<br>依 DXGI、即時 PDH 顯存與 P-Core 效能核數自動配置後端、量化 KV Cache 與 MoE 混合卸載，開箱即達最佳速度。 | **聯邦模型庫與預演**<br>整合 HuggingFace、`hf-mirror` 與 ModelScope 搜尋，自動分組量化版本並過濾輔助雜訊檔，支援斷點續傳與下載前預演。 |
-| **雙主題 Bento 對話工作室**<br>一體化無邊框標題列、零遮擋閱讀介面、**專案群組側邊欄**（拖曳分類 + 專案級 System Prompt），並即時顯示 TTFT / Decode / VRAM 體檢條。 | **Harness 等級本地 API 網關**<br>固定 `http://127.0.0.1:11435`，完整支援 Tool Calling 與 Thinking 串流，一鍵接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 |
-| **熱插拔引擎與 3 秒跑分**<br>主程式與 `llama.cpp` 徹底解耦，支援一鍵回滾與微基準測試，真實量化 Prefill、Decode 與顯存峰值。 | **100% 本地優先與零遙測**<br>無外部 CDN 資源、本地 SQLite WAL 儲存、零硬體指紋上報，並透過 Windows Job Object 確保關閉時無殘留進程。 |
+| **Auto-Tiering 智慧規劃**<br>依 DXGI、即時 PDH 顯存與 P-Core 效能核數自動配置後端、量化 KV Cache 與 MoE 混合卸載，開箱即達最佳速度。 | **聯邦模型庫、LMArena 排行與預演**<br>內建 LLM 與生圖／改圖雙領域 **LMArena 即時排行**（本機評估硬體適配），整合 HuggingFace / `hf-mirror` / ModelScope 搜尋、`4 MiB` 免費多連線斷點加速下載與下載前預演。 |
+| **Local Studio 2.0（零 Python 離線工坊）**<br>整合文生圖／指令改圖（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、`sd-server` 常駐加速與漸進預覽、`RMBG-1.4` 去背、`LaMa` 魔術橡皮擦、AI 擴圖、`Real-ESRGAN` 2x/4x 放大、創作紀錄、前後對比檢視與 GPU 雙向自動釋放。 | **雙主題 Bento 對話工作室**<br>一體化無邊框標題列、零遮擋閱讀介面、**專案群組側邊欄**（拖曳分類 + 專案級 System Prompt），並即時顯示 TTFT / Decode / VRAM 體檢條。 |
+| **Harness 等級本地 API 網關**<br>固定 `http://127.0.0.1:11435`，完整支援 Tool Calling 與 Thinking 串流，一鍵接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **熱插拔引擎與 100% 零遙測**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支援一鍵回滾與 3 秒跑分），本地 SQLite WAL 儲存、零硬體指紋上報，並透過 Windows Job Object 確保關閉時無殘留進程。 |
 
 ---
 
@@ -108,8 +109,8 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 前往 **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)** 下載最新版本：
 
-- `OpenLoom_0.1.1_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
-- `OpenLoom_0.1.1_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
+- `OpenLoom_0.2.3_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
+- `OpenLoom_0.2.3_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
 
 ### 三步驟快速上手
 
@@ -145,6 +146,7 @@ pnpm install
 pnpm tauri dev
 
 # 執行完整前端與 Rust 品質檢查
+pnpm check:emoji
 pnpm typecheck
 pnpm test
 pnpm build
@@ -164,10 +166,10 @@ OpenLoom 採用嚴格單向依賴的 **三層 Cargo Workspace** 搭配 **Feature
 ```text
 openloom/
 ├── crates/
-│   ├── openloom-core/      # 純核心領域邏輯：GGUF 解析、Auto-Tiering 規劃、黃金採樣表、適配打分、TS 型別匯出（ts-rs）
-│   └── openloom-runtime/   # 硬體探測（DXGI/PDH/P-Core）、EngineRegistry、模型搜尋與預演、Axum 網關、SQLite WAL 儲存
+│   ├── openloom-core/      # 純核心領域邏輯：GGUF 解析、Auto-Tiering 規劃、Studio 能力與編輯策略、LMArena 排行 DTO、適配打分、TS 型別匯出（ts-rs）
+│   └── openloom-runtime/   # 硬體探測（DXGI/PDH/P-Core）、EngineRegistry、4 MiB 多連線下載與預演、Local Studio（catalog/、service/、sd-server、ONNX、Real-ESRGAN）、Axum 網關、SQLite WAL
 ├── src-tauri/              # 薄層 Tauri v2 殼層：IPC 指令、系統匣常駐、單實例保護、Windows Job Object 進程守護
-└── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next（繁中 / 簡中 / 英文）
+└── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next（模組化 core/ipc/ 與 features/studio/，繁中 / 簡中 / 英文）
 ```
 
 ---
@@ -176,9 +178,10 @@ openloom/
 
 | 版本 | 重點項目 |
 | :--- | :--- |
-| **v0.1.0**（已發布） | Windows x64 硬體感知 Auto-Tiering、熱插拔 `llama.cpp`、MoE 混合卸載與 OOM 自癒、零拷貝模型庫 ＋ Pre-Flight Fit、雙主題 Bento UI（含對話專案群組）、OpenAI + Anthropic 本地 API 網關 |
-| **v0.2** | 單機串行多模型同題對比評測、本地免費修圖／生圖工坊（去背、放大、擴散模型）、投機解碼 / `ik_llama.cpp`、macOS 與 Linux 支援 |
-| **v0.3** | 本地知識庫（RAG）、資料夾沙盒 Agent 與 MCP 擴充、更多推理引擎後端 |
+| **v0.1.0 – v0.1.1**（已發布） | Windows x64 Auto-Tiering、熱插拔 `llama.cpp`、MoE 混合卸載與 OOM 自癒、零拷貝模型庫 ＋ Pre-Flight Fit、雙主題 Bento 對話專案群組、OpenAI + Anthropic 本地 API 網關 |
+| **v0.2.0 – v0.2.3**（已發布） | **Local Studio 2.0**（`sd-server` 常駐加速、漸進預覽、`RMBG-1.4`、`LaMa`、`Real-ESRGAN`、擴圖／局部重繪、創作紀錄、前後對比檢視、LLM ⇄ Studio GPU 雙向仲裁）、**LMArena LLM 與生圖／改圖即時排行**、免費多連線斷點下載器與跨領域歸一化模型庫 |
+| **v0.2.4 – v0.2.5**（規劃中） | Pro Studio 工具箱（離線證件照製作、PaddleOCR/RapidOCR 抽字、人像變清晰、AI 無痕改字）與 AI 影片工坊（T2V / I2V） |
+| **v0.3 – v0.5**（長期規劃） | 原生 MoE 三層記憶體調度、自動配對推測解碼、快慢雙腦路由、VLM / MCP 擴充、單機串行對比評測、離線知識庫（RAG）、macOS 與 Linux 正式建置 |
 
 ---
 

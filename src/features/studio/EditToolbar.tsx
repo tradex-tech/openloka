@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Brush, Crop, Expand, Layers, Maximize2, Scissors } from "lucide-react";
+import { STUDIO_TOOLS, type StudioToolDefinition } from "./studioToolRegistry";
 import type { StudioActiveTool } from "./useStudioStore";
 
 interface EditToolbarProps {
@@ -26,70 +26,45 @@ export function EditToolbar({
         : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
     }`;
 
+  const renderTool = (tool: StudioToolDefinition) => {
+    const Icon = tool.icon;
+    const isActive = tool.kind === "panel" && activeTool === tool.id;
+    const isDisabled = tool.id !== "batch" && busy;
+    const onClick = () => {
+      if (tool.id === "bg_remove") {
+        onRemoveBackground();
+      } else if (tool.id === "batch") {
+        onOpenBatch();
+      } else {
+        onSelectTool(activeTool === tool.id ? "none" : tool.id);
+      }
+    };
+    return (
+      <button
+        key={tool.id}
+        type="button"
+        aria-pressed={isActive}
+        disabled={isDisabled}
+        onClick={onClick}
+        className={btnClass(isActive)}
+      >
+        <Icon className="h-3.5 w-3.5" />
+        <span>{t(tool.labelKey)}</span>
+      </button>
+    );
+  };
+
+  const primaryTools = STUDIO_TOOLS.filter((tool) => tool.section === "primary");
+  const utilityTools = STUDIO_TOOLS.filter((tool) => tool.section === "utility");
+
   return (
     <div className="relative z-20 flex shrink-0 items-center justify-center">
       <div className="bento-card flex flex-wrap items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
-        <button
-          type="button"
-          aria-pressed={activeTool === "annotate"}
-          disabled={busy}
-          onClick={() => onSelectTool(activeTool === "annotate" ? "none" : "annotate")}
-          className={btnClass(activeTool === "annotate")}
-        >
-          <Brush className="h-3.5 w-3.5" />
-          <span>{t("studio.tools.inpaint")}</span>
-        </button>
-
-        <button
-          type="button"
-          aria-pressed={activeTool === "outpaint"}
-          disabled={busy}
-          onClick={() => onSelectTool(activeTool === "outpaint" ? "none" : "outpaint")}
-          className={btnClass(activeTool === "outpaint")}
-        >
-          <Expand className="h-3.5 w-3.5" />
-          <span>{t("studio.tools.outpaint")}</span>
-        </button>
-
-        <button
-          type="button"
-          aria-pressed={false}
-          disabled={busy}
-          onClick={onRemoveBackground}
-          className={btnClass(false)}
-        >
-          <Scissors className="h-3.5 w-3.5" />
-          <span>{t("studio.tools.bgRemove")}</span>
-        </button>
-
-        <button
-          type="button"
-          aria-pressed={activeTool === "upscale"}
-          disabled={busy}
-          onClick={() => onSelectTool(activeTool === "upscale" ? "none" : "upscale")}
-          className={btnClass(activeTool === "upscale")}
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-          <span>{t("studio.tools.upscale")}</span>
-        </button>
-
-        <button
-          type="button"
-          aria-pressed={activeTool === "quick_edit"}
-          disabled={busy}
-          onClick={() => onSelectTool(activeTool === "quick_edit" ? "none" : "quick_edit")}
-          className={btnClass(activeTool === "quick_edit")}
-        >
-          <Crop className="h-3.5 w-3.5" />
-          <span>{t("studio.tools.quickEdit")}</span>
-        </button>
-
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
-
-        <button type="button" aria-pressed={false} onClick={onOpenBatch} className={btnClass(false)}>
-          <Layers className="h-3.5 w-3.5" />
-          <span>{t("studio.tools.batch")}</span>
-        </button>
+        {primaryTools.map(renderTool)}
+        {utilityTools.length > 0 && (
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
+        )}
+        {utilityTools.map(renderTool)}
       </div>
     </div>
   );

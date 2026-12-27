@@ -1,4 +1,3 @@
-pub mod batch;
 pub mod catalog;
 pub mod edit;
 pub mod generate;
@@ -9,8 +8,9 @@ pub mod onnx_runtime;
 pub mod prompt_enhance;
 pub mod sd_server;
 pub mod sdcpp;
+pub mod service;
 pub mod storage;
 pub mod upscale;
 
-pub use batch::StudioService;
+pub use service::StudioService;
 pub use storage::{SavedImageFile, StudioStorage};

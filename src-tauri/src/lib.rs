@@ -284,6 +284,7 @@ pub fn run() {
             commands::studio::studio_scan_local_models,
             commands::studio::studio_delete_model,
             commands::studio::studio_get_engine_status,
+            commands::studio::studio_list_engine_statuses,
             commands::studio::studio_install_sdcpp_engine,
             commands::studio::studio_import_sdcpp_zip,
             commands::studio::studio_download_catalog_model,

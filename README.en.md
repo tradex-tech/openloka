@@ -15,7 +15,7 @@
   <a href="#architecture"><img alt="Stack: Tauri v2 + Rust + React" src="https://img.shields.io/badge/Stack-Tauri%20v2%20%7C%20Rust%20%7C%20React-orange.svg"></a>
 </p>
 
-> **A local-first, zero-telemetry desktop AI runtime & studio built for everyday laptops — automatic hardware tiering, MoE hybrid offloading, hot-pluggable `llama.cpp` engines, and a unified OpenAI + Anthropic local API gateway.**
+> **A local-first, zero-telemetry desktop AI runtime & creative studio built for everyday laptops — automatic hardware tiering, MoE hybrid offloading, hot-pluggable `llama.cpp` engines, offline Local Studio 2.0 image workflows, hardware-aware LMArena rankings, and a unified OpenAI + Anthropic local API gateway.**
 
 <p align="center">
   <picture>
@@ -62,15 +62,16 @@ Running local LLMs on everyday laptops usually hits three walls: **misdetected i
 | **Disk space wasted by duplicate copies** | Ollama, LM Studio, and other apps store separate copies | **Zero-copy read-only reuse** of local folders and existing Ollama / LM Studio models |
 | **Downloading 15+ GB models blindly** | Find out it doesn't fit only after download finishes | **Pre-Flight Fit** inspects remote GGUF headers in ≤ 8 MiB to show exact memory fit before download |
 | **Waiting for app updates to update `llama.cpp`** | Engine binary bundled inside the installer | **Hot-pluggable `llama.cpp`** with SHA-256 verification, version rollback, and offline `.zip` import |
+| **Image generation/editing split across cloud & Python apps** | Juggling ComfyUI/Python setups or uploading private photos to the cloud | **Local Studio 2.0** runs 100% locally with zero Python, `sd-server` residency, cutout, erase, outpaint, upscale, and bidirectional GPU arbitration |
 | **Painful setup for AI coding tools** | Single protocol only; VRAM stays locked when idle | **OpenAI + Anthropic** local gateway with Auto-Wake, idle VRAM unload, and 1-click config copy |
 
 ### Core Capabilities
 
 | | |
 | :--- | :--- |
-| **Auto-Tiering Planner**<br>Uses DXGI, live PDH VRAM usage, and P-Core detection to auto-tune backend, quantized KV cache, and MoE hybrid offloading out of the box. | **Federated Model Hub & Pre-Flight**<br>Searches HuggingFace, `hf-mirror`, and ModelScope with repo-grouped aligned tables, auxiliary GGUF filtering, resumable downloads, and header previews. |
-| **Dual-Theme Bento Chat Studio**<br>Frameless unified titlebar, zero-occlusion reading layout, **Projects / Groups** sidebar (drag-and-drop + inherited System Prompts), and live TTFT / Decode / VRAM metrics. | **Harness-Grade Local API Gateway**<br>Runs on `http://127.0.0.1:11435` with full Tool Calling & Thinking SSE translation for **Cursor, OpenCode, CC Switch, Claude Code, and Magpie**. |
-| **Hot-Pluggable Engines & 3s Benchmark**<br>Decoupled `llama.cpp` management with rollback and deterministic micro-benchmarking for real Prefill, Decode, and peak memory numbers. | **100% Local-First & Zero Telemetry**<br>No external CDN assets, local SQLite WAL storage, zero hardware fingerprinting, and Windows Job Object cleanup with zero orphan processes. |
+| **Auto-Tiering Planner**<br>Uses DXGI, live PDH VRAM usage, and P-Core detection to auto-tune backend, quantized KV cache, and MoE hybrid offloading out of the box. | **Federated Model Hub, LMArena Rankings & Pre-Flight**<br>Built-in live **LMArena rankings** for both LLMs and Image/Edit models evaluated locally on your hardware, plus HuggingFace / `hf-mirror` / ModelScope search, free `4 MiB` multi-connection resumable downloads, and header previews. |
+| **Local Studio 2.0 (Zero-Python Offline Studio)**<br>T2I & instruction editing (`Qwen-Image-2.1`, `FLUX.2 [klein]`, `Z-Image-Turbo`), hot-resident `sd-server` with progressive previews, `RMBG-1.4` background removal, `LaMa` magic eraser, AI Outpainting, `Real-ESRGAN` 2x/4x upscaling, Creation Sessions, Before/After compare inspector, and automatic bidirectional GPU release. | **Dual-Theme Bento Chat Studio**<br>Frameless unified titlebar, zero-occlusion reading layout, **Projects / Groups** sidebar (drag-and-drop + inherited System Prompts), and live TTFT / Decode / VRAM metrics. |
+| **Harness-Grade Local API Gateway**<br>Runs on `http://127.0.0.1:11435` with full Tool Calling & Thinking SSE translation for **Cursor, OpenCode, CC Switch, Claude Code, and Magpie**. | **Hot-Pluggable Engines & 100% Zero Telemetry**<br>Decoupled `llama.cpp`, `sd.cpp`, ONNX Runtime, and Real-ESRGAN (with rollback & 3s benchmark), local SQLite WAL storage, zero fingerprinting, and Windows Job Object cleanup. |
 
 ---
 
@@ -108,8 +109,8 @@ Never. OpenLoom is **100% local-first with zero telemetry**. All conversations, 
 
 Download the latest installer from **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)**:
 
-- `OpenLoom_0.1.1_x64-setup.exe` (NSIS installer, recommended)
-- `OpenLoom_0.1.1_x64_en-US.msi` (MSI enterprise installer)
+- `OpenLoom_0.2.3_x64-setup.exe` (NSIS installer, recommended)
+- `OpenLoom_0.2.3_x64_en-US.msi` (MSI enterprise installer)
 
 ### First Run (3 Steps)
 
@@ -145,6 +146,7 @@ pnpm install
 pnpm tauri dev
 
 # Verify frontend & Rust workspace
+pnpm check:emoji
 pnpm typecheck
 pnpm test
 pnpm build
@@ -164,10 +166,10 @@ OpenLoom follows a strict unidirectional **3-Crate Cargo Workspace** paired with
 ```text
 openloom/
 ├── crates/
-│   ├── openloom-core/      # Pure domain logic: GGUF parser, Auto-Tiering planner, ModelProfile, fit scoring, TS bindings (ts-rs)
-│   └── openloom-runtime/   # Hardware probing (DXGI/PDH/P-Core), EngineRegistry, Hub/Pre-Flight, Axum Gateway, SQLite WAL store
+│   ├── openloom-core/      # Pure domain logic: GGUF parser, Auto-Tiering planner, Studio capability & edit strategy, LMArena ranking DTOs, fit scoring, TS bindings (ts-rs)
+│   └── openloom-runtime/   # Hardware probing (DXGI/PDH/P-Core), EngineRegistry, 4 MiB chunked downloader & Pre-Flight, Local Studio (catalog/, service/, sd-server, ONNX, Real-ESRGAN), Axum Gateway, SQLite WAL
 ├── src-tauri/              # Thin Tauri v2 shell: IPC commands, System Tray, single-instance guard, Job Object lifecycle
-└── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next (zh-TW / zh-CN / en-US)
+└── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next (modular core/ipc/ & features/studio/, zh-TW / zh-CN / en-US)
 ```
 
 ---
@@ -176,9 +178,10 @@ openloom/
 
 | Version | Highlights |
 | :--- | :--- |
-| **v0.1.0** *(Released)* | Windows x64 hardware-aware Auto-Tiering, hot-pluggable `llama.cpp`, MoE hybrid offloading & OOM recovery, zero-copy Model Hub + Pre-Flight Fit, Dual-Theme Bento UI with Chat Projects/Groups, OpenAI + Anthropic local gateway |
-| **v0.2** | Multi-model serial comparison benchmark, local image studio (background removal, upscaling, diffusion), speculative decoding / `ik_llama.cpp`, macOS & Linux support |
-| **v0.3** | Local knowledge base (RAG), sandboxed folder agents & MCP tooling, additional runtime backends |
+| **v0.1.0 – v0.1.1** *(Released)* | Windows x64 Auto-Tiering, hot-pluggable `llama.cpp`, MoE hybrid offloading & OOM recovery, zero-copy Model Hub + Pre-Flight Fit, Dual-Theme Bento UI with Chat Projects/Groups, OpenAI + Anthropic local gateway |
+| **v0.2.0 – v0.2.3** *(Released)* | **Local Studio 2.0** (`sd-server` hot residency, progressive previews, `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, Outpaint & Masked Inpaint, Creation Sessions, Before/After Compare, bidirectional LLM/Studio GPU arbiter), **live LMArena LLM & Image rankings**, free multi-connection chunked downloader, and cross-domain normalized Model Hub |
+| **v0.2.4 – v0.2.5** *(Upcoming)* | Pro Studio Toolbox (offline ID Photo Studio, PaddleOCR/RapidOCR, Face Restore, AI seamless text replace) and AI Video Workbench (T2V / I2V) |
+| **v0.3 – v0.5** *(Planned)* | Native MoE 3-tier memory scheduling, auto-paired speculative decoding, Fast/Deep dual-brain routing, VLM & MCP tooling, serial comparison benchmark, offline RAG, and macOS / Linux builds |
 
 ---
 
