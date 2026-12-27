@@ -109,8 +109,8 @@ Never. OpenLoom is **100% local-first with zero telemetry**. All conversations, 
 
 Download the latest installer from **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)**:
 
-- `OpenLoom_0.2.3_x64-setup.exe` (NSIS installer, recommended)
-- `OpenLoom_0.2.3_x64_en-US.msi` (MSI enterprise installer)
+- `OpenLoom_0.2.4_x64-setup.exe` (NSIS installer, recommended)
+- `OpenLoom_0.2.4_x64_en-US.msi` (MSI enterprise installer)
 
 ### First Run (3 Steps)
 
@@ -179,9 +179,9 @@ openloom/
 | Version | Highlights |
 | :--- | :--- |
 | **v0.1.0 – v0.1.1** *(Released)* | Windows x64 Auto-Tiering, hot-pluggable `llama.cpp`, MoE hybrid offloading & OOM recovery, zero-copy Model Hub + Pre-Flight Fit, Dual-Theme Bento UI with Chat Projects/Groups, OpenAI + Anthropic local gateway |
-| **v0.2.0 – v0.2.3** *(Released)* | **Local Studio 2.0** (`sd-server` hot residency, progressive previews, `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, Outpaint & Masked Inpaint, Creation Sessions, Before/After Compare, bidirectional LLM/Studio GPU arbiter), **live LMArena LLM & Image rankings**, free multi-connection chunked downloader, and cross-domain normalized Model Hub |
-| **v0.2.4 – v0.2.5** *(Upcoming)* | Pro Studio Toolbox (offline ID Photo Studio, PaddleOCR/RapidOCR, Face Restore, AI seamless text replace) and AI Video Workbench (T2V / I2V) |
-| **v0.3 – v0.5** *(Planned)* | Native MoE 3-tier memory scheduling, auto-paired speculative decoding, Fast/Deep dual-brain routing, VLM & MCP tooling, serial comparison benchmark, offline RAG, and macOS / Linux builds |
+| **v0.2.0 – v0.2.4** *(Released)* | **Local Studio 2.0 + Offline ID Photo Studio (P0)** (`sd-server` residency, `/v1/images/edits`, 4-step Lightning LoRA, pooled `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, Outpaint & Masked Inpaint, GPU arbiter), **Universal Speed Engine (S1–S3)** (15s `llama-bench` calibration, `--swa-full`, `--slot-save-path`, Windows Commit Guard, auto-paired speculative decoding, Dual-Brain `openloom/auto`/`fast`/`deep`), **`NVMe Stretch` (80B–120B sparse MoE)**, live LMArena rankings, and `4 MiB` chunked downloader |
+| **v0.2.5** *(Upcoming)* | Remaining Pro Studio Toolbox items (PaddleOCR/RapidOCR, Face Restore, AI seamless text replace) and AI Video Workbench (T2V / I2V) |
+| **v0.3 – v0.5** *(Planned)* | VLM (`mmproj`) multimodal chat, MCP Client sandbox, serial comparison benchmark, offline RAG, and macOS / Linux builds |
 
 ---
 

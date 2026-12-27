@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-27
+
+**Universal Speed Engine, Dual-Brain, NVMe Stretch MoE & Offline ID Photo Studio**: ships Phases S1–S3 hardware-class acceleration, **NVMe Stretch (`NvmeStretchMoE`)** unlocking 80B–120B sparse MoE models beyond physical RAM (`--load-mode mmap` + `--cpu-moe` + asymmetric `q8_0/q4_0` KV), **Fast + Deep Dual-Brain** routing (`openloom/auto`, `fast`, `deep`), auto-paired speculative decoding with 15-second `llama-bench` auto-calibration, Windows Commit Limit Guard, **Offline ID Photo Studio (P0)**, foundational Studio edit/outpaint strategy fixes, modular codebase decomposition, and zero native `<select>` Bento controls.
+
 ### Added
 - **Phase S2 & S3 Differentiated Speed Engine**:
   - **Windows Commit Limit Guard**: Probes real OS commit limits via `GlobalMemoryStatusEx` and warns (`WARN_COMMIT_LIMIT`) before launching models exceeding available RAM + pagefile headroom.

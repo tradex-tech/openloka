@@ -109,8 +109,8 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 前往 **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)** 下載最新版本：
 
-- `OpenLoom_0.2.3_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
-- `OpenLoom_0.2.3_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
+- `OpenLoom_0.2.4_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
+- `OpenLoom_0.2.4_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
 
 ### 三步驟快速上手
 
@@ -179,9 +179,9 @@ openloom/
 | 版本 | 重點項目 |
 | :--- | :--- |
 | **v0.1.0 – v0.1.1**（已發布） | Windows x64 Auto-Tiering、熱插拔 `llama.cpp`、MoE 混合卸載與 OOM 自癒、零拷貝模型庫 ＋ Pre-Flight Fit、雙主題 Bento 對話專案群組、OpenAI + Anthropic 本地 API 網關 |
-| **v0.2.0 – v0.2.3**（已發布） | **Local Studio 2.0**（`sd-server` 常駐加速、漸進預覽、`RMBG-1.4`、`LaMa`、`Real-ESRGAN`、擴圖／局部重繪、創作紀錄、前後對比檢視、LLM ⇄ Studio GPU 雙向仲裁）、**LMArena LLM 與生圖／改圖即時排行**、免費多連線斷點下載器與跨領域歸一化模型庫 |
-| **v0.2.4 – v0.2.5**（規劃中） | Pro Studio 工具箱（離線證件照製作、PaddleOCR/RapidOCR 抽字、人像變清晰、AI 無痕改字）與 AI 影片工坊（T2V / I2V） |
-| **v0.3 – v0.5**（長期規劃） | 原生 MoE 三層記憶體調度、自動配對推測解碼、快慢雙腦路由、VLM / MCP 擴充、單機串行對比評測、離線知識庫（RAG）、macOS 與 Linux 正式建置 |
+| **v0.2.0 – v0.2.4**（已發布） | **Local Studio 2.0 + 離線證件照 (P0)**（`sd-server` 常駐加速、`/v1/images/edits`、4 步 Lightning LoRA、`RMBG-1.4` 連線池、`LaMa`、`Real-ESRGAN`、單邊擴圖／指令局部重繪、GPU 雙向仲裁）、**極速加速引擎（S1–S3）**（15 秒 `llama-bench` 校準、`--swa-full`、`--slot-save-path`、Windows Commit 守護、推測解碼自動配對、快慢雙腦 `openloom/auto`/`fast`/`deep`）、**`NVMe 越級可跑`（80B–120B 稀疏 MoE）**、LMArena 即時排行與 `4 MiB` 多連線斷點下載器 |
+| **v0.2.5**（規劃中） | Pro Studio 工具箱剩餘項目（PaddleOCR/RapidOCR 抽字、人像變清晰、AI 無痕改字）與 AI 影片工坊（T2V / I2V） |
+| **v0.3 – v0.5**（長期規劃） | VLM（`mmproj`）多模態看圖對話、MCP Client 沙盒擴充、單機串行對比評測、離線知識庫（RAG）、macOS 與 Linux 正式建置 |
 
 ---
 
