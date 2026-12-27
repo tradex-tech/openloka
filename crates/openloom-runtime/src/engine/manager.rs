@@ -3,14 +3,19 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use std::time::Duration;
+
 use futures_util::StreamExt;
-use openloom_core::{AppError, BackendKind, EngineKind, EngineRecord, EngineReleaseInfo};
+use openloom_core::{
+    AppError, BackendKind, BackendManifest, EngineKind, EngineRecord, EngineReleaseInfo,
+};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
+use crate::engine::capabilities::smoke_probe_binary;
 use crate::events::EventSink;
 use crate::hardware::current_timestamp_ms;
 
@@ -84,11 +89,7 @@ pub fn parse_llama_cpp_releases_json(json_str: &str) -> Result<Vec<EngineRelease
                 .as_deref()
                 .and_then(|d| d.strip_prefix("sha256:"))
                 .map(|s| s.to_ascii_lowercase());
-            let backend_str = match backend {
-                BackendKind::Vulkan => "vulkan",
-                BackendKind::Cuda => "cuda",
-                BackendKind::Cpu => "cpu",
-            };
+            let backend_str = backend.as_str();
             out.push(EngineReleaseInfo {
                 release_id: format!("llama.cpp:{}:{backend_str}", rel.tag_name),
                 kind: EngineKind::LlamaCpp,
@@ -189,6 +190,10 @@ impl EngineManager {
 
     pub fn active_engine(&self) -> Result<Option<EngineRecord>, AppError> {
         Ok(self.list_engines()?.into_iter().find(|r| r.is_active))
+    }
+
+    pub fn build_manifest(rec: &EngineRecord, smoke_verified: bool) -> BackendManifest {
+        BackendManifest::from_engine_record(rec, smoke_verified)
     }
 
     pub async fn fetch_llama_cpp_releases(&self) -> Result<Vec<EngineReleaseInfo>, AppError> {
@@ -304,6 +309,36 @@ impl EngineManager {
         };
         let _ = fs::remove_file(&temp_zip);
 
+        let probe = smoke_probe_binary(&binary_path, release.backend, Duration::from_secs(5)).await;
+        if probe.passed {
+            sink.emit_json(
+                "runtime://log",
+                json!({
+                    "level": "info",
+                    "line": format!(
+                        "Smoke probe passed in {} ms ({})",
+                        probe.elapsed_ms,
+                        probe.detected_devices.join("; ")
+                    ),
+                }),
+            );
+        } else {
+            let fallback_hint = probe
+                .suggested_fallback
+                .map(|fb| format!(" (suggested fallback: {})", fb.as_str()))
+                .unwrap_or_default();
+            sink.emit_json(
+                "runtime://log",
+                json!({
+                    "level": "warn",
+                    "line": format!(
+                        "Smoke probe warning: {}{fallback_hint}",
+                        probe.error.unwrap_or_else(|| "probe failed".to_string())
+                    ),
+                }),
+            );
+        }
+
         let record = self.register_record(
             release.release_id.clone(),
             release.kind,
@@ -338,11 +373,7 @@ impl EngineManager {
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("imported");
-        let backend_str = match backend {
-            BackendKind::Vulkan => "vulkan",
-            BackendKind::Cuda => "cuda",
-            BackendKind::Cpu => "cpu",
-        };
+        let backend_str = backend.as_str();
         let version = format!("offline-{stem}");
         let id = format!("llama.cpp:{version}:{backend_str}");
         let install_dir = self.root_dir.join(sanitize_dir_name(&id));

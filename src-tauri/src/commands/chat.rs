@@ -182,6 +182,17 @@ pub async fn regenerate_last_message(
 }
 
 #[tauri::command]
+pub async fn chat_prewarm_images(
+    images: Vec<ChatImageAttachment>,
+    state: State<'_, AppState>,
+) -> Result<bool, AppError> {
+    state
+        .chat
+        .prewarm_images(state.runtime.clone(), images)
+        .await
+}
+
+#[tauri::command]
 pub async fn abort_generation(
     request_id: String,
     state: State<'_, AppState>,

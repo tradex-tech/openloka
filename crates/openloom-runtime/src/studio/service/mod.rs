@@ -16,6 +16,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::events::EventSink;
+use crate::fabric::DerivedArtifactCache;
 use crate::store::{resolve_default_studio_root, Store};
 use crate::studio::sd_server::SdServerManager;
 
@@ -30,6 +31,7 @@ pub struct StudioService {
     active_pauses: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     download_tasks: Arc<std::sync::Mutex<HashMap<String, StudioDownloadTask>>>,
     download_specs: Arc<std::sync::Mutex<HashMap<String, StudioDownloadSpec>>>,
+    artifact_cache: Arc<DerivedArtifactCache>,
     sd_server: SdServerManager,
 }
 
@@ -46,8 +48,13 @@ impl StudioService {
             active_pauses: Arc::new(Mutex::new(HashMap::new())),
             download_tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             download_specs: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            artifact_cache: Arc::new(DerivedArtifactCache::default()),
             sd_server: SdServerManager::new(),
         }
+    }
+
+    pub fn artifact_cache(&self) -> &Arc<DerivedArtifactCache> {
+        &self.artifact_cache
     }
 
     pub fn sd_server(&self) -> &SdServerManager {

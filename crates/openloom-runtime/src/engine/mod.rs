@@ -1,4 +1,5 @@
 pub mod calibrate;
+pub mod capabilities;
 pub mod controller;
 pub mod dual_brain;
 pub mod job;
@@ -12,12 +13,17 @@ use job::ChildJobGuard;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use openloom_core::{AppError, EngineKind, LaunchPlan};
+use openloom_core::{
+    AppError, BackendCapabilities, BackendKind, ComputeDevice, EngineKind, LaunchPlan,
+    SmokeProbeResult,
+};
 use tokio::process::Child;
 use tokio::task::JoinHandle;
 
+use crate::engine::capabilities::smoke_probe_binary;
 use crate::events::EventSink;
 
 /// Classification of an engine startup or runtime failure.
@@ -48,10 +54,32 @@ impl RunningEngineProcess {
     }
 }
 
-/// Pluggable inference engine adapter contract.
+/// Pluggable engine-agnostic execution backend contract.
 #[async_trait]
-pub trait InferenceEngine: Send + Sync {
+pub trait ExecutionBackend: Send + Sync {
     fn kind(&self) -> EngineKind;
+
+    fn capabilities(&self, _binary_path: &Path, backend: BackendKind) -> BackendCapabilities {
+        let mut devices = vec![ComputeDevice::Cpu];
+        if backend != BackendKind::Cpu {
+            devices.insert(0, ComputeDevice::Gpu);
+        }
+        BackendCapabilities {
+            supports_kv_disk_cache: false,
+            supports_incremental_prefill: false,
+            supports_vision: false,
+            supports_dflash: false,
+            supports_mtp: false,
+            supports_speculative_draft: false,
+            supports_moe_offload: false,
+            supports_sage_attention: false,
+            supported_devices: devices,
+        }
+    }
+
+    async fn smoke_probe(&self, binary_path: &Path, backend: BackendKind) -> SmokeProbeResult {
+        smoke_probe_binary(binary_path, backend, Duration::from_secs(5)).await
+    }
 
     fn build_args(
         &self,
@@ -59,7 +87,6 @@ pub trait InferenceEngine: Send + Sync {
         model_path: &str,
         bind_host: &str,
         bind_port: u16,
-        drop_cache_reuse: bool,
     ) -> Vec<String>;
 
     async fn start(
@@ -82,11 +109,14 @@ pub trait InferenceEngine: Send + Sync {
     fn classify_failure(&self, stderr_tail: &str) -> FailureKind;
 }
 
-/// Registry dispatching inference engine implementations by `EngineKind`.
+/// Backwards-compatible alias while callers migrate to `ExecutionBackend`.
+pub use ExecutionBackend as InferenceEngine;
+
+/// Registry dispatching execution backend implementations by `EngineKind`.
 /// Pre-reserves slots for future engines (`ik_llama.cpp`, `sd.cpp`, `mlx`, `strata`, `edge0`).
 #[derive(Default)]
 pub struct EngineRegistry {
-    engines: HashMap<EngineKind, Arc<dyn InferenceEngine>>,
+    engines: HashMap<EngineKind, Arc<dyn ExecutionBackend>>,
 }
 
 impl EngineRegistry {
@@ -103,11 +133,11 @@ impl EngineRegistry {
         reg
     }
 
-    pub fn register(&mut self, engine: Arc<dyn InferenceEngine>) {
+    pub fn register(&mut self, engine: Arc<dyn ExecutionBackend>) {
         self.engines.insert(engine.kind(), engine);
     }
 
-    pub fn get(&self, kind: EngineKind) -> Result<Arc<dyn InferenceEngine>, AppError> {
+    pub fn get(&self, kind: EngineKind) -> Result<Arc<dyn ExecutionBackend>, AppError> {
         self.engines.get(&kind).cloned().ok_or_else(|| {
             AppError::EngineUnsupported(format!(
                 "Engine '{}' is not registered in this build",

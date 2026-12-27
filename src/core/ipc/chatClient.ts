@@ -121,6 +121,12 @@ export const chatClient = {
       images: images && images.length > 0 ? images : null,
     });
   },
+  prewarmChatImages(images: ChatImageAttachment[]): Promise<boolean> {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return Promise.resolve(false);
+    }
+    return callIpc<boolean>("chat_prewarm_images", { images });
+  },
   regenerateLastMessage(
     conversationId: string,
     samplingOverrides?: SamplingOverrides,

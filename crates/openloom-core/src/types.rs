@@ -9,7 +9,46 @@ use crate::error::AppErrorPayload;
 pub enum BackendKind {
     Cuda,
     Vulkan,
+    Rocm,
+    Metal,
+    #[serde(rename = "openvino")]
+    OpenVino,
     Cpu,
+}
+
+impl BackendKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BackendKind::Cuda => "cuda",
+            BackendKind::Vulkan => "vulkan",
+            BackendKind::Rocm => "rocm",
+            BackendKind::Metal => "metal",
+            BackendKind::OpenVino => "openvino",
+            BackendKind::Cpu => "cpu",
+        }
+    }
+
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "cuda" => BackendKind::Cuda,
+            "vulkan" => BackendKind::Vulkan,
+            "rocm" | "hip" => BackendKind::Rocm,
+            "metal" => BackendKind::Metal,
+            "openvino" => BackendKind::OpenVino,
+            _ => BackendKind::Cpu,
+        }
+    }
+
+    /// Returns the safe fallback backend if this backend fails its smoke probe.
+    pub fn fallback(self) -> Option<Self> {
+        match self {
+            BackendKind::Cuda | BackendKind::Rocm | BackendKind::OpenVino => {
+                Some(BackendKind::Vulkan)
+            }
+            BackendKind::Vulkan | BackendKind::Metal => Some(BackendKind::Cpu),
+            BackendKind::Cpu => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -315,6 +354,8 @@ pub struct PlanOverrides {
     pub load_mode: Option<String>,
     #[serde(default)]
     pub mmproj_path: Option<String>,
+    #[serde(default)]
+    pub image_max_tokens: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -382,6 +423,8 @@ pub struct LaunchPlan {
     pub load_mode: Option<String>,
     #[serde(default)]
     pub mmproj_path: Option<String>,
+    #[serde(default)]
+    pub image_max_tokens: Option<u32>,
     pub cli_args: Vec<String>,
 }
 

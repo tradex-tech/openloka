@@ -95,6 +95,7 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
   const [dualBrain, setDualBrain] = useState<DualBrainConfig | null>(null);
   const [brainSelection, setBrainSelection] = useState<"fast" | "auto" | "deep">("auto");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastPrewarmKeyRef = useRef<string>("");
 
   const mcpTools = useMcpStore((s) => s.tools);
   const pendingApprovals = useMcpStore((s) => s.pendingApprovals);
@@ -224,6 +225,28 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
   };
 
   const isRunning = runtimeStatus.state === "running";
+
+  // Debounced paste-time VLM background prefill: warm image tokens into slot 0 while user types.
+  useEffect(() => {
+    if (pendingImages.length === 0) {
+      lastPrewarmKeyRef.current = "";
+      return;
+    }
+    if (!isRunning || !runtimeStatus.supportsVision || streamingRequestId) {
+      return;
+    }
+    const key = pendingImages
+      .map((img) => `${img.dataUrl.length}:${img.dataUrl.slice(-32)}`)
+      .join("|");
+    if (key === lastPrewarmKeyRef.current) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      lastPrewarmKeyRef.current = key;
+      void tauriClient.prewarmChatImages(pendingImages).catch(() => {});
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [isRunning, pendingImages, runtimeStatus.supportsVision, streamingRequestId]);
 
   const handleSend = () => {
     if ((!input.trim() && pendingImages.length === 0) || !isRunning || streamingRequestId) return;

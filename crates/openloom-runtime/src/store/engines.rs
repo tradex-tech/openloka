@@ -4,19 +4,11 @@ use rusqlite::OptionalExtension;
 use crate::store::Store;
 
 fn parse_backend(s: &str) -> BackendKind {
-    match s {
-        "cuda" => BackendKind::Cuda,
-        "vulkan" => BackendKind::Vulkan,
-        _ => BackendKind::Cpu,
-    }
+    BackendKind::from_str_lossy(s)
 }
 
 fn backend_str(b: BackendKind) -> &'static str {
-    match b {
-        BackendKind::Cuda => "cuda",
-        BackendKind::Vulkan => "vulkan",
-        BackendKind::Cpu => "cpu",
-    }
+    b.as_str()
 }
 
 fn parse_engine_kind(s: &str) -> EngineKind {

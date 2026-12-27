@@ -136,23 +136,24 @@ impl McpManager {
         }
     }
 
-    /// Executes an MCP tool call with explicit user approval unless `auto_approve` is true.
-    pub async fn request_approval_and_call(
+    /// Resolves a tool and requests explicit user approval (unless `auto_approve` is true).
+    /// Returns `Err(record)` when the tool is not found so callers can record the error directly.
+    pub async fn request_approval_only(
         &self,
         request_id: &str,
         qualified_name: &str,
         arguments_json: &str,
         sink: &Arc<dyn EventSink>,
-    ) -> McpToolCallRecord {
+    ) -> Result<(Arc<McpStdioClient>, McpToolInfo, bool), McpToolCallRecord> {
         let Some((client, tool)) = self.find_tool_by_qualified(qualified_name).await else {
-            return McpToolCallRecord {
+            return Err(McpToolCallRecord {
                 server_name: "unknown".to_string(),
                 tool_name: qualified_name.to_string(),
                 arguments_json: arguments_json.to_string(),
                 result_text: format!("Tool not found: {qualified_name}"),
                 is_error: true,
                 approved: false,
-            };
+            });
         };
 
         let approved = if client.auto_approve() {
@@ -186,6 +187,17 @@ impl McpManager {
             }
         };
 
+        Ok((client, tool, approved))
+    }
+
+    /// Executes an already-approved (or records a denied) MCP tool call.
+    pub async fn execute_approved_call(
+        &self,
+        client: Arc<McpStdioClient>,
+        tool: McpToolInfo,
+        arguments_json: &str,
+        approved: bool,
+    ) -> McpToolCallRecord {
         if !approved {
             return McpToolCallRecord {
                 server_name: client.server_name().to_string(),
@@ -216,6 +228,26 @@ impl McpManager {
                 is_error: true,
                 approved: true,
             },
+        }
+    }
+
+    /// Executes an MCP tool call with explicit user approval unless `auto_approve` is true.
+    pub async fn request_approval_and_call(
+        &self,
+        request_id: &str,
+        qualified_name: &str,
+        arguments_json: &str,
+        sink: &Arc<dyn EventSink>,
+    ) -> McpToolCallRecord {
+        match self
+            .request_approval_only(request_id, qualified_name, arguments_json, sink)
+            .await
+        {
+            Ok((client, tool, approved)) => {
+                self.execute_approved_call(client, tool, arguments_json, approved)
+                    .await
+            }
+            Err(err_record) => err_record,
         }
     }
 }

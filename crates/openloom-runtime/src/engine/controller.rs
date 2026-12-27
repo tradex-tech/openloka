@@ -12,11 +12,12 @@ use openloom_core::{
     ModelRecord, PlanOverrides, RuntimeStateKind, RuntimeStatus,
 };
 use serde_json::json;
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::Mutex;
 
 use crate::engine::llamacpp::start_with_oom_fallback;
 use crate::engine::{ActiveProcessSlot, EngineRegistry};
 use crate::events::EventSink;
+use crate::fabric::{GpuLeaseGuard, ResourceGovernor, WorkloadKind};
 use crate::hardware::create_hardware_probe;
 use crate::store::Store;
 
@@ -37,7 +38,7 @@ pub struct RuntimeController {
     last_launched_model_id: Arc<Mutex<Option<String>>>,
     last_overrides: Arc<Mutex<Option<PlanOverrides>>>,
     start_mutex: Arc<Mutex<()>>,
-    heavy_studio_lock: Arc<Mutex<()>>,
+    governor: ResourceGovernor,
     in_flight: Arc<AtomicUsize>,
     upstream_override: Arc<Mutex<Option<String>>>,
     external_gpu_release: Arc<Mutex<Option<ExternalGpuReleaseFn>>>,
@@ -55,11 +56,20 @@ impl RuntimeController {
             last_launched_model_id: Arc::new(Mutex::new(None)),
             last_overrides: Arc::new(Mutex::new(None)),
             start_mutex: Arc::new(Mutex::new(())),
-            heavy_studio_lock: Arc::new(Mutex::new(())),
+            governor: ResourceGovernor::new(),
             in_flight: Arc::new(AtomicUsize::new(0)),
             upstream_override: Arc::new(Mutex::new(None)),
             external_gpu_release: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn with_governor(mut self, governor: ResourceGovernor) -> Self {
+        self.governor = governor;
+        self
+    }
+
+    pub fn governor(&self) -> &ResourceGovernor {
+        &self.governor
     }
 
     pub async fn set_external_gpu_release(&self, cb: ExternalGpuReleaseFn) {
@@ -274,6 +284,50 @@ impl RuntimeController {
         }
     }
 
+    /// Best-effort KV slot persistence before yielding GPU VRAM to Studio.
+    pub async fn try_hibernate_slot(&self) {
+        if !self.is_running().await || self.in_flight_count() > 0 {
+            return;
+        }
+        let has_slot_dir = self
+            .status
+            .lock()
+            .await
+            .plan
+            .as_ref()
+            .and_then(|p| p.slot_save_path.as_deref())
+            .is_some_and(|s| !s.trim().is_empty());
+        if !has_slot_dir {
+            return;
+        }
+        let Some(base_url) = self.active_internal_base_url().await else {
+            return;
+        };
+        let Ok(client) = reqwest::Client::builder()
+            .timeout(Duration::from_millis(1500))
+            .build()
+        else {
+            return;
+        };
+        let url = format!("{base_url}/slots/0?action=save");
+        match client
+            .post(&url)
+            .json(&json!({ "filename": "openloom_hibernate_slot0.bin" }))
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => {
+                tracing::debug!("Saved LLM slot 0 KV state before yielding GPU");
+            }
+            Ok(resp) => {
+                tracing::debug!(status = %resp.status(), "LLM slot hibernation skipped");
+            }
+            Err(err) => {
+                tracing::debug!(error = %err, "LLM slot hibernation timed out or failed");
+            }
+        }
+    }
+
     /// Acquires exclusive VRAM access for heavy Studio jobs (`sd.cpp`).
     /// Lightweight ONNX / Rust quick-edit tools should NOT call this.
     pub async fn acquire_heavy_studio_slot(
@@ -281,13 +335,23 @@ impl RuntimeController {
         auto_unload_llm: bool,
         sink: Arc<dyn EventSink>,
     ) -> Result<StudioHeavySlotGuard, AppError> {
-        let guard = Arc::clone(&self.heavy_studio_lock).lock_owned().await;
+        if auto_unload_llm && self.is_running().await && self.in_flight_count() > 0 {
+            return Err(AppError::RuntimeBusy(
+                "An LLM generation is currently in progress; wait for it to finish before starting a heavy Studio job.".to_string(),
+            ));
+        }
+        let lease = self
+            .governor
+            .acquire_gpu_exclusive(WorkloadKind::StudioDiffusion, auto_unload_llm, Arc::clone(&sink))
+            .await;
+        // Fallback unload for standalone RuntimeController instances without registered evictors.
         if auto_unload_llm && self.is_running().await {
             if self.in_flight_count() > 0 {
                 return Err(AppError::RuntimeBusy(
                     "An LLM generation is currently in progress; wait for it to finish before starting a heavy Studio job.".to_string(),
                 ));
             }
+            self.try_hibernate_slot().await;
             sink.emit_json(
                 "runtime://log",
                 json!({
@@ -297,7 +361,7 @@ impl RuntimeController {
             );
             let _ = self.stop_model(sink).await?;
         }
-        Ok(StudioHeavySlotGuard { _guard: guard })
+        Ok(StudioHeavySlotGuard { _guard: lease })
     }
 
     pub async fn start_model(
@@ -351,9 +415,20 @@ impl RuntimeController {
                         let mmproj_full = parent_dir.join(matched);
                         if mmproj_full.exists() {
                             plan.mmproj_path = Some(mmproj_full.to_string_lossy().into_owned());
+                            if plan.image_max_tokens.is_none() {
+                                let hw_class = openloom_core::acceleration::classify_hardware(
+                                    hw,
+                                    plan.backend,
+                                );
+                                plan.image_max_tokens =
+                                    openloom_core::capabilities::default_image_max_tokens_for_hardware(
+                                        hw_class,
+                                    );
+                            }
                             tracing::info!(
                                 model = %model.display_name,
                                 mmproj = ?plan.mmproj_path,
+                                image_max_tokens = ?plan.image_max_tokens,
                                 "Auto-paired multimodal projector (mmproj)"
                             );
                         }
@@ -386,6 +461,9 @@ impl RuntimeController {
         let profile = plan.profile.clone();
 
         // Release any resident external GPU engine (e.g. Studio `sd-server`) before spawning LLM.
+        self.governor
+            .evict_other_gpu_holders(WorkloadKind::Llm, Arc::clone(&sink))
+            .await;
         if let Some(release_cb) = self.external_gpu_release.lock().await.clone() {
             release_cb().await;
         }
@@ -422,6 +500,7 @@ impl RuntimeController {
                 *self.last_launched_model_id.lock().await = Some(model.id.clone());
                 *self.last_overrides.lock().await = overrides.cloned();
                 self.process_slot.set(proc).await;
+                self.governor.mark_gpu_holder(Some(WorkloadKind::Llm)).await;
                 self.touch_activity().await;
                 let mut st = self.status.lock().await;
                 st.state = RuntimeStateKind::Running;
@@ -454,10 +533,19 @@ impl RuntimeController {
     pub async fn stop_model(&self, sink: Arc<dyn EventSink>) -> Result<RuntimeStatus, AppError> {
         *self.upstream_override.lock().await = None;
         self.process_slot.stop_if_running().await;
+        if self.governor.active_gpu_holder().await == Some(WorkloadKind::Llm) {
+            self.governor.mark_gpu_holder(None).await;
+        }
         let idle = idle_status();
         *self.status.lock().await = idle.clone();
         emit_status(&sink, &idle);
         Ok(idle)
+    }
+
+    /// Checks whether an idle running model should be unloaded using the configured threshold.
+    pub async fn maybe_unload_if_idle_current(&self, sink: Arc<dyn EventSink>) -> bool {
+        let threshold = *self.idle_threshold.lock().await;
+        self.maybe_unload_if_idle(threshold, sink).await
     }
 
     /// Checks whether an idle running model should be unloaded; returns `true` if stopped.
@@ -497,7 +585,7 @@ impl Drop for InFlightGuard {
 
 /// RAII guard serializing heavy Studio (`sd.cpp`) inference jobs.
 pub struct StudioHeavySlotGuard {
-    _guard: OwnedMutexGuard<()>,
+    _guard: GpuLeaseGuard,
 }
 
 /// Applies saved hardware calibration and automatic compatible speculative drafter

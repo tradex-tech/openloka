@@ -25,7 +25,6 @@ use crate::events::EventSink;
 use crate::store::Store;
 
 pub const DEFAULT_BIND_HOST: &str = "127.0.0.1";
-const IDLE_CHECK_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub(crate) struct GatewayAppState {
@@ -54,7 +53,6 @@ struct RunningGateway {
     request_count: Arc<AtomicU64>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     server_task: JoinHandle<()>,
-    idle_task: JoinHandle<()>,
 }
 
 impl GatewayServer {
@@ -163,19 +161,6 @@ impl GatewayServer {
                 .await;
         });
 
-        let idle_runtime = self.runtime.clone();
-        let idle_task = tokio::spawn(async move {
-            if idle_unload_minutes == 0 {
-                return;
-            }
-            loop {
-                tokio::time::sleep(IDLE_CHECK_INTERVAL).await;
-                let _ = idle_runtime
-                    .maybe_unload_if_idle(threshold, Arc::clone(&sink))
-                    .await;
-            }
-        });
-
         *self.inner.lock().await = Some(RunningGateway {
             port: bound_port,
             api_key: normalized_key,
@@ -184,7 +169,6 @@ impl GatewayServer {
             request_count,
             shutdown_tx: Some(shutdown_tx),
             server_task,
-            idle_task,
         });
 
         Ok(self.status().await)
@@ -193,7 +177,6 @@ impl GatewayServer {
     pub async fn stop(&self) {
         let maybe_old = self.inner.lock().await.take();
         if let Some(mut old) = maybe_old {
-            old.idle_task.abort();
             if let Some(tx) = old.shutdown_tx.take() {
                 let _ = tx.send(());
             }

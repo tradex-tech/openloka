@@ -1,5 +1,7 @@
 pub mod acceleration;
+pub mod backend;
 pub mod calibration;
+pub mod capabilities;
 pub mod error;
 pub mod face_restore;
 pub mod fit;
@@ -18,7 +20,9 @@ pub mod types;
 pub mod vision;
 
 pub use acceleration::*;
+pub use backend::*;
 pub use calibration::*;
+pub use capabilities::*;
 pub use error::{AppError, AppErrorPayload};
 pub use face_restore::*;
 pub use id_photo::*;

@@ -1,13 +1,18 @@
+mod benchmark;
+mod payload;
+mod stream;
+#[cfg(test)]
+mod tests;
+
+pub use stream::ThinkStreamParser;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use openloom_core::profiles::{match_model_profile, strip_history_thinking};
-use openloom_core::{
-    AppError, BackendKind, BenchmarkResult, ChatImageAttachment, ChatMetrics, MessageRole,
-    ModelProfile, SamplingOverrides,
-};
+use openloom_core::{AppError, ChatImageAttachment, ChatMetrics, MessageRole, SamplingOverrides};
 use serde_json::{json, Value};
 use sysinfo::System;
 use tokio::sync::{watch, Mutex};
@@ -15,270 +20,24 @@ use uuid::Uuid;
 
 use crate::engine::controller::RuntimeController;
 use crate::events::EventSink;
-use crate::hardware::query_primary_gpu_vram_usage;
 use crate::mcp::McpManager;
 use crate::store::Store;
 
-const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
-const MAX_IMAGES_PER_MESSAGE: usize = 4;
-const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+use payload::{
+    apply_sampling_overrides, build_openai_message_content, build_openai_tools_payload,
+    emit_chat_error, make_auto_title, sample_memory, validate_chat_images,
+};
+use stream::{merge_tool_call_delta, round1, PendingToolCall, StreamTimings, TokenCoalescer};
+
+pub(super) const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
+const TOKEN_COALESCE_INTERVAL: Duration = Duration::from_millis(20);
+const TOKEN_COALESCE_MAX_BYTES: usize = 256;
 const MAX_MCP_ROUNDS: usize = 5;
-const BENCHMARK_PROMPT: &str = "Write a concise Rust function that computes the Fibonacci sequence iteratively with overflow checking, explain its time and space complexity in two bullet points, and provide one unit test verifying the first ten values.";
 
-#[derive(Debug, Default, Clone)]
-struct PendingToolCall {
-    id: String,
-    name: String,
-    arguments: String,
-}
-
-fn validate_chat_images(images: &[ChatImageAttachment]) -> Result<(), AppError> {
-    if images.len() > MAX_IMAGES_PER_MESSAGE {
-        return Err(AppError::InvalidArgument(format!(
-            "At most {MAX_IMAGES_PER_MESSAGE} images can be attached per message"
-        )));
-    }
-    for img in images {
-        let url = img.data_url.trim();
-        if !url.starts_with("data:image/") {
-            return Err(AppError::InvalidArgument(
-                "Image attachments must use a valid image data URL".to_string(),
-            ));
-        }
-        let approx_bytes = if let Some((_, b64)) = url.split_once(";base64,") {
-            (b64.len() * 3) / 4
-        } else {
-            url.len()
-        };
-        if approx_bytes > MAX_IMAGE_BYTES {
-            return Err(AppError::InvalidArgument(
-                "Image attachment exceeds the 8 MiB limit".to_string(),
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn build_openai_message_content(
-    text: &str,
-    attachments: &[ChatImageAttachment],
-    supports_vision: bool,
-) -> Value {
-    if !supports_vision || attachments.is_empty() {
-        return json!(text);
-    }
-    let mut parts = Vec::with_capacity(attachments.len() + 1);
-    parts.push(json!({ "type": "text", "text": text }));
-    for att in attachments {
-        parts.push(json!({
-            "type": "image_url",
-            "image_url": { "url": att.data_url },
-        }));
-    }
-    Value::Array(parts)
-}
-
-fn merge_tool_call_delta(acc: &mut HashMap<usize, PendingToolCall>, delta_calls: &[Value]) {
-    for item in delta_calls {
-        let idx = item.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        let entry = acc.entry(idx).or_default();
-        if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
-            if !id.is_empty() {
-                entry.id = id.to_string();
-            }
-        }
-        if let Some(func) = item.get("function") {
-            if let Some(name) = func.get("name").and_then(|v| v.as_str()) {
-                entry.name.push_str(name);
-            }
-            if let Some(args) = func.get("arguments").and_then(|v| v.as_str()) {
-                entry.arguments.push_str(args);
-            }
-        }
-    }
-}
-
-fn build_openai_tools_payload(tools: &[openloom_core::McpToolInfo]) -> Vec<Value> {
-    tools
-        .iter()
-        .map(|tool| {
-            let params: Value = serde_json::from_str(&tool.input_schema_json)
-                .unwrap_or_else(|_| json!({ "type": "object", "properties": {} }));
-            json!({
-                "type": "function",
-                "function": {
-                    "name": tool.qualified_name,
-                    "description": tool.description,
-                    "parameters": params,
-                }
-            })
-        })
-        .collect()
-}
-
-/// Incrementally splits `<think>...</think>` tags across arbitrary streaming chunk boundaries.
-#[derive(Debug, Default)]
-pub struct ThinkStreamParser {
-    in_think: bool,
-    pending: String,
-}
-
-impl ThinkStreamParser {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Consumes a content chunk and returns `(delta_content, delta_thinking)`.
-    pub fn push(&mut self, chunk: &str) -> (String, String) {
-        self.pending.push_str(chunk);
-        let mut out_content = String::new();
-        let mut out_think = String::new();
-
-        loop {
-            if !self.in_think {
-                if let Some(pos) = self.pending.find("<think>") {
-                    out_content.push_str(&self.pending[..pos]);
-                    self.pending.drain(..pos + "<think>".len());
-                    self.in_think = true;
-                } else {
-                    let keep = partial_suffix_len(&self.pending, "<think>");
-                    let emit_len = self.pending.len().saturating_sub(keep);
-                    if emit_len > 0 {
-                        out_content.push_str(&self.pending[..emit_len]);
-                        self.pending.drain(..emit_len);
-                    }
-                    break;
-                }
-            } else if let Some(pos) = self.pending.find("</think>") {
-                out_think.push_str(&self.pending[..pos]);
-                self.pending.drain(..pos + "</think>".len());
-                self.in_think = false;
-            } else {
-                let keep = partial_suffix_len(&self.pending, "</think>");
-                let emit_len = self.pending.len().saturating_sub(keep);
-                if emit_len > 0 {
-                    out_think.push_str(&self.pending[..emit_len]);
-                    self.pending.drain(..emit_len);
-                }
-                break;
-            }
-        }
-
-        (out_content, out_think)
-    }
-
-    /// Flushes any trailing buffered text at end of stream.
-    pub fn finish(&mut self) -> (String, String) {
-        let rest = std::mem::take(&mut self.pending);
-        if self.in_think {
-            (String::new(), rest)
-        } else {
-            (rest, String::new())
-        }
-    }
-}
-
-fn partial_suffix_len(text: &str, tag: &str) -> usize {
-    let max_check = text.len().min(tag.len().saturating_sub(1));
-    for len in (1..=max_check).rev() {
-        if text.is_char_boundary(text.len() - len) && tag.starts_with(&text[text.len() - len..]) {
-            return len;
-        }
-    }
-    0
-}
-
-fn apply_sampling_overrides(
-    base: &ModelProfile,
-    overrides: Option<&SamplingOverrides>,
-) -> ModelProfile {
-    let mut p = base.clone();
-    if let Some(ov) = overrides {
-        if let Some(v) = ov.temperature {
-            p.temperature = v;
-        }
-        if let Some(v) = ov.top_p {
-            p.top_p = v;
-        }
-        if let Some(v) = ov.top_k {
-            p.top_k = v;
-        }
-        if let Some(v) = ov.min_p {
-            p.min_p = v;
-        }
-        if let Some(v) = ov.repeat_penalty {
-            p.repeat_penalty = v;
-        }
-        if let Some(v) = ov.strip_history_thinking {
-            p.strip_history_thinking = v;
-        }
-    }
-    p
-}
-
-fn make_auto_title(content: &str) -> String {
-    let single_line: String = content.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut chars = single_line.chars();
-    let prefix: String = chars.by_ref().take(42).collect();
-    if chars.next().is_some() {
-        format!("{prefix}...")
-    } else {
-        prefix
-    }
-}
-
-fn round1(v: f64) -> f64 {
-    (v * 10.0).round() / 10.0
-}
-
-#[derive(Debug, Default)]
-struct StreamTimings {
-    prompt_n: Option<u32>,
-    predicted_n: Option<u32>,
-    prompt_per_second: Option<f64>,
-    predicted_per_second: Option<f64>,
-}
-
-impl StreamTimings {
-    fn update_from_json(&mut self, val: &Value) {
-        let Some(t) = val.get("timings") else {
-            return;
-        };
-        if let Some(v) = t.get("prompt_n").and_then(|v| v.as_u64()) {
-            self.prompt_n = Some(v as u32);
-        }
-        if let Some(v) = t.get("predicted_n").and_then(|v| v.as_u64()) {
-            self.predicted_n = Some(v as u32);
-        }
-        if let Some(v) = t.get("prompt_per_second").and_then(|v| v.as_f64()) {
-            if v.is_finite() && v > 0.0 {
-                self.prompt_per_second = Some(v);
-            }
-        }
-        if let Some(v) = t.get("predicted_per_second").and_then(|v| v.as_f64()) {
-            if v.is_finite() && v > 0.0 {
-                self.predicted_per_second = Some(v);
-            }
-        }
-    }
-}
-
-fn sample_memory(sys: &mut System, peak_ram_mb: &mut u32, peak_vram_mb: &mut Option<u32>) {
-    sys.refresh_memory();
-    let ram_mb = (sys.used_memory() / (1024 * 1024)) as u32;
-    if ram_mb > *peak_ram_mb {
-        *peak_ram_mb = ram_mb;
-    }
-    if let Some((used_bytes, _budget)) = query_primary_gpu_vram_usage() {
-        let vram_mb = (used_bytes / (1024 * 1024)) as u32;
-        *peak_vram_mb = Some(peak_vram_mb.map_or(vram_mb, |prev| prev.max(vram_mb)));
-    }
-}
-
-/// Manages streaming chat generations, `<think>` parsing, abort handles, benchmarks, and telemetry.
 #[derive(Clone)]
 pub struct ChatService {
     aborts: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
+    prewarm_abort: Arc<Mutex<Option<watch::Sender<bool>>>>,
     http_client: reqwest::Client,
 }
 
@@ -296,8 +55,67 @@ impl ChatService {
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             aborts: Arc::new(Mutex::new(HashMap::new())),
+            prewarm_abort: Arc::new(Mutex::new(None)),
             http_client,
         }
+    }
+
+    pub async fn cancel_prewarm(&self) {
+        if let Some(tx) = self.prewarm_abort.lock().await.take() {
+            let _ = tx.send(true);
+        }
+    }
+
+    /// Best-effort background VLM image-prefix warmup while the user is still typing.
+    /// Places `image_url` tokens into slot 0 KV cache so submit hits ~98%+ prefix cache.
+    pub async fn prewarm_images(
+        &self,
+        runtime: RuntimeController,
+        images: Vec<ChatImageAttachment>,
+    ) -> Result<bool, AppError> {
+        if images.is_empty() || !runtime.is_running().await || runtime.in_flight_count() > 0 {
+            return Ok(false);
+        }
+        let status = runtime.get_status().await;
+        if !status.supports_vision {
+            return Ok(false);
+        }
+        let Some(base_url) = runtime.active_internal_base_url().await else {
+            return Ok(false);
+        };
+        validate_chat_images(&images)?;
+
+        self.cancel_prewarm().await;
+        let (abort_tx, mut abort_rx) = watch::channel(false);
+        *self.prewarm_abort.lock().await = Some(abort_tx);
+
+        let model_name = status
+            .active_model_name
+            .unwrap_or_else(|| "openloom-local".to_string());
+        let content = build_openai_message_content("", &images, true);
+        let payload = json!({
+            "model": model_name,
+            "messages": [{ "role": "user", "content": content }],
+            "max_tokens": 1,
+            "temperature": 0.0,
+            "stream": false,
+        });
+        let client = self.http_client.clone();
+        tokio::spawn(async move {
+            let req = client
+                .post(format!("{base_url}/v1/chat/completions"))
+                .json(&payload)
+                .send();
+            tokio::select! {
+                _ = abort_rx.changed() => {}
+                res = req => {
+                    if let Err(err) = res {
+                        tracing::debug!(error = %err, "VLM paste-time prewarm skipped");
+                    }
+                }
+            }
+        });
+        Ok(true)
     }
 
     pub async fn abort_generation(&self, request_id: &str) -> Result<(), AppError> {
@@ -305,152 +123,6 @@ impl ChatService {
             let _ = tx.send(true);
         }
         Ok(())
-    }
-
-    /// Runs a deterministic quick benchmark against the currently running engine.
-    pub async fn run_quick_benchmark(
-        &self,
-        runtime: &RuntimeController,
-    ) -> Result<BenchmarkResult, AppError> {
-        let Some(base_url) = runtime.active_internal_base_url().await else {
-            return Err(AppError::ModelNotLoaded(
-                "Start a model before running a benchmark".to_string(),
-            ));
-        };
-        let status = runtime.get_status().await;
-        let model_name = status
-            .active_model_name
-            .unwrap_or_else(|| "openloom-local".to_string());
-        let backend = status
-            .plan
-            .as_ref()
-            .map(|p| p.backend)
-            .unwrap_or(BackendKind::Cpu);
-
-        let _guard = runtime.acquire_in_flight().await;
-        let payload = json!({
-            "model": model_name,
-            "messages": [{ "role": "user", "content": BENCHMARK_PROMPT }],
-            "max_tokens": 64,
-            "temperature": 0.0,
-            "stream": true,
-            "stream_options": { "include_usage": true },
-        });
-
-        let mut sys = System::new();
-        let mut peak_ram_mb = 0u32;
-        let mut peak_vram_mb: Option<u32> = None;
-        sample_memory(&mut sys, &mut peak_ram_mb, &mut peak_vram_mb);
-        let mut last_sample = Instant::now();
-
-        let started = Instant::now();
-        let resp = self
-            .http_client
-            .post(format!("{base_url}/v1/chat/completions"))
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|e| AppError::Network(format!("Benchmark request failed: {e}")))?
-            .error_for_status()
-            .map_err(|e| AppError::Network(format!("Benchmark HTTP error: {e}")))?;
-
-        let mut stream = resp.bytes_stream();
-        let mut buffer = String::new();
-        let mut first_token_at: Option<Instant> = None;
-        let mut last_token_at: Option<Instant> = None;
-        let mut prompt_tokens = 0u32;
-        let mut completion_tokens = 0u32;
-        let mut text_chars = 0usize;
-        let mut timings = StreamTimings::default();
-
-        'bench_loop: while let Some(chunk) = stream.next().await {
-            let bytes = chunk.map_err(|e| AppError::Network(e.to_string()))?;
-            buffer.push_str(&String::from_utf8_lossy(&bytes));
-            while let Some(pos) = buffer.find('\n') {
-                let line = buffer[..pos].trim().to_string();
-                buffer.drain(..=pos);
-                let Some(data_raw) = line.strip_prefix("data:") else {
-                    continue;
-                };
-                let data_str = data_raw.trim();
-                if data_str == "[DONE]" {
-                    break 'bench_loop;
-                }
-                let Ok(val) = serde_json::from_str::<Value>(data_str) else {
-                    continue;
-                };
-                timings.update_from_json(&val);
-                if let Some(u) = val.get("usage") {
-                    if let Some(pt) = u.get("prompt_tokens").and_then(|v| v.as_u64()) {
-                        prompt_tokens = pt as u32;
-                    }
-                    if let Some(ct) = u.get("completion_tokens").and_then(|v| v.as_u64()) {
-                        completion_tokens = ct as u32;
-                    }
-                }
-                let piece = val
-                    .pointer("/choices/0/delta/content")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let reasoning = val
-                    .pointer("/choices/0/delta/reasoning_content")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                if !piece.is_empty() || !reasoning.is_empty() {
-                    let now = Instant::now();
-                    if first_token_at.is_none() {
-                        first_token_at = Some(now);
-                    }
-                    last_token_at = Some(now);
-                    text_chars += piece.len() + reasoning.len();
-                }
-            }
-            if last_sample.elapsed() >= MEMORY_SAMPLE_INTERVAL {
-                sample_memory(&mut sys, &mut peak_ram_mb, &mut peak_vram_mb);
-                last_sample = Instant::now();
-            }
-        }
-
-        sample_memory(&mut sys, &mut peak_ram_mb, &mut peak_vram_mb);
-        let duration_ms = started.elapsed().as_millis() as u64;
-        let ttft_ms = first_token_at
-            .map(|t| t.duration_since(started).as_millis() as u64)
-            .unwrap_or(duration_ms);
-        let final_prompt = timings.prompt_n.unwrap_or(prompt_tokens);
-        let final_completion = timings
-            .predicted_n
-            .or((completion_tokens > 0).then_some(completion_tokens))
-            .unwrap_or(((text_chars / 4).max(1)) as u32);
-        let prompt_tps = timings.prompt_per_second.unwrap_or(
-            if final_prompt > 0 && ttft_ms > 0 {
-                final_prompt as f64 / (ttft_ms as f64 / 1000.0)
-            } else {
-                0.0
-            },
-        );
-        let decode_tps = timings.predicted_per_second.unwrap_or_else(|| {
-            match (first_token_at, last_token_at) {
-                (Some(f), Some(l)) if l > f && final_completion > 1 => {
-                    (final_completion - 1) as f64 / l.duration_since(f).as_secs_f64()
-                }
-                _ => {
-                    let gen_s = (duration_ms.saturating_sub(ttft_ms) as f64 / 1000.0).max(0.001);
-                    final_completion as f64 / gen_s
-                }
-            }
-        });
-
-        Ok(BenchmarkResult {
-            model_name,
-            backend,
-            prompt_tokens: final_prompt,
-            completion_tokens: final_completion,
-            ttft_ms,
-            prompt_tokens_per_sec: round1(prompt_tps),
-            decode_tokens_per_sec: round1(decode_tps),
-            peak_vram_mb,
-            peak_ram_mb: Some(peak_ram_mb),
-        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -466,6 +138,8 @@ impl ChatService {
         sink: Arc<dyn EventSink>,
     ) -> Result<String, AppError> {
         let conv = store.get_conversation(&conversation_id)?;
+        // Cancel any in-flight paste-time prewarm immediately so slot 0 serves the real prompt.
+        self.cancel_prewarm().await;
         let Some(base_url) = runtime.active_internal_base_url().await else {
             return Err(AppError::ModelNotLoaded(
                 "Start a model before sending chat messages".to_string(),
@@ -579,6 +253,8 @@ impl ChatService {
             let mut completion_tokens: u32 = 0;
             let mut timings = StreamTimings::default();
             let mut parser = ThinkStreamParser::new();
+            let mut coalescer =
+                TokenCoalescer::new(TOKEN_COALESCE_INTERVAL, TOKEN_COALESCE_MAX_BYTES);
 
             let mut sys = System::new();
             let mut peak_ram_mb = 0u32;
@@ -702,14 +378,7 @@ impl ChatService {
                                             full_content.push_str(&emit_c);
                                             round_content.push_str(&emit_c);
                                             full_thinking.push_str(&emit_t);
-                                            sink.emit_json(
-                                                "chat://token",
-                                                json!({
-                                                    "requestId": req_id_task,
-                                                    "deltaContent": emit_c,
-                                                    "deltaThinking": emit_t,
-                                                }),
-                                            );
+                                            coalescer.push(&emit_c, &emit_t, &sink, &req_id_task);
                                         }
                                     }
                                     if last_sample.elapsed() >= MEMORY_SAMPLE_INTERVAL {
@@ -738,15 +407,9 @@ impl ChatService {
                     full_content.push_str(&tail_c);
                     round_content.push_str(&tail_c);
                     full_thinking.push_str(&tail_t);
-                    sink.emit_json(
-                        "chat://token",
-                        json!({
-                            "requestId": req_id_task,
-                            "deltaContent": tail_c,
-                            "deltaThinking": tail_t,
-                        }),
-                    );
+                    coalescer.push(&tail_c, &tail_t, &sink, &req_id_task);
                 }
+                coalescer.flush(&sink, &req_id_task);
 
                 if aborted || tool_calls_acc.is_empty() || round == MAX_MCP_ROUNDS {
                     break;
@@ -782,6 +445,22 @@ impl ChatService {
                     "tool_calls": assistant_tool_calls,
                 }));
 
+                // Step A: request user approval sequentially to avoid overlapping approval banners.
+                enum PreparedToolCall {
+                    Ready {
+                        call_id: String,
+                        client: Arc<crate::mcp::client::McpStdioClient>,
+                        tool: openloom_core::McpToolInfo,
+                        args_str: String,
+                        approved: bool,
+                    },
+                    Immediate {
+                        call_id: String,
+                        record: openloom_core::McpToolCallRecord,
+                    },
+                }
+
+                let mut prepared = Vec::with_capacity(ordered.len());
                 for (idx, tc) in ordered {
                     if *abort_rx.borrow() {
                         aborted = true;
@@ -797,9 +476,53 @@ impl ChatService {
                     } else {
                         tc.arguments
                     };
-                    let record = mcp_mgr
-                        .request_approval_and_call(&req_id_task, &tc.name, &args_str, &sink)
-                        .await;
+                    match mcp_mgr
+                        .request_approval_only(&req_id_task, &tc.name, &args_str, &sink)
+                        .await
+                    {
+                        Ok((client, tool, approved)) => {
+                            prepared.push(PreparedToolCall::Ready {
+                                call_id,
+                                client,
+                                tool,
+                                args_str,
+                                approved,
+                            });
+                        }
+                        Err(record) => {
+                            prepared.push(PreparedToolCall::Immediate { call_id, record });
+                        }
+                    }
+                }
+
+                if aborted {
+                    break;
+                }
+
+                // Step B: execute all approved tool calls concurrently while preserving result order.
+                let results = futures_util::future::join_all(prepared.into_iter().map(|item| {
+                    let mgr = Arc::clone(mcp_mgr);
+                    async move {
+                        match item {
+                            PreparedToolCall::Ready {
+                                call_id,
+                                client,
+                                tool,
+                                args_str,
+                                approved,
+                            } => {
+                                let record = mgr
+                                    .execute_approved_call(client, tool, &args_str, approved)
+                                    .await;
+                                (call_id, record)
+                            }
+                            PreparedToolCall::Immediate { call_id, record } => (call_id, record),
+                        }
+                    }
+                }))
+                .await;
+
+                for (call_id, record) in results {
                     sink.emit_json(
                         "chat://tool-event",
                         json!({
@@ -812,10 +535,6 @@ impl ChatService {
                         "tool_call_id": call_id,
                         "content": record.result_text,
                     }));
-                }
-
-                if aborted {
-                    break;
                 }
             }
 
@@ -901,114 +620,5 @@ impl ChatService {
         });
 
         Ok(request_id)
-    }
-}
-
-fn emit_chat_error(sink: &Arc<dyn EventSink>, request_id: &str, err: AppError) {
-    sink.emit_json(
-        "chat://error",
-        json!({ "requestId": request_id, "error": err.to_payload() }),
-    );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::engine::ActiveProcessSlot;
-    use crate::events::RecordingEventSink;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
-    #[test]
-    fn think_stream_parser_handles_split_tags_across_chunks() {
-        let mut p = ThinkStreamParser::new();
-        let mut content = String::new();
-        let mut thinking = String::new();
-
-        for chunk in ["<thi", "nk>step 1 ", "step 2</th", "ink>Hello ", "world!"] {
-            let (c, t) = p.push(chunk);
-            content.push_str(&c);
-            thinking.push_str(&t);
-        }
-        let (fc, ft) = p.finish();
-        content.push_str(&fc);
-        thinking.push_str(&ft);
-
-        assert_eq!(thinking, "step 1 step 2");
-        assert_eq!(content, "Hello world!");
-    }
-
-    #[tokio::test]
-    async fn done_sentinel_breaks_outer_stream_immediately_on_keep_alive_socket() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let srv = tokio::spawn(async move {
-            let (mut sock, _) = listener.accept().await.unwrap();
-            let mut buf = vec![0u8; 4096];
-            let _ = sock.read(&mut buf).await;
-            let body = concat!(
-                "data: {\"choices\":[{\"delta\":{\"content\":\"Fast\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"content\":\" reply\"}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":2},\"timings\":{\"prompt_n\":12,\"predicted_n\":24,\"prompt_per_second\":1450.25,\"predicted_per_second\":118.64}}\n\n",
-                "data: [DONE]\n\n"
-            );
-            // Intentionally send chunked/no Connection: close and hold socket open 5 seconds!
-            let header = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n",
-                body.len()
-            );
-            let _ = sock.write_all(header.as_bytes()).await;
-            let _ = sock.flush().await;
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        });
-
-        let store = Store::open_in_memory().unwrap();
-        let conv = store.create_conversation(None, None, None, None).unwrap();
-        let runtime = RuntimeController::new(ActiveProcessSlot::new());
-        runtime
-            .set_mock_running("Qwen-Test", format!("http://{addr}"))
-            .await;
-        let sink = Arc::new(RecordingEventSink::new());
-        let chat = ChatService::new();
-
-        let started = Instant::now();
-        let _req_id = chat
-            .send_chat_message(
-                store.clone(),
-                runtime,
-                conv.id.clone(),
-                "Hello keep alive test".to_string(),
-                None,
-                None,
-                None,
-                sink.clone(),
-            )
-            .await
-            .unwrap();
-
-        let mut done_event = None;
-        for _ in 0..40 {
-            let events = sink.events_named("chat://done");
-            if let Some(ev) = events.first() {
-                done_event = Some(ev.clone());
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        let elapsed = started.elapsed();
-        let done = done_event.expect("chat://done should fire immediately on [DONE]");
-        assert!(
-            elapsed < Duration::from_millis(1200),
-            "expected immediate close on [DONE], took {elapsed:?}"
-        );
-        assert_eq!(done["metrics"]["tokensPerSec"], 118.6);
-        assert_eq!(done["metrics"]["promptTokensPerSec"], 1450.3);
-        assert_eq!(done["metrics"]["promptTokens"], 12);
-        assert_eq!(done["metrics"]["completionTokens"], 24);
-        assert_eq!(
-            store.get_conversation(&conv.id).unwrap().title,
-            "Hello keep alive test"
-        );
-
-        srv.abort();
     }
 }

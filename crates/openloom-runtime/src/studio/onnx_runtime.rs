@@ -21,7 +21,6 @@ use crate::hub::build_remote_file_url;
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(200);
 const ONNX_POOL_MAX_SESSIONS: usize = 5;
 const ONNX_POOL_IDLE_TTL: Duration = Duration::from_secs(300); // 5 minutes
-const ONNX_POOL_REAP_INTERVAL: Duration = Duration::from_secs(30);
 const ORT_DIRECTML_NUGET_URL: &str =
     "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg";
 const DIRECTML_NUGET_URL: &str =
@@ -31,7 +30,6 @@ const ORT_CPU_WIN_URL: &str =
 
 static ORT_ENV: OnceLock<Environment> = OnceLock::new();
 static ONNX_SESSION_POOL: OnceLock<Mutex<OnnxSessionPool>> = OnceLock::new();
-static ONNX_REAPER_STARTED: AtomicBool = AtomicBool::new(false);
 
 type OnnxSessionKey = (PathBuf, bool); // (model_path, cpu_only)
 
@@ -107,30 +105,21 @@ fn onnx_pool() -> &'static Mutex<OnnxSessionPool> {
     ONNX_SESSION_POOL.get_or_init(|| Mutex::new(OnnxSessionPool::default()))
 }
 
-fn ensure_onnx_reaper_started() {
-    if ONNX_REAPER_STARTED
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return;
-    }
-    let _ = std::thread::Builder::new()
-        .name("openloom-onnx-reaper".to_string())
-        .spawn(|| loop {
-            std::thread::sleep(ONNX_POOL_REAP_INTERVAL);
-            if let Ok(mut pool) = onnx_pool().lock() {
-                pool.reap_idle(ONNX_POOL_IDLE_TTL);
-            }
-        });
+/// Reaps pooled ONNX sessions that have exceeded the idle TTL.
+/// Invoked centrally by `ResourceGovernor`'s single unified reaper.
+pub fn reap_idle_onnx_sessions() -> usize {
+    onnx_pool()
+        .lock()
+        .map(|mut pool| pool.reap_idle(ONNX_POOL_IDLE_TTL))
+        .unwrap_or(0)
 }
 
-/// Acquires a warm pooled ONNX `Session` (LRU max 3, 5-min idle reaper).
+/// Acquires a warm pooled ONNX `Session` (LRU max 5, 5-min idle reaper).
 /// Returns `(session_arc, cache_hit)`.
 pub fn acquire_cached_session(
     model_path: &Path,
     cpu_only: bool,
 ) -> Result<(Arc<Mutex<Session>>, bool), AppError> {
-    ensure_onnx_reaper_started();
     let key = (model_path.to_path_buf(), cpu_only);
     if let Ok(mut pool) = onnx_pool().lock() {
         if let Some(session) = pool.get_or_touch(&key) {

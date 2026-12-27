@@ -128,11 +128,7 @@ pub fn parse_sdcpp_releases_json(json_str: &str) -> Result<Vec<EngineReleaseInfo
                 .as_deref()
                 .and_then(|d| d.strip_prefix("sha256:"))
                 .map(|s| s.to_ascii_lowercase());
-            let backend_str = match backend {
-                BackendKind::Vulkan => "vulkan",
-                BackendKind::Cuda => "cuda",
-                BackendKind::Cpu => "cpu",
-            };
+            let backend_str = backend.as_str();
             out.push(EngineReleaseInfo {
                 release_id: format!("sd.cpp:{}:{backend_str}", rel.tag_name),
                 kind: EngineKind::SdCpp,

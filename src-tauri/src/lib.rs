@@ -2,13 +2,14 @@ mod commands;
 mod event_sink;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use openloom_runtime::engine::manager::EngineManager;
 use openloom_runtime::hub::downloader::DownloadManager;
 use openloom_runtime::store::resolve_db_path;
 use openloom_runtime::{
-    init_logging, ActiveProcessSlot, ChatService, GatewayServer, McpManager, RuntimeController,
-    Store, StudioService,
+    init_logging, ActiveProcessSlot, ChatService, GatewayServer, McpManager, ResourceGovernor,
+    RuntimeController, Store, StudioService, WorkloadKind,
 };
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -28,6 +29,7 @@ pub struct AppState {
     pub chat: ChatService,
     pub studio: StudioService,
     pub mcp: Arc<McpManager>,
+    pub governor: ResourceGovernor,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -54,7 +56,8 @@ pub fn run() {
 
     let active_process = ActiveProcessSlot::new();
     let exit_slot = active_process.clone();
-    let runtime = RuntimeController::new(active_process);
+    let governor = ResourceGovernor::new();
+    let runtime = RuntimeController::new(active_process).with_governor(governor.clone());
     let gateway = GatewayServer::new(store.clone(), runtime.clone());
     let chat = ChatService::new();
     let studio = StudioService::new();
@@ -66,10 +69,10 @@ pub fn run() {
     let store_setup = store.clone();
     let dl_setup = downloader.clone();
     let studio_setup = studio.clone();
-    let studio_tray = studio.clone();
     let studio_exit = studio.clone();
     let runtime_setup = runtime.clone();
-    let runtime_tray = runtime.clone();
+    let governor_setup = governor.clone();
+    let governor_tray = governor.clone();
     let store_close = store.clone();
 
     let app_state = AppState {
@@ -81,6 +84,7 @@ pub fn run() {
         chat,
         studio,
         mcp,
+        governor,
     };
 
     let app = tauri::Builder::default()
@@ -119,8 +123,7 @@ pub fn run() {
                     .items(&[&open_item, &unload_item, &quit_item])
                     .build()
                 {
-                    let rt_menu = runtime_tray.clone();
-                    let st_menu = studio_tray.clone();
+                    let gov_menu = governor_tray.clone();
                     let mut builder = TrayIconBuilder::with_id("openloom-tray")
                         .menu(&menu)
                         .tooltip("OpenLoom — Local AI Runtime")
@@ -133,12 +136,10 @@ pub fn run() {
                                 }
                             }
                             "unload" => {
-                                let rt = rt_menu.clone();
-                                let st = st_menu.clone();
+                                let gov = gov_menu.clone();
                                 let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app.clone()));
                                 tauri::async_runtime::spawn(async move {
-                                    st.unload_runtime(&sink).await;
-                                    let _ = rt.stop_model(sink).await;
+                                    gov.release_all(sink).await;
                                 });
                             }
                             "quit" => {
@@ -178,18 +179,84 @@ pub fn run() {
                 .get_gateway_config()
                 .unwrap_or((11435, None, 10));
             let auto_load = store_setup.get_gateway_auto_load();
-            let sink_release: Arc<dyn openloom_runtime::EventSink> = sink.clone();
-            let studio_release = studio_setup.clone();
+            let studio_gov = studio_setup.clone();
+            let runtime_gov = runtime_setup.clone();
+            let gov_init = governor_setup.clone();
+            let sink_reaper = sink.clone();
             tauri::async_runtime::spawn(async move {
-                runtime_setup
-                    .set_external_gpu_release(Arc::new(move || {
-                        let st = studio_release.clone();
-                        let s = Arc::clone(&sink_release);
-                        Box::pin(async move {
-                            st.unload_runtime(&s).await;
-                        })
-                    }))
+                // Register all subsystems with the single unified ResourceGovernor.
+                let rt_evict = runtime_gov.clone();
+                gov_init
+                    .register_evictor(
+                        WorkloadKind::Llm,
+                        Arc::new(move |s| {
+                            let rt = rt_evict.clone();
+                            Box::pin(async move {
+                                if rt.is_running().await && rt.in_flight_count() == 0 {
+                                    rt.try_hibernate_slot().await;
+                                    let _ = rt.stop_model(s).await;
+                                }
+                            })
+                        }),
+                    )
                     .await;
+                let rt_idle = runtime_gov.clone();
+                gov_init
+                    .register_idle_check(
+                        WorkloadKind::Llm,
+                        Arc::new(move |s| {
+                            let rt = rt_idle.clone();
+                            Box::pin(async move { rt.maybe_unload_if_idle_current(s).await })
+                        }),
+                    )
+                    .await;
+
+                let st_evict = studio_gov.clone();
+                gov_init
+                    .register_evictor(
+                        WorkloadKind::StudioDiffusion,
+                        Arc::new(move |s| {
+                            let st = st_evict.clone();
+                            Box::pin(async move {
+                                st.sd_server().unload(Some(&s)).await;
+                            })
+                        }),
+                    )
+                    .await;
+                let st_idle = studio_gov.clone();
+                gov_init
+                    .register_idle_check(
+                        WorkloadKind::StudioDiffusion,
+                        Arc::new(move |s| {
+                            let st = st_idle.clone();
+                            Box::pin(async move { st.sd_server().reap_if_idle(Some(&s)).await })
+                        }),
+                    )
+                    .await;
+
+                gov_init
+                    .register_evictor(
+                        WorkloadKind::OnnxTools,
+                        Arc::new(|_| {
+                            Box::pin(async move {
+                                openloom_runtime::studio::onnx_runtime::evict_all_onnx_sessions();
+                            })
+                        }),
+                    )
+                    .await;
+                gov_init
+                    .register_idle_check(
+                        WorkloadKind::OnnxTools,
+                        Arc::new(|_| {
+                            Box::pin(async move {
+                                openloom_runtime::studio::onnx_runtime::reap_idle_onnx_sessions() > 0
+                            })
+                        }),
+                    )
+                    .await;
+
+                gov_init.start_unified_reaper(Duration::from_secs(15), sink_reaper);
+
                 if let Some(dir) = managed_dir {
                     dl_setup.discover_resumable_tasks(&dir).await;
                 }
@@ -257,6 +324,7 @@ pub fn run() {
             commands::chat::delete_conversation,
             commands::chat::delete_message,
             commands::chat::send_chat_message,
+            commands::chat::chat_prewarm_images,
             commands::chat::regenerate_last_message,
             commands::chat::abort_generation,
             commands::chat::get_model_profile,

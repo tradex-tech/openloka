@@ -5,15 +5,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use openloom_core::capabilities::apply_llama_capabilities;
 use openloom_core::planner::build_llama_cli_args;
 use openloom_core::planner::oom::{classify_oom, downgrade_plan};
-use openloom_core::{AppError, EngineKind, GgufMetadata, LaunchPlan};
+use openloom_core::{AppError, BackendCapabilities, BackendKind, EngineKind, GgufMetadata, LaunchPlan};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
+use crate::engine::capabilities::{build_isolated_path, probe_llama_capabilities};
 use crate::engine::job::ChildJobGuard;
-use crate::engine::{FailureKind, InferenceEngine, RunningEngineProcess};
+use crate::engine::{ExecutionBackend, FailureKind, RunningEngineProcess};
 use crate::events::EventSink;
 
 const MAX_STDERR_LINES: usize = 200;
@@ -43,90 +45,14 @@ impl Default for LlamaCppEngine {
     }
 }
 
-/// Pure helper stripping `--cache-reuse <val>` when falling back on older `llama.cpp` builds.
-pub fn strip_cache_reuse_flag(args: Vec<String>) -> Vec<String> {
-    let mut out = Vec::with_capacity(args.len());
-    let mut skip_next = false;
-    for arg in args {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        if arg == "--cache-reuse" {
-            skip_next = true;
-            continue;
-        }
-        out.push(arg);
-    }
-    out
-}
-
-/// Pure helper stripping `--swa-full` when falling back on older `llama.cpp` builds.
-pub fn strip_swa_full_flag(args: Vec<String>) -> Vec<String> {
-    args.into_iter().filter(|arg| arg != "--swa-full").collect()
-}
-
-/// Pure helper stripping `--moe-cache-mib <N>` and `--moe-cache-cpu-share <F>`.
-pub fn strip_moe_cache_flags(args: Vec<String>) -> Vec<String> {
-    strip_flags_with_value(args, &["--moe-cache-mib", "--moe-cache-cpu-share"])
-}
-
-/// Pure helper stripping `--slot-save-path <DIR>`.
-pub fn strip_slot_save_path_flag(args: Vec<String>) -> Vec<String> {
-    strip_flags_with_value(args, &["--slot-save-path"])
-}
-
-/// Pure helper stripping `-ot <rule>` / `--override-tensor <rule>`.
-pub fn strip_tensor_override_flags(args: Vec<String>) -> Vec<String> {
-    strip_flags_with_value(args, &["-ot", "--override-tensor"])
-}
-
-/// Pure helper stripping `--load-mode <mode>` / `-lm <mode>`.
-pub fn strip_load_mode_flag(args: Vec<String>) -> Vec<String> {
-    strip_flags_with_value(args, &["--load-mode", "-lm"])
-}
-
-/// Pure helper stripping `--mmproj <path>` / `-mm <path>` when an older build rejects vision projectors.
-pub fn strip_mmproj_flag(args: Vec<String>) -> Vec<String> {
-    strip_flags_with_value(args, &["--mmproj", "-mm"])
-}
-
-/// Pure helper stripping speculative decoding flags when an older `llama.cpp` build rejects them.
-pub fn strip_speculative_flags(args: Vec<String>) -> Vec<String> {
-    strip_flags_with_value(
-        args,
-        &[
-            "--spec-type",
-            "-md",
-            "--spec-draft-model",
-            "--spec-draft-n-max",
-            "--spec-draft-p-min",
-            "-ngld",
-        ],
-    )
-}
-
-fn strip_flags_with_value(args: Vec<String>, names: &[&str]) -> Vec<String> {
-    let mut out = Vec::with_capacity(args.len());
-    let mut skip_next = false;
-    for arg in args {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        if names.contains(&arg.as_str()) {
-            skip_next = true;
-            continue;
-        }
-        out.push(arg);
-    }
-    out
-}
-
 #[async_trait]
-impl InferenceEngine for LlamaCppEngine {
+impl ExecutionBackend for LlamaCppEngine {
     fn kind(&self) -> EngineKind {
         EngineKind::LlamaCpp
+    }
+
+    fn capabilities(&self, binary_path: &Path, backend: BackendKind) -> BackendCapabilities {
+        BackendCapabilities::from_llama_cli(&probe_llama_capabilities(binary_path), backend)
     }
 
     fn build_args(
@@ -135,14 +61,8 @@ impl InferenceEngine for LlamaCppEngine {
         model_path: &str,
         bind_host: &str,
         bind_port: u16,
-        drop_cache_reuse: bool,
     ) -> Vec<String> {
-        let args = build_llama_cli_args(plan, model_path, bind_host, bind_port);
-        if drop_cache_reuse {
-            strip_cache_reuse_flag(args)
-        } else {
-            args
-        }
+        build_llama_cli_args(plan, model_path, bind_host, bind_port)
     }
 
     async fn start(
@@ -164,6 +84,10 @@ impl InferenceEngine for LlamaCppEngine {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        if let Some(dir) = binary_path.parent() {
+            cmd.current_dir(dir);
+            cmd.env("PATH", build_isolated_path(dir));
+        }
 
         #[cfg(windows)]
         {
@@ -265,38 +189,10 @@ impl InferenceEngine for LlamaCppEngine {
             || lower.contains("invalid")
             || lower.contains("unrecognized")
             || lower.contains("unsupported");
-        if is_unsupported && lower.contains("--cache-reuse") {
-            return FailureKind::UnsupportedFlag("--cache-reuse".to_string());
-        }
-        if is_unsupported && lower.contains("--swa-full") {
-            return FailureKind::UnsupportedFlag("--swa-full".to_string());
-        }
-        if is_unsupported && lower.contains("--slot-save-path") {
-            return FailureKind::UnsupportedFlag("--slot-save-path".to_string());
-        }
-        if is_unsupported && (lower.contains("--override-tensor") || lower.contains(" -ot")) {
-            return FailureKind::UnsupportedFlag("-ot".to_string());
-        }
-        if is_unsupported && (lower.contains("--load-mode") || lower.contains(" -lm")) {
-            return FailureKind::UnsupportedFlag("--load-mode".to_string());
-        }
         if (is_unsupported || lower.contains("failed to load clip") || lower.contains("projector"))
             && (lower.contains("--mmproj") || lower.contains(" -mm") || lower.contains("projector"))
         {
             return FailureKind::UnsupportedFlag("--mmproj".to_string());
-        }
-        if is_unsupported
-            && (lower.contains("--moe-cache-mib") || lower.contains("--moe-cache-cpu-share"))
-        {
-            return FailureKind::UnsupportedFlag("--moe-cache".to_string());
-        }
-        if is_unsupported
-            && (lower.contains("--spec-type")
-                || lower.contains("--spec-draft-n-max")
-                || lower.contains("--spec-draft-p-min")
-                || lower.contains(" -md"))
-        {
-            return FailureKind::UnsupportedFlag("--spec".to_string());
         }
         if classify_oom(stderr_tail) {
             return FailureKind::Oom;
@@ -337,11 +233,12 @@ async fn run_silent_warmup(bind_port: u16, sink: &Arc<dyn EventSink>) {
 }
 
 /// Starts an engine using the initial plan, automatically:
-/// - stripping `--cache-reuse` once if an older `llama.cpp` build rejects it, and
+/// - probing `binary --help` once to gate unsupported CLI flags cleanly before spawning,
+/// - falling back once to text-only mode if a vision projector (`--mmproj`) fails to load at runtime, and
 /// - downgrading up to 2 times via `downgrade_plan` on OOM failures (`runtime://fallback`).
 #[allow(clippy::too_many_arguments)]
 pub async fn start_with_oom_fallback(
-    engine: &dyn InferenceEngine,
+    engine: &dyn ExecutionBackend,
     binary_path: &Path,
     model_path: &str,
     meta: &GgufMetadata,
@@ -351,44 +248,21 @@ pub async fn start_with_oom_fallback(
     sink: Arc<dyn EventSink>,
 ) -> Result<(RunningEngineProcess, LaunchPlan), AppError> {
     let mut current_plan = initial_plan.clone();
-    let mut drop_cache_reuse = false;
-    let mut drop_swa_full = false;
-    let mut drop_moe_cache = false;
-    let mut drop_spec = false;
-    let mut drop_slot_save = false;
-    let mut drop_ot = false;
-    let mut drop_load_mode = false;
-    let mut drop_mmproj = false;
+    let caps = probe_llama_capabilities(binary_path);
+    let gated = apply_llama_capabilities(&mut current_plan, &caps);
+    if !gated.is_empty() {
+        sink.emit_json(
+            "runtime://log",
+            json!({
+                "line": format!("Gated unsupported llama.cpp flags via --help probe: {}", gated.join(", ")),
+                "level": "warn"
+            }),
+        );
+    }
+    let mut mmproj_retried = false;
 
     loop {
-        let mut args = engine.build_args(
-            &current_plan,
-            model_path,
-            bind_host,
-            bind_port,
-            drop_cache_reuse,
-        );
-        if drop_swa_full {
-            args = strip_swa_full_flag(args);
-        }
-        if drop_moe_cache {
-            args = strip_moe_cache_flags(args);
-        }
-        if drop_spec {
-            args = strip_speculative_flags(args);
-        }
-        if drop_slot_save {
-            args = strip_slot_save_path_flag(args);
-        }
-        if drop_ot {
-            args = strip_tensor_override_flags(args);
-        }
-        if drop_load_mode {
-            args = strip_load_mode_flag(args);
-        }
-        if drop_mmproj {
-            args = strip_mmproj_flag(args);
-        }
+        let args = engine.build_args(&current_plan, model_path, bind_host, bind_port);
         match engine
             .start(binary_path, &args, bind_port, Arc::clone(&sink))
             .await
@@ -402,96 +276,12 @@ pub async fn start_with_oom_fallback(
                 };
 
                 match kind {
-                    FailureKind::UnsupportedFlag(flag) if flag == "--cache-reuse" && !drop_cache_reuse => {
-                        drop_cache_reuse = true;
-                        sink.emit_json(
-                            "runtime://log",
-                            json!({
-                                "line": "Older llama.cpp build does not support --cache-reuse; retrying without it.",
-                                "level": "warn"
-                            }),
-                        );
-                        continue;
-                    }
-                    FailureKind::UnsupportedFlag(flag) if flag == "--swa-full" && !drop_swa_full => {
-                        drop_swa_full = true;
-                        current_plan.swa_full = false;
-                        sink.emit_json(
-                            "runtime://log",
-                            json!({
-                                "line": "Older llama.cpp build does not support --swa-full; retrying without it.",
-                                "level": "warn"
-                            }),
-                        );
-                        continue;
-                    }
-                    FailureKind::UnsupportedFlag(flag) if flag == "--moe-cache" && !drop_moe_cache => {
-                        drop_moe_cache = true;
-                        current_plan.moe_cache_mib = None;
-                        current_plan.moe_cache_cpu_share = None;
-                        sink.emit_json(
-                            "runtime://log",
-                            json!({
-                                "line": "Older llama.cpp build does not support --moe-cache flags; retrying without them.",
-                                "level": "warn"
-                            }),
-                        );
-                        continue;
-                    }
-                    FailureKind::UnsupportedFlag(flag) if flag == "--spec" && !drop_spec => {
-                        drop_spec = true;
-                        current_plan.draft_model_path = None;
-                        current_plan.spec_type = None;
-                        current_plan.spec_draft_n_max = None;
-                        current_plan.spec_draft_p_min = None;
-                        sink.emit_json(
-                            "runtime://log",
-                            json!({
-                                "line": "Older llama.cpp build does not support speculative flags; retrying without them.",
-                                "level": "warn"
-                            }),
-                        );
-                        continue;
-                    }
-                    FailureKind::UnsupportedFlag(flag) if flag == "--slot-save-path" && !drop_slot_save => {
-                        drop_slot_save = true;
-                        current_plan.slot_save_path = None;
-                        sink.emit_json(
-                            "runtime://log",
-                            json!({
-                                "line": "Older llama.cpp build does not support --slot-save-path; retrying without it.",
-                                "level": "warn"
-                            }),
-                        );
-                        continue;
-                    }
-                    FailureKind::UnsupportedFlag(flag) if flag == "-ot" && !drop_ot => {
-                        drop_ot = true;
-                        current_plan.tensor_overrides.clear();
-                        sink.emit_json(
-                            "runtime://log",
-                            json!({
-                                "line": "Older llama.cpp build does not support -ot tensor overrides; retrying without them.",
-                                "level": "warn"
-                            }),
-                        );
-                        continue;
-                    }
-                    FailureKind::UnsupportedFlag(flag) if flag == "--load-mode" && !drop_load_mode => {
-                        drop_load_mode = true;
-                        current_plan.load_mode = None;
-                        sink.emit_json(
-                            "runtime://log",
-                            json!({
-                                "line": "Older llama.cpp build does not support --load-mode; retrying with engine default.",
-                                "level": "warn"
-                            }),
-                        );
-                        continue;
-                    }
-                    FailureKind::UnsupportedFlag(flag) if flag == "--mmproj" && !drop_mmproj => {
-                        drop_mmproj = true;
+                    FailureKind::UnsupportedFlag(flag)
+                        if flag == "--mmproj" && !mmproj_retried && current_plan.mmproj_path.is_some() =>
+                    {
+                        mmproj_retried = true;
                         current_plan.mmproj_path = None;
+                        current_plan.image_max_tokens = None;
                         sink.emit_json(
                             "runtime://log",
                             json!({
@@ -595,68 +385,46 @@ mod tests {
     }
 
     #[test]
-    fn build_args_includes_and_strips_cache_reuse() {
+    fn build_args_emits_expected_modern_flags() {
         let engine = LlamaCppEngine::new();
         let meta = sample_meta_moe();
-        let plan = compute_launch_plan(&sample_hw(), &meta, None);
+        let mut plan = compute_launch_plan(&sample_hw(), &meta, None);
 
-        let full = engine.build_args(&plan, "m.gguf", "127.0.0.1", 11436, false);
+        let full = engine.build_args(&plan, "m.gguf", "127.0.0.1", 11436);
         assert!(full.windows(2).any(|w| w == ["--cache-reuse", "256"]));
         assert!(full.windows(2).any(|w| w == ["-t", "6"]));
         assert!(full.contains(&"--n-cpu-moe".to_string()));
 
-        let stripped = engine.build_args(&plan, "m.gguf", "127.0.0.1", 11436, true);
-        assert!(!stripped.contains(&"--cache-reuse".to_string()));
-        assert!(!stripped.contains(&"256".to_string()) || stripped.windows(2).any(|w| w == ["-ub", "256"]));
-
-        // SWA architecture (Gemma-4) automatically emits --swa-full and strip removes it cleanly.
+        // Gemma-4 emits --swa-full, and mmproj emits --image-max-tokens.
         let mut gemma_meta = sample_meta_moe();
         gemma_meta.architecture = "gemma4".to_string();
-        let gemma_plan = compute_launch_plan(&sample_hw(), &gemma_meta, None);
+        let mut gemma_plan = compute_launch_plan(&sample_hw(), &gemma_meta, None);
         assert!(gemma_plan.swa_full);
-        let gemma_args = engine.build_args(&gemma_plan, "g.gguf", "127.0.0.1", 11436, false);
+        gemma_plan.mmproj_path = Some("mmproj.gguf".to_string());
+        gemma_plan.image_max_tokens = Some(1024);
+        let gemma_args = engine.build_args(&gemma_plan, "g.gguf", "127.0.0.1", 11436);
         assert!(gemma_args.contains(&"--swa-full".to_string()));
-        assert!(!strip_swa_full_flag(gemma_args).contains(&"--swa-full".to_string()));
+        assert!(gemma_args.windows(2).any(|w| w == ["--image-max-tokens", "1024"]));
+
+        // Capability gating removes unsupported flags cleanly before spawning.
+        let minimal_caps = openloom_core::capabilities::parse_llama_help_capabilities("-m FILE");
+        let gated = apply_llama_capabilities(&mut plan, &minimal_caps);
+        assert!(gated.contains(&"--cache-reuse"));
+        let stripped = engine.build_args(&plan, "m.gguf", "127.0.0.1", 11436);
+        assert!(!stripped.contains(&"--cache-reuse".to_string()));
     }
 
     #[test]
-    fn classify_failure_detects_oom_and_unsupported_flag() {
+    fn classify_failure_detects_oom_and_mmproj_runtime_error() {
         let engine = LlamaCppEngine::new();
         assert_eq!(
             engine.classify_failure("vk::OutOfDeviceMemoryError allocating kv"),
             FailureKind::Oom
         );
         assert_eq!(
-            engine.classify_failure("error: unknown argument: --cache-reuse"),
-            FailureKind::UnsupportedFlag("--cache-reuse".to_string())
+            engine.classify_failure("error: failed to load clip projector --mmproj bad.gguf"),
+            FailureKind::UnsupportedFlag("--mmproj".to_string())
         );
-        assert_eq!(
-            engine.classify_failure("error: unknown argument: --swa-full"),
-            FailureKind::UnsupportedFlag("--swa-full".to_string())
-        );
-        assert_eq!(
-            engine.classify_failure("error: unknown argument: --moe-cache-mib"),
-            FailureKind::UnsupportedFlag("--moe-cache".to_string())
-        );
-        assert_eq!(
-            engine.classify_failure("error: unknown argument: --spec-type"),
-            FailureKind::UnsupportedFlag("--spec".to_string())
-        );
-        let spec_args = vec![
-            "-m".to_string(), "m.gguf".to_string(),
-            "--moe-cache-mib".to_string(), "512".to_string(),
-            "--moe-cache-cpu-share".to_string(), "0.00".to_string(),
-            "--spec-type".to_string(), "draft-simple".to_string(),
-            "-md".to_string(), "d.gguf".to_string(),
-            "--spec-draft-n-max".to_string(), "6".to_string(),
-            "--spec-draft-p-min".to_string(), "0.50".to_string(),
-            "-ngld".to_string(), "all".to_string(),
-        ];
-        let no_moe = strip_moe_cache_flags(spec_args);
-        assert!(!no_moe.contains(&"--moe-cache-mib".to_string()));
-        assert!(!no_moe.contains(&"--moe-cache-cpu-share".to_string()));
-        let no_spec = strip_speculative_flags(no_moe);
-        assert_eq!(no_spec, vec!["-m", "m.gguf"]);
         assert!(matches!(
             engine.classify_failure("corrupted gguf header"),
             FailureKind::Other(_)
@@ -666,11 +434,11 @@ mod tests {
     struct MockOomEngine {
         attempts: AtomicUsize,
         fail_until: usize,
-        saw_no_cache_reuse: Arc<Mutex<bool>>,
+        saw_no_mmproj: Arc<Mutex<bool>>,
     }
 
     #[async_trait]
-    impl InferenceEngine for MockOomEngine {
+    impl ExecutionBackend for MockOomEngine {
         fn kind(&self) -> EngineKind {
             EngineKind::LlamaCpp
         }
@@ -681,9 +449,8 @@ mod tests {
             model_path: &str,
             bind_host: &str,
             bind_port: u16,
-            drop_cache_reuse: bool,
         ) -> Vec<String> {
-            LlamaCppEngine::new().build_args(plan, model_path, bind_host, bind_port, drop_cache_reuse)
+            LlamaCppEngine::new().build_args(plan, model_path, bind_host, bind_port)
         }
 
         async fn start(
@@ -694,18 +461,17 @@ mod tests {
             _sink: Arc<dyn EventSink>,
         ) -> Result<RunningEngineProcess, AppError> {
             let n = self.attempts.fetch_add(1, Ordering::SeqCst);
-            if !args.contains(&"--cache-reuse".to_string()) {
-                *self.saw_no_cache_reuse.lock().unwrap() = true;
+            if !args.contains(&"--mmproj".to_string()) {
+                *self.saw_no_mmproj.lock().unwrap() = true;
             }
             if n == 0 && self.fail_until == 99 {
                 return Err(AppError::EngineStartFailed(
-                    "unknown argument: --cache-reuse".to_string(),
+                    "failed to load clip projector --mmproj bad.gguf".to_string(),
                 ));
             }
             if self.fail_until != 99 && n < self.fail_until {
                 return Err(AppError::EngineOom("vk::OutOfDeviceMemoryError".to_string()));
             }
-            // Spawn nothing real — just return error sentinel to distinguish exhausted vs reached
             Err(AppError::Internal(format!("REACHED_ATTEMPT_{n}")))
         }
 
@@ -722,7 +488,7 @@ mod tests {
         let engine = MockOomEngine {
             attempts: AtomicUsize::new(0),
             fail_until: 5,
-            saw_no_cache_reuse: Arc::new(Mutex::new(false)),
+            saw_no_mmproj: Arc::new(Mutex::new(false)),
         };
 
         let res = start_with_oom_fallback(
@@ -746,15 +512,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unsupported_cache_reuse_retries_without_flag() {
+    async fn mmproj_runtime_failure_retries_text_only() {
         let meta = sample_meta_moe();
-        let plan = compute_launch_plan(&sample_hw(), &meta, None);
+        let mut plan = compute_launch_plan(&sample_hw(), &meta, None);
+        plan.mmproj_path = Some("bad_mmproj.gguf".to_string());
+        plan.image_max_tokens = Some(1024);
         let sink = Arc::new(RecordingEventSink::new());
         let flag = Arc::new(Mutex::new(false));
         let engine = MockOomEngine {
             attempts: AtomicUsize::new(0),
             fail_until: 99,
-            saw_no_cache_reuse: flag.clone(),
+            saw_no_mmproj: flag.clone(),
         };
 
         let res = start_with_oom_fallback(
