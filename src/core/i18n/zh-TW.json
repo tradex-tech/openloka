@@ -573,6 +573,7 @@
       "inpaint": "局部標註",
       "outpaint": "圖片擴展",
       "bgRemove": "一鍵去背",
+      "cutoutAndIdPhoto": "去背與證件照",
       "upscale": "超解析放大",
       "quickEdit": "快修",
       "batch": "批次佇列"
@@ -637,6 +638,37 @@
       "alignRight": "原圖靠右（留左側擴展）",
       "apply": "套用擴展",
       "t2iWarning": "目前僅安裝純文生圖模型，擴邊效果可能出現接縫或紋理偏差；建議安裝 Qwen-Image-2.1 或 FLUX.2 獲得無縫擴圖體驗。"
+    },
+    "idPhoto": {
+      "tabCutout": "一鍵去背",
+      "tabIdPhoto": "證件照",
+      "cutoutHint": "使用本機 RMBG-1.4 自動分離主體並保留透明背景，不卸載常駐 LLM。",
+      "cutoutAction": "移除背景",
+      "presetLabel": "尺寸規格",
+      "sheetMeta": "4x6 沖印排版 · {{count}} 張（{{cols}}x{{rows}}）",
+      "bgLabel": "背景底色",
+      "bgCustom": "自訂背景色",
+      "framing": "構圖微調",
+      "resetFraming": "重設",
+      "zoom": "縮放",
+      "offsetY": "上下位置",
+      "generateSingle": "生成證件照",
+      "exportSheet": "輸出 4x6 沖印排版",
+      "privacyNote": "100% 本機處理，照片絕不上傳雲端。",
+      "presets": {
+        "tw_2inch_head": "台灣 2 吋大頭照（身分證／護照）",
+        "tw_2inch_half": "台灣 2 吋半身照",
+        "tw_1inch": "台灣 1 吋照片",
+        "us_visa": "美簽 / 印度簽證（2x2 吋）",
+        "resume": "履歷標準照（寬鬆留白）"
+      },
+      "colors": {
+        "white": "純白",
+        "lightBlue": "證件淺藍",
+        "blue": "標準藍",
+        "red": "正紅",
+        "gray": "淺灰"
+      }
     },
     "quickEdit": {
       "title": "快修工具",

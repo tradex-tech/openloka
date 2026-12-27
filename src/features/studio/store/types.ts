@@ -2,6 +2,7 @@ import type { StateCreator } from "zustand";
 import { isAppErrorPayload } from "@/core/ipc/tauriClient";
 import type {
   AppErrorPayload,
+  IdPhotoRequest,
   OutpaintSpec,
   QuickEditOps,
   StudioAsset,
@@ -16,7 +17,7 @@ import type {
 import type { StudioAspectRatio } from "../studioUtils";
 
 export type StudioViewMode = "canvas" | "library";
-export type StudioActiveTool = "none" | "annotate" | "outpaint" | "upscale" | "quick_edit";
+export type StudioActiveTool = "none" | "annotate" | "outpaint" | "cutout" | "upscale" | "quick_edit";
 export type StudioPromptSubmitMode = "generate" | "edit";
 
 export interface ActiveStudioJob {
@@ -190,6 +191,8 @@ export interface StudioWorkspaceSlice {
 
   runQuickEdit: (ops: QuickEditOps) => Promise<StudioAsset | null>;
   runRemoveBackground: () => Promise<void>;
+  runGenerateIdPhoto: (request: IdPhotoRequest) => Promise<void>;
+  runExportIdPhotoSheet: (request: IdPhotoRequest) => Promise<void>;
   runEraseObject: (maskBase64: string) => Promise<void>;
   runUpscale: (scale: 2 | 4, preset: UpscalePreset) => Promise<void>;
   generateImage: () => Promise<void>;

@@ -1,6 +1,8 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   BackendKind,
+  IdPhotoPresetSpec,
+  IdPhotoRequest,
   MirrorId,
   QuickEditOps,
   StudioAsset,
@@ -257,6 +259,15 @@ export const studioClient = {
   },
   studioUnloadRuntime(): Promise<void> {
     return callIpc<void>("studio_unload_runtime");
+  },
+  studioListIdPhotoPresets(): Promise<IdPhotoPresetSpec[]> {
+    return callIpc<IdPhotoPresetSpec[]>("studio_list_id_photo_presets");
+  },
+  studioGenerateIdPhoto(assetId: string, request: IdPhotoRequest): Promise<string> {
+    return callIpc<string>("studio_generate_id_photo", { assetId, request });
+  },
+  studioExportIdPhotoSheet(assetId: string, request: IdPhotoRequest): Promise<string> {
+    return callIpc<string>("studio_export_id_photo_sheet", { assetId, request });
   },
 
   // Studio events

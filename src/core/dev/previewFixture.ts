@@ -142,8 +142,15 @@ export function applyDevPreviewIfRequested(
 
   const isEmpty = state === "empty";
   const isCompare = state === "compare";
+  const isIdPhoto = state === "id_photo";
   const tool: StudioActiveTool =
-    state === "annotate" ? "annotate" : state === "outpaint" ? "outpaint" : "none";
+    state === "annotate"
+      ? "annotate"
+      : state === "outpaint"
+        ? "outpaint"
+        : isIdPhoto
+          ? "cutout"
+          : "none";
 
   if (isCompare) {
     const beforeUrl = buildPortraitSvg(576, 1024, false);
@@ -209,26 +216,38 @@ export function applyDevPreviewIfRequested(
     return;
   }
 
+  const activeSampleAsset: StudioAsset = isIdPhoto
+    ? {
+        ...sampleAsset,
+        id: "preview-id-photo-src",
+        filePath: buildPortraitSvg(576, 1024, false),
+        thumbPath: buildPortraitSvg(576, 1024, false),
+        width: 576,
+        height: 1024,
+        prompt: "studio portrait headshot",
+      }
+    : sampleAsset;
+
   useStudioStore.setState({
     installedModels: [sampleModel],
     selectedModelFamily: sampleModel.family,
     sessions: [sampleSession],
     activeSessionId: isEmpty ? null : sampleSession.id,
-    sessionAssets: isEmpty ? [] : [sampleAsset],
-    activeAsset: isEmpty ? null : sampleAsset,
-    lineage: isEmpty ? [] : [sampleAsset],
+    sessionAssets: isEmpty ? [] : [activeSampleAsset],
+    activeAsset: isEmpty ? null : activeSampleAsset,
+    lineage: isEmpty ? [] : [activeSampleAsset],
     allAssetsCount: 1,
     inboxCount: 1,
     favoritesCount: 0,
-    assets: [sampleAsset],
+    assets: [activeSampleAsset],
     activeTool: isEmpty ? "none" : tool,
     promptMode: isEmpty ? "generate" : "edit",
     steps: 8,
     cfgScale: 1.0,
     sampler: "euler",
     denoiseStrength: 0.7,
-    width: 1024,
-    height: 768,
+    width: isIdPhoto ? 576 : 1024,
+    height: isIdPhoto ? 1024 : 768,
     lastError: null,
     noticeKey: null,
   });

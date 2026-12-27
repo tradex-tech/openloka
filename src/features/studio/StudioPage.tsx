@@ -172,12 +172,6 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             onSelectTool={s.setActiveTool}
             onExitAnnotate={s.exitAnnotate}
             onMaskChange={s.setPendingMaskBase64}
-            onRemoveBackground={() => void s.runRemoveBackground()}
-            onEraseObject={(mask) => void s.runEraseObject(mask)}
-            onUpscale={(scale, preset) => void s.runUpscale(scale, preset)}
-            onQuickEdit={async (ops) => {
-              await s.runQuickEdit(ops);
-            }}
             onOutpaintSpecChange={s.setPendingOutpaint}
             onApplyOutpaint={(spec) => void s.runEditImage({ outpaint: spec })}
             onToggleCompare={() => s.setCompareEnabled(!s.compareEnabled)}

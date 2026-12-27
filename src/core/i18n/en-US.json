@@ -573,6 +573,7 @@
       "inpaint": "Annotate",
       "outpaint": "Outpaint",
       "bgRemove": "Remove BG",
+      "cutoutAndIdPhoto": "Cutout & ID Photo",
       "upscale": "Upscale",
       "quickEdit": "Quick Edit",
       "batch": "Batch"
@@ -637,6 +638,37 @@
       "alignRight": "Align right (expand left)",
       "apply": "Apply Expand",
       "t2iWarning": "Only a text-to-image model is installed, which may produce rough borders when outpainting. Install Qwen-Image-2.1 or FLUX.2 for seamless scene extension."
+    },
+    "idPhoto": {
+      "tabCutout": "Remove BG",
+      "tabIdPhoto": "ID Photo",
+      "cutoutHint": "Separates the subject locally with RMBG-1.4 and keeps transparency without unloading your LLM.",
+      "cutoutAction": "Remove Background",
+      "presetLabel": "Size Preset",
+      "sheetMeta": "4x6 Print Sheet · {{count}} up ({{cols}}x{{rows}})",
+      "bgLabel": "Background Color",
+      "bgCustom": "Custom background color",
+      "framing": "Framing",
+      "resetFraming": "Reset",
+      "zoom": "Zoom",
+      "offsetY": "Vertical Position",
+      "generateSingle": "Generate ID Photo",
+      "exportSheet": "Export 4x6 Print Sheet",
+      "privacyNote": "100% local processing. Photos never leave your PC.",
+      "presets": {
+        "tw_2inch_head": "2-inch Headshot (ID / Passport)",
+        "tw_2inch_half": "2-inch Half Body",
+        "tw_1inch": "1-inch Photo",
+        "us_visa": "US / India Visa (2x2 in)",
+        "resume": "Resume Standard"
+      },
+      "colors": {
+        "white": "White",
+        "lightBlue": "Light Blue",
+        "blue": "Standard Blue",
+        "red": "Red",
+        "gray": "Light Gray"
+      }
     },
     "quickEdit": {
       "title": "Quick Edit",

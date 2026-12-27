@@ -303,6 +303,9 @@ pub fn run() {
             commands::studio::studio_list_session_assets,
             commands::studio::studio_get_runtime_status,
             commands::studio::studio_unload_runtime,
+            commands::studio::studio_list_id_photo_presets,
+            commands::studio::studio_generate_id_photo,
+            commands::studio::studio_export_id_photo_sheet,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLoom desktop application");

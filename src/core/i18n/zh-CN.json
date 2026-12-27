@@ -573,6 +573,7 @@
       "inpaint": "局部标注",
       "outpaint": "图片扩展",
       "bgRemove": "一键抠图",
+      "cutoutAndIdPhoto": "抠图与证件照",
       "upscale": "超分放大",
       "quickEdit": "快修",
       "batch": "批量队列"
@@ -637,6 +638,37 @@
       "alignRight": "原图靠右（留左侧扩展）",
       "apply": "应用扩展",
       "t2iWarning": "当前仅安装纯文生图模型，扩边效果可能出现接缝或纹理偏差；建议安装 Qwen-Image-2.1 或 FLUX.2 获得无缝扩图体验。"
+    },
+    "idPhoto": {
+      "tabCutout": "一键抠图",
+      "tabIdPhoto": "证件照",
+      "cutoutHint": "使用本地 RMBG-1.4 自动分离主体并保留透明背景，不卸载常驻 LLM。",
+      "cutoutAction": "移除背景",
+      "presetLabel": "尺寸规格",
+      "sheetMeta": "4x6 冲印排版 · {{count}} 张（{{cols}}x{{rows}}）",
+      "bgLabel": "背景底色",
+      "bgCustom": "自定义背景色",
+      "framing": "构图微调",
+      "resetFraming": "重置",
+      "zoom": "缩放",
+      "offsetY": "上下位置",
+      "generateSingle": "生成证件照",
+      "exportSheet": "导出 4x6 冲印排版",
+      "privacyNote": "100% 本地处理，照片绝不上传云端。",
+      "presets": {
+        "tw_2inch_head": "2 寸大头照（身份证／护照）",
+        "tw_2inch_half": "2 寸半身照",
+        "tw_1inch": "1 寸照片",
+        "us_visa": "美签 / 印度签证（2x2 英寸）",
+        "resume": "简历标准照（宽松留白）"
+      },
+      "colors": {
+        "white": "纯白",
+        "lightBlue": "证件浅蓝",
+        "blue": "标准蓝",
+        "red": "正红",
+        "gray": "浅灰"
+      }
     },
     "quickEdit": {
       "title": "快修工具",

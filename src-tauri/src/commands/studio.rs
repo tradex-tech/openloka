@@ -2,10 +2,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use openloom_core::{
-    AppError, BackendKind, MirrorId, QuickEditOps, StudioAsset, StudioCatalogItem,
-    StudioCollection, StudioDownloadTask, StudioEditRequest, StudioEngineStatus,
-    StudioGenerateRequest, StudioMediaType, StudioModelRecord, StudioModelRole, StudioPromptMode,
-    StudioRemoteModelResult,
+    list_id_photo_presets, AppError, BackendKind, IdPhotoPresetSpec, IdPhotoRequest, MirrorId,
+    QuickEditOps, StudioAsset, StudioCatalogItem, StudioCollection, StudioDownloadTask,
+    StudioEditRequest, StudioEngineStatus, StudioGenerateRequest, StudioMediaType,
+    StudioModelRecord, StudioModelRole, StudioPromptMode, StudioRemoteModelResult,
 };
 use openloom_runtime::hardware::create_hardware_probe;
 use openloom_runtime::store::studio::StudioAssetFilter;
@@ -550,4 +550,37 @@ pub async fn studio_unload_runtime(
     let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state.studio.unload_runtime(&sink).await;
     Ok(())
+}
+
+#[tauri::command]
+pub fn studio_list_id_photo_presets() -> Vec<IdPhotoPresetSpec> {
+    list_id_photo_presets()
+}
+
+#[tauri::command]
+pub async fn studio_generate_id_photo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    asset_id: String,
+    request: IdPhotoRequest,
+) -> Result<String, AppError> {
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    Ok(state
+        .studio
+        .start_generate_id_photo(state.store.clone(), asset_id, request, sink)
+        .await)
+}
+
+#[tauri::command]
+pub async fn studio_export_id_photo_sheet(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    asset_id: String,
+    request: IdPhotoRequest,
+) -> Result<String, AppError> {
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    Ok(state
+        .studio
+        .start_export_id_photo_sheet(state.store.clone(), asset_id, request, sink)
+        .await)
 }

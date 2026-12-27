@@ -85,6 +85,14 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
         const created = createdList[0];
         if (created) {
           const wasEdit = get().promptMode === "edit" || get().activeTool !== "none";
+          const isPrintSheet = (() => {
+            try {
+              return JSON.parse(created.paramsJson)?.tool === "id_photo_sheet";
+            } catch {
+              return false;
+            }
+          })();
+          const shouldCompare = wasEdit && current !== null && !isPrintSheet;
           const nextSession = [...get().sessionAssets];
           for (const asset of createdList) {
             if (!nextSession.some((item) => item.id === asset.id)) {
@@ -98,8 +106,8 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
             sessionAssets: nextSession,
             compareBeforeAsset: wasEdit ? current : null,
             activeAsset: created,
-            compareEnabled: wasEdit && current !== null,
-            pendingEditDecision: wasEdit && current !== null,
+            compareEnabled: shouldCompare,
+            pendingEditDecision: shouldCompare,
             activeTool: "none",
             pendingMaskBase64: null,
             promptMode: wasEdit ? "edit" : "generate",
@@ -439,6 +447,48 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
           percent: 5,
           currentStep: 0,
           totalSteps: 1,
+        },
+      });
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
+  runGenerateIdPhoto: async (request) => {
+    const current = get().activeAsset;
+    if (!current) return;
+    try {
+      set({ lastError: null, noticeKey: null });
+      const jobId = await tauriClient.studioGenerateIdPhoto(current.id, request);
+      set({
+        activeJob: {
+          jobId,
+          phase: "preparing",
+          percent: 5,
+          currentStep: 0,
+          totalSteps: 2,
+          startedAtMs: Date.now(),
+        },
+      });
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
+  runExportIdPhotoSheet: async (request) => {
+    const current = get().activeAsset;
+    if (!current) return;
+    try {
+      set({ lastError: null, noticeKey: null });
+      const jobId = await tauriClient.studioExportIdPhotoSheet(current.id, request);
+      set({
+        activeJob: {
+          jobId,
+          phase: "preparing",
+          percent: 5,
+          currentStep: 0,
+          totalSteps: 2,
+          startedAtMs: Date.now(),
         },
       });
     } catch (err) {

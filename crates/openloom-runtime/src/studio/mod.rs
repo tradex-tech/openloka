@@ -1,6 +1,7 @@
 pub mod catalog;
 pub mod edit;
 pub mod generate;
+pub mod id_photo;
 pub mod image_ops;
 pub mod onnx_bg;
 pub mod onnx_erase;

@@ -6,7 +6,6 @@ interface EditToolbarProps {
   activeTool: StudioActiveTool;
   busy: boolean;
   onSelectTool: (tool: StudioActiveTool) => void;
-  onRemoveBackground: () => void;
   onOpenBatch: () => void;
 }
 
@@ -14,7 +13,6 @@ export function EditToolbar({
   activeTool,
   busy,
   onSelectTool,
-  onRemoveBackground,
   onOpenBatch,
 }: EditToolbarProps) {
   const { t } = useTranslation();
@@ -31,9 +29,7 @@ export function EditToolbar({
     const isActive = tool.kind === "panel" && activeTool === tool.id;
     const isDisabled = tool.id !== "batch" && busy;
     const onClick = () => {
-      if (tool.id === "bg_remove") {
-        onRemoveBackground();
-      } else if (tool.id === "batch") {
+      if (tool.id === "batch") {
         onOpenBatch();
       } else {
         onSelectTool(activeTool === tool.id ? "none" : tool.id);

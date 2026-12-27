@@ -22,18 +22,16 @@ import { ProgressBar } from "@/core/components/ProgressBar";
 import type {
   AppErrorPayload,
   OutpaintSpec,
-  QuickEditOps,
   StudioAsset,
   StudioCollection,
-  UpscalePreset,
 } from "@/core/types/ipc";
 import { CompareInspector } from "./CompareInspector";
 import { EditToolbar } from "./EditToolbar";
 import { formatElapsed, GeneratingStage } from "./GeneratingStage";
 import { MaskOverlay } from "./MaskOverlay";
 import { OutpaintOverlay } from "./OutpaintOverlay";
-import { QuickEditPopover } from "./QuickEditPopover";
-import { UpscaleSidePanel } from "./UpscaleSidePanel";
+import { StudioToolPanelHost } from "./StudioToolPanelHost";
+import { isSidePanelTool } from "./studioToolRegistry";
 import {
   CHECKERBOARD_STYLE,
   copyImageUrlToClipboard,
@@ -68,10 +66,6 @@ interface StudioCanvasProps {
   onSelectTool: (tool: StudioActiveTool) => void;
   onExitAnnotate: () => void;
   onMaskChange: (mask: string | null) => void;
-  onRemoveBackground: () => void;
-  onEraseObject: (maskBase64: string) => void;
-  onUpscale: (scale: 2 | 4, preset: UpscalePreset) => void;
-  onQuickEdit: (ops: QuickEditOps) => Promise<void>;
   onOutpaintSpecChange: (spec: OutpaintSpec) => void;
   onApplyOutpaint: (spec: OutpaintSpec) => void;
   onToggleCompare: () => void;
@@ -292,7 +286,6 @@ export function StudioCanvas(props: StudioCanvasProps) {
             activeTool={props.activeTool}
             busy={busy}
             onSelectTool={props.onSelectTool}
-            onRemoveBackground={props.onRemoveBackground}
             onOpenBatch={props.onOpenBatch}
           />
 
@@ -320,7 +313,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 onApply={props.onApplyOutpaint}
                 onExit={() => props.onSelectTool("none")}
               />
-            ) : props.activeTool === "upscale" || props.activeTool === "quick_edit" ? (
+            ) : isSidePanelTool(props.activeTool) ? (
               <div className="flex h-full min-h-0 w-full items-stretch gap-3">
                 <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
                   <img
@@ -336,23 +329,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
                     className="max-h-full max-w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] object-contain"
                   />
                 </div>
-                {props.activeTool === "upscale" ? (
-                  <UpscaleSidePanel
-                    asset={props.activeAsset}
-                    busy={busy}
-                    onApply={(scale, preset) => {
-                      props.onSelectTool("none");
-                      props.onUpscale(scale, preset);
-                    }}
-                    onClose={() => props.onSelectTool("none")}
-                  />
-                ) : (
-                  <QuickEditPopover
-                    asset={props.activeAsset}
-                    onApply={props.onQuickEdit}
-                    onClose={() => props.onSelectTool("none")}
-                  />
-                )}
+                <StudioToolPanelHost activeTool={props.activeTool} asset={props.activeAsset} />
               </div>
             ) : props.compareEnabled && props.compareBeforeAsset && beforeUrl ? (
               <CompareInspector
