@@ -1,5 +1,8 @@
 import type { NavId } from "@/app/navRegistry";
 import type { StudioAsset, StudioModelRecord, StudioSession } from "@/core/types/ipc";
+import { useChatStore } from "@/features/chat/useChatStore";
+import { useMcpStore } from "@/features/mcp/useMcpStore";
+import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
 import { useAppStore } from "@/features/settings/useAppStore";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { useStudioStore, type StudioActiveTool } from "@/features/studio/useStudioStore";
@@ -143,6 +146,141 @@ export function applyDevPreviewIfRequested(
   const isEmpty = state === "empty";
   const isCompare = state === "compare";
   const isIdPhoto = state === "id_photo";
+  const isVlmMcp = tab === "chat" && state === "vlm_mcp";
+
+  if (tab === "settings" || isVlmMcp) {
+    useMcpStore.setState({
+      servers: [
+        {
+          id: "preview-mcp-calc",
+          name: "Local Math & Files",
+          command: "node",
+          args: ["scripts/mcp-math.mjs"],
+          env: {},
+          enabled: true,
+          autoApprove: false,
+        },
+      ],
+      statuses: [
+        {
+          id: "preview-mcp-calc",
+          name: "Local Math & Files",
+          connected: true,
+          enabled: true,
+          toolCount: 2,
+          lastError: null,
+        },
+      ],
+      tools: [
+        {
+          serverId: "preview-mcp-calc",
+          serverName: "Local Math & Files",
+          name: "sum_numbers",
+          qualifiedName: "mcp__preview-mcp-calc__sum_numbers",
+          description: "Adds two numbers accurately via local Node.js MCP server.",
+          inputSchemaJson: JSON.stringify({
+            type: "object",
+            properties: { a: { type: "number" }, b: { type: "number" } },
+            required: ["a", "b"],
+          }),
+        },
+      ],
+      pendingApprovals: isVlmMcp
+        ? [
+            {
+              approvalId: "preview-approval-1",
+              requestId: "preview-req-1",
+              serverId: "preview-mcp-calc",
+              serverName: "Local Math & Files",
+              toolName: "sum_numbers",
+              argumentsJson: JSON.stringify({ a: 17, b: 25 }),
+            },
+          ]
+        : [],
+    });
+  }
+
+  if (isVlmMcp) {
+    useRuntimeStore.setState({
+      status: {
+        state: "running",
+        activeModelId: "preview-qwen3vl",
+        activeModelName: "Qwen3VL-8B-Instruct (Q4_K_M)",
+        activeEngineId: "llama-vulkan-b13638",
+        activeProfile: null,
+        plan: null,
+        lastError: null,
+        idleSecondsRemaining: null,
+        supportsVision: true,
+      },
+    });
+    useChatStore.setState({
+      conversations: [
+        {
+          id: "preview-conv-vlm",
+          projectId: null,
+          title: "VLM + MCP Preview",
+          modelId: "preview-qwen3vl",
+          systemPrompt: null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ],
+      activeConversationId: "preview-conv-vlm",
+      messages: [
+        {
+          id: "preview-msg-u1",
+          conversationId: "preview-conv-vlm",
+          role: "user",
+          content: "Describe this image and compute 17 + 25 using the local MCP tool.",
+          thinkingContent: null,
+          modelId: "preview-qwen3vl",
+          metrics: null,
+          attachments: [
+            {
+              dataUrl: SAMPLE_DATA_URL,
+              mimeType: "image/svg+xml",
+              name: "sunset-study.svg",
+            },
+          ],
+          createdAt: Date.now() - 5000,
+        },
+        {
+          id: "preview-msg-a1",
+          conversationId: "preview-conv-vlm",
+          role: "assistant",
+          content: "I see a minimalist sunset mountain landscape with a warm amber glow. Requesting `sum_numbers` to calculate 17 + 25.",
+          thinkingContent: null,
+          modelId: "preview-qwen3vl",
+          metrics: {
+            ttftMs: 420,
+            durationMs: 1650,
+            promptTokens: 312,
+            completionTokens: 28,
+            promptTokensPerSec: 742.5,
+            tokensPerSec: 22.4,
+            peakVramMb: 6120,
+            peakRamMb: 12480,
+          },
+          attachments: [],
+          createdAt: Date.now() - 2000,
+        },
+      ],
+      streamingRequestId: "preview-req-1",
+      streamingContent: "",
+      streamingThinking: "",
+      streamingToolEvents: [
+        {
+          serverName: "Local Math & Files",
+          toolName: "sum_numbers",
+          argumentsJson: "{\"a\":17,\"b\":25}",
+          resultText: "42",
+          isError: false,
+          approved: true,
+        },
+      ],
+    });
+  }
   const toolParam = params.get("tool");
   const tool: StudioActiveTool =
     toolParam === "ocr" || toolParam === "upscale" || toolParam === "retouch" || toolParam === "annotate"

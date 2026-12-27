@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use openloom_core::profiles::match_model_profile;
 use openloom_core::{
-    AppError, Conversation, MessageRecord, ModelProfile, Project, SamplingOverrides,
+    AppError, ChatImageAttachment, Conversation, MessageRecord, ModelProfile, Project,
+    SamplingOverrides,
 };
 use tauri::{AppHandle, State};
 
@@ -132,6 +133,7 @@ pub async fn send_chat_message(
     conversation_id: String,
     content: String,
     sampling_overrides: Option<SamplingOverrides>,
+    images: Option<Vec<ChatImageAttachment>>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<String, AppError> {
@@ -144,6 +146,8 @@ pub async fn send_chat_message(
             conversation_id,
             content,
             sampling_overrides,
+            images,
+            Some(state.mcp.clone()),
             sink,
         )
         .await
@@ -170,6 +174,8 @@ pub async fn regenerate_last_message(
             conversation_id,
             prompt,
             sampling_overrides,
+            None,
+            Some(state.mcp.clone()),
             sink,
         )
         .await

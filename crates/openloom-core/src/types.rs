@@ -313,6 +313,8 @@ pub struct PlanOverrides {
     pub moe_cache_mib: Option<u32>,
     #[serde(default)]
     pub load_mode: Option<String>,
+    #[serde(default)]
+    pub mmproj_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -378,6 +380,8 @@ pub struct LaunchPlan {
     pub kv_cache_type_v: Option<KvCacheType>,
     #[serde(default)]
     pub load_mode: Option<String>,
+    #[serde(default)]
+    pub mmproj_path: Option<String>,
     pub cli_args: Vec<String>,
 }
 
@@ -556,6 +560,8 @@ pub struct RuntimeStatus {
     pub last_error: Option<AppErrorPayload>,
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub idle_seconds_remaining: Option<u64>,
+    #[serde(default)]
+    pub supports_vision: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -700,6 +706,8 @@ pub struct MessageRecord {
     pub thinking_content: Option<String>,
     pub model_id: Option<String>,
     pub metrics: Option<ChatMetrics>,
+    #[serde(default)]
+    pub attachments: Vec<crate::vision::ChatImageAttachment>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub created_at: i64,
 }

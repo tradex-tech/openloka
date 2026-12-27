@@ -23,6 +23,7 @@ const INITIAL_STATUS: RuntimeStatus = {
   plan: null,
   lastError: null,
   idleSecondsRemaining: null,
+  supportsVision: false,
 };
 
 const INITIAL_STUDIO_STATUS: StudioRuntimeStatus = {

@@ -1,7 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Copy, RotateCcw, Trash2 } from "lucide-react";
-import type { ChatMetrics, MessageRole } from "@/core/types/ipc";
+import { Check, ChevronDown, ChevronRight, Copy, RotateCcw, Trash2, Wrench } from "lucide-react";
+import type {
+  ChatImageAttachment,
+  ChatMetrics,
+  McpToolCallRecord,
+  MessageRole,
+} from "@/core/types/ipc";
 import { CodeBlock } from "./CodeBlock";
 import { PerfBadge } from "./PerfBadge";
 import { ThinkingBlock } from "./ThinkingBlock";
@@ -12,6 +17,8 @@ interface MessageBubbleProps {
   content: string;
   thinkingContent?: string | null;
   metrics?: ChatMetrics | null;
+  attachments?: ChatImageAttachment[];
+  toolEvents?: McpToolCallRecord[];
   streaming?: boolean;
   canRegenerate?: boolean;
   onRegenerate?: () => void;
@@ -153,11 +160,66 @@ function renderBlock(block: MarkdownBlock, idx: number): ReactNode {
   }
 }
 
+function ToolEventPill({ record }: { record: McpToolCallRecord }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const badgeColor = !record.approved
+    ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+    : record.isError
+      ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  const statusLabel = !record.approved
+    ? t("chat.mcpToolDenied")
+    : record.isError
+      ? t("chat.mcpToolError")
+      : t("chat.mcpToolOk");
+
+  return (
+    <div className="mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left cursor-pointer hover:bg-[var(--bg-muted)]/60 rounded-xl"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {expanded ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+          )}
+          <Wrench className="h-3 w-3 shrink-0 text-[var(--accent)]" />
+          <span className="truncate text-[var(--text-muted)]">{record.serverName} /</span>
+          <span className="truncate font-mono font-medium text-[var(--text-primary)]">
+            {record.toolName}
+          </span>
+        </div>
+        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${badgeColor}`}>
+          {statusLabel}
+        </span>
+      </button>
+      {expanded && (
+        <div className="space-y-1.5 border-t border-[var(--border-subtle)] px-3 py-2 font-mono text-[11px]">
+          <div className="text-[var(--text-muted)]">{t("chat.mcpToolArgs")}</div>
+          <pre className="max-h-24 overflow-auto rounded-lg bg-[var(--bg-canvas)] p-2 text-[var(--text-secondary)]">
+            {record.argumentsJson}
+          </pre>
+          <div className="text-[var(--text-muted)]">{t("chat.mcpToolResult")}</div>
+          <pre className="max-h-32 overflow-auto rounded-lg bg-[var(--bg-canvas)] p-2 text-[var(--text-primary)] whitespace-pre-wrap break-words">
+            {record.resultText}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MessageBubble({
   role,
   content,
   thinkingContent,
   metrics,
+  attachments,
+  toolEvents,
   streaming = false,
   canRegenerate = false,
   onRegenerate,
@@ -177,9 +239,23 @@ export function MessageBubble({
   if (isUser) {
     return (
       <div className="group flex flex-col items-end">
-        <div className="max-w-[82%] rounded-2xl rounded-tr-sm border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-4 py-2.5 text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap break-words">
-          {content}
-        </div>
+        {attachments && attachments.length > 0 && (
+          <div className="mb-1.5 flex max-w-[82%] flex-wrap justify-end gap-1.5">
+            {attachments.map((att, i) => (
+              <img
+                key={i}
+                src={att.dataUrl}
+                alt={att.name ?? `attachment-${i + 1}`}
+                className="h-24 w-24 rounded-xl border border-[var(--border-subtle)] object-cover bg-[var(--bg-surface)]"
+              />
+            ))}
+          </div>
+        )}
+        {content && (
+          <div className="max-w-[82%] rounded-2xl rounded-tr-sm border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-4 py-2.5 text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap break-words">
+            {content}
+          </div>
+        )}
         {!streaming && (
           <div className="mt-1 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
             <button
@@ -215,6 +291,13 @@ export function MessageBubble({
   return (
     <div className="group flex w-full flex-col items-start">
       <div className="w-full text-[14.5px] leading-relaxed text-[var(--text-primary)]">
+        {toolEvents && toolEvents.length > 0 && (
+          <div className="mb-1.5">
+            {toolEvents.map((ev, i) => (
+              <ToolEventPill key={`${ev.serverName}-${ev.toolName}-${i}`} record={ev} />
+            ))}
+          </div>
+        )}
         {thinkingContent && (
           <ThinkingBlock thinking={thinkingContent} streaming={streaming && !content} />
         )}

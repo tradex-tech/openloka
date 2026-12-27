@@ -2,4 +2,4 @@
 import type { BackendKind } from "./BackendKind";
 import type { KvCacheType } from "./KvCacheType";
 
-export type PlanOverrides = { backend: BackendKind | null, contextLength: number | null, gpuLayers: number | null, nCpuMoe: number | null | null, cpuMoeAll: boolean | null, flashAttention: boolean | null, kvCacheType: KvCacheType | null, threads: number | null, threadsBatch: number | null, batchSize: number | null, ubatchSize: number | null, draftModelPath: string | null, specType: string | null, specDraftNMax: number | null, moeCacheMib: number | null, loadMode: string | null, };
+export type PlanOverrides = { backend: BackendKind | null, contextLength: number | null, gpuLayers: number | null, nCpuMoe: number | null | null, cpuMoeAll: boolean | null, flashAttention: boolean | null, kvCacheType: KvCacheType | null, threads: number | null, threadsBatch: number | null, batchSize: number | null, ubatchSize: number | null, draftModelPath: string | null, specType: string | null, specDraftNMax: number | null, moeCacheMib: number | null, loadMode: string | null, mmprojPath: string | null, };

@@ -104,6 +104,15 @@ pub fn build_llama_cli_args(
         args.push("--load-mode".to_string());
         args.push(lm.to_string());
     }
+    if let Some(mmproj) = plan
+        .mmproj_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--mmproj".to_string());
+        args.push(mmproj.to_string());
+    }
     // Modern llama.cpp (b13638+) uses `--load-mode auto` (mmap by default) and removed `--mmap`.
     let _ = plan.mmap;
     args.push("--no-webui".to_string());
@@ -501,6 +510,11 @@ pub fn compute_launch_plan(
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or(default_load_mode);
+    let mmproj_path = overrides
+        .and_then(|o| o.mmproj_path.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let draft_model_path = overrides
         .and_then(|o| o.draft_model_path.as_deref())
         .map(str::trim)
@@ -576,6 +590,7 @@ pub fn compute_launch_plan(
         tensor_overrides,
         kv_cache_type_v: effective_ctv,
         load_mode,
+        mmproj_path,
         cli_args: Vec::new(),
     };
     plan.cli_args = build_llama_cli_args(&plan, &meta.file_path, "127.0.0.1", DEFAULT_INTERNAL_PORT);

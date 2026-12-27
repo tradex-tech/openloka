@@ -333,16 +333,44 @@ impl RuntimeController {
             return Err(err);
         }
         let mut plan = compute_launch_plan(hw, &meta, overrides);
+        // Auto-pair sibling `mmproj*.gguf` projector if caller did not explicitly specify one.
+        if plan.mmproj_path.is_none() {
+            if let Some(parent_dir) = Path::new(&model.path).parent() {
+                if let Ok(entries) = std::fs::read_dir(parent_dir) {
+                    let siblings: Vec<String> = entries
+                        .flatten()
+                        .filter_map(|e| e.file_name().into_string().ok())
+                        .collect();
+                    let model_fname = Path::new(&model.path)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(&model.path);
+                    if let Some(matched) =
+                        openloom_core::vision::match_mmproj_candidate(model_fname, &siblings)
+                    {
+                        let mmproj_full = parent_dir.join(matched);
+                        if mmproj_full.exists() {
+                            plan.mmproj_path = Some(mmproj_full.to_string_lossy().into_owned());
+                            tracing::info!(
+                                model = %model.display_name,
+                                mmproj = ?plan.mmproj_path,
+                                "Auto-paired multimodal projector (mmproj)"
+                            );
+                        }
+                    }
+                }
+            }
+        }
         let slot_dir = crate::store::resolve_slot_cache_dir();
         if std::fs::create_dir_all(&slot_dir).is_ok() {
             plan.slot_save_path = Some(slot_dir.to_string_lossy().to_string());
-            plan.cli_args = openloom_core::planner::build_llama_cli_args(
-                &plan,
-                &model.path,
-                "127.0.0.1",
-                self.internal_port,
-            );
         }
+        plan.cli_args = openloom_core::planner::build_llama_cli_args(
+            &plan,
+            &model.path,
+            "127.0.0.1",
+            self.internal_port,
+        );
         if plan.memory_tier_mode == Some(MemoryTierMode::NvmeStretchMoE) {
             let warmed = crate::engine::moe_guard::prefetch_model_hot_prefix(
                 Path::new(&model.path),
@@ -370,6 +398,7 @@ impl RuntimeController {
             st.active_engine_id = Some(engine_rec.id.clone());
             st.active_profile = Some(profile.clone());
             st.plan = Some(plan.clone());
+            st.supports_vision = plan.mmproj_path.is_some();
             st.last_error = None;
         }
         emit_status(&sink, &self.get_status().await);
@@ -396,6 +425,7 @@ impl RuntimeController {
                 self.touch_activity().await;
                 let mut st = self.status.lock().await;
                 st.state = RuntimeStateKind::Running;
+                st.supports_vision = final_plan.mmproj_path.is_some();
                 st.plan = Some(final_plan);
                 st.last_error = None;
                 let snapshot = st.clone();
@@ -553,6 +583,7 @@ fn idle_status() -> RuntimeStatus {
         plan: None,
         last_error: None,
         idle_seconds_remaining: None,
+        supports_vision: false,
     }
 }
 

@@ -9,6 +9,7 @@ import { OpenLoomLogo } from "@/core/components/OpenLoomLogo";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type { DualBrainConfig, DualBrainMode, MirrorId, ModelRecord } from "@/core/types/ipc";
+import { McpSettingsCard } from "@/features/mcp/McpSettingsCard";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { useAppStore, type LanguageSetting, type ThemeMode } from "./useAppStore";
 
@@ -421,6 +422,8 @@ export function SettingsPage() {
         </div>
       </Card>
 
+      <McpSettingsCard />
+
       <Card className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 className="text-sm font-semibold">{t("settings.logsTitle")}</h3>
@@ -449,7 +452,7 @@ export function SettingsPage() {
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   {t("settings.aboutTitle")}
                 </h3>
-                <Badge className="font-mono">v0.2.3</Badge>
+                <Badge className="font-mono">v0.2.4</Badge>
                 <Badge>Apache-2.0</Badge>
               </div>
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">

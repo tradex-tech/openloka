@@ -7,8 +7,8 @@ use openloom_runtime::engine::manager::EngineManager;
 use openloom_runtime::hub::downloader::DownloadManager;
 use openloom_runtime::store::resolve_db_path;
 use openloom_runtime::{
-    init_logging, ActiveProcessSlot, ChatService, GatewayServer, RuntimeController, Store,
-    StudioService,
+    init_logging, ActiveProcessSlot, ChatService, GatewayServer, McpManager, RuntimeController,
+    Store, StudioService,
 };
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -27,6 +27,7 @@ pub struct AppState {
     pub gateway: GatewayServer,
     pub chat: ChatService,
     pub studio: StudioService,
+    pub mcp: Arc<McpManager>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -57,6 +58,8 @@ pub fn run() {
     let gateway = GatewayServer::new(store.clone(), runtime.clone());
     let chat = ChatService::new();
     let studio = StudioService::new();
+    let mcp = Arc::new(McpManager::new());
+    let mcp_exit = Arc::clone(&mcp);
     let downloader = DownloadManager::new();
 
     let gateway_setup = gateway.clone();
@@ -77,6 +80,7 @@ pub fn run() {
         gateway,
         chat,
         studio,
+        mcp,
     };
 
     let app = tauri::Builder::default()
@@ -313,12 +317,22 @@ pub fn run() {
             commands::studio::studio_export_id_photo_sheet,
             commands::studio::studio_run_ocr,
             commands::studio::studio_restore_faces,
+            // MCP
+            commands::mcp::mcp_list_servers,
+            commands::mcp::mcp_upsert_server,
+            commands::mcp::mcp_delete_server,
+            commands::mcp::mcp_connect_server,
+            commands::mcp::mcp_disconnect_server,
+            commands::mcp::mcp_list_statuses,
+            commands::mcp::mcp_list_tools,
+            commands::mcp::mcp_resolve_tool_approval,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLoom desktop application");
 
     app.run(move |_app_handle, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+            tauri::async_runtime::block_on(mcp_exit.disconnect_all());
             studio_exit.sd_server().kill_sync();
             exit_slot.kill_blocking();
         }

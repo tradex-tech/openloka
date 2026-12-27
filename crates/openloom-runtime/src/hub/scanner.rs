@@ -43,7 +43,7 @@ pub fn scan_custom_directory(
         if !file_name.to_ascii_lowercase().ends_with(".gguf") {
             continue;
         }
-        if is_non_first_shard(file_name) {
+        if is_non_first_shard(file_name) || openloom_core::vision::is_mmproj_filename(file_name) {
             skipped += 1;
             continue;
         }

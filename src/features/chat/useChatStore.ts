@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type {
+  ChatImageAttachment,
   ChatMetrics,
   Conversation,
+  McpToolCallRecord,
   MessageRecord,
   Project,
   SamplingOverrides,
@@ -12,6 +14,11 @@ interface ChatTokenEvent {
   requestId: string;
   deltaContent: string;
   deltaThinking: string;
+}
+
+interface ChatToolEvent {
+  requestId: string;
+  record: McpToolCallRecord;
 }
 
 interface ChatDoneEvent {
@@ -33,6 +40,7 @@ interface ChatStoreState {
   streamingRequestId: string | null;
   streamingContent: string;
   streamingThinking: string;
+  streamingToolEvents: McpToolCallRecord[];
   samplingOverrides: SamplingOverrides;
   error: string | null;
   setSamplingOverrides: (next: SamplingOverrides) => void;
@@ -60,7 +68,7 @@ interface ChatStoreState {
   ) => Promise<void>;
   deleteConversation: (id: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
-  sendMessage: (content: string) => Promise<void>;
+  sendMessage: (content: string, images?: ChatImageAttachment[]) => Promise<void>;
   regenerateLast: () => Promise<void>;
   abort: () => Promise<void>;
   initListeners: () => Promise<() => void>;
@@ -74,6 +82,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   streamingRequestId: null,
   streamingContent: "",
   streamingThinking: "",
+  streamingToolEvents: [],
   samplingOverrides: {},
   error: null,
 
@@ -218,13 +227,14 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     }
   },
 
-  sendMessage: async (content) => {
+  sendMessage: async (content, images) => {
     const trimmed = content.trim();
-    if (!trimmed || get().streamingRequestId) return;
+    const safeImages = images ?? [];
+    if ((!trimmed && safeImages.length === 0) || get().streamingRequestId) return;
 
     let convId = get().activeConversationId;
     if (!convId) {
-      const created = await get().createConversation(trimmed.slice(0, 42));
+      const created = await get().createConversation((trimmed || "Image Chat").slice(0, 42));
       if (!created) return;
       convId = created.id;
     }
@@ -237,12 +247,14 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       thinkingContent: null,
       modelId: null,
       metrics: null,
+      attachments: safeImages,
       createdAt: Date.now(),
     };
     set((s) => ({
       messages: [...s.messages, tempUserMsg],
       streamingContent: "",
       streamingThinking: "",
+      streamingToolEvents: [],
       error: null,
     }));
 
@@ -253,6 +265,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         convId,
         trimmed,
         hasOv ? ov : undefined,
+        safeImages.length > 0 ? safeImages : undefined,
       );
       set({ streamingRequestId: requestId });
       // Refresh conversation list in case backend auto-titled "New Chat".
@@ -320,6 +333,12 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         rafId = window.requestAnimationFrame(flushPending);
       }
     });
+    const unTool = await tauriClient.listen<ChatToolEvent>("chat://tool-event", (evt) => {
+      if (evt.requestId !== get().streamingRequestId) return;
+      set((s) => ({
+        streamingToolEvents: [...s.streamingToolEvents, evt.record],
+      }));
+    });
     const unDone = await tauriClient.listen<ChatDoneEvent>("chat://done", (evt) => {
       if (evt.requestId !== get().streamingRequestId) return;
       if (rafId !== null) {
@@ -333,6 +352,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         streamingRequestId: null,
         streamingContent: "",
         streamingThinking: "",
+        streamingToolEvents: [],
       });
       if (convId) {
         void get().selectConversation(convId);
@@ -350,6 +370,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         streamingRequestId: null,
         streamingContent: "",
         streamingThinking: "",
+        streamingToolEvents: [],
         error: evt.error.code,
       });
     });
@@ -358,6 +379,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         window.cancelAnimationFrame(rafId);
       }
       unToken();
+      unTool();
       unDone();
       unErr();
     };

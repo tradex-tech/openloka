@@ -305,6 +305,8 @@ async fn live_intel_arc_e2e_verification() {
             conv.id.clone(),
             "Write a concise 3-sentence explanation of Rust ownership.".to_string(),
             None,
+            None,
+            None,
             sink_dyn.clone(),
         )
         .await

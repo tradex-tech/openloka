@@ -4,4 +4,4 @@ import type { LaunchPlan } from "./LaunchPlan";
 import type { ModelProfile } from "./ModelProfile";
 import type { RuntimeStateKind } from "./RuntimeStateKind";
 
-export type RuntimeStatus = { state: RuntimeStateKind, activeModelId: string | null, activeModelName: string | null, activeEngineId: string | null, activeProfile: ModelProfile | null, plan: LaunchPlan | null, lastError: AppErrorPayload | null, idleSecondsRemaining: number | null, };
+export type RuntimeStatus = { state: RuntimeStateKind, activeModelId: string | null, activeModelName: string | null, activeEngineId: string | null, activeProfile: ModelProfile | null, plan: LaunchPlan | null, lastError: AppErrorPayload | null, idleSecondsRemaining: number | null, supportsVision: boolean, };

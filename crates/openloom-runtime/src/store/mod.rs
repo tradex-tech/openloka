@@ -1,5 +1,6 @@
 pub mod chat;
 pub mod engines;
+pub mod mcp;
 pub mod models;
 pub mod settings;
 pub mod studio;
@@ -35,6 +36,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         5,
         "0005_large_model_routing",
         include_str!("migrations/0005_large_model_routing.sql"),
+    ),
+    (
+        6,
+        "0006_vlm_and_mcp",
+        include_str!("migrations/0006_vlm_and_mcp.sql"),
     ),
 ];
 
@@ -250,7 +256,7 @@ mod tests {
                     .map_err(|e| AppError::Database(e.to_string()))
             })
             .unwrap();
-        assert_eq!(mig_count, 5);
+        assert_eq!(mig_count, 6);
 
         drop(s2);
         let _ = fs::remove_dir_all(&dir);

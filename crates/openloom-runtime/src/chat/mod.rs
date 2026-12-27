@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use futures_util::StreamExt;
 use openloom_core::profiles::{match_model_profile, strip_history_thinking};
 use openloom_core::{
-    AppError, BackendKind, BenchmarkResult, ChatMetrics, MessageRole, ModelProfile,
-    SamplingOverrides,
+    AppError, BackendKind, BenchmarkResult, ChatImageAttachment, ChatMetrics, MessageRole,
+    ModelProfile, SamplingOverrides,
 };
 use serde_json::{json, Value};
 use sysinfo::System;
@@ -16,10 +16,105 @@ use uuid::Uuid;
 use crate::engine::controller::RuntimeController;
 use crate::events::EventSink;
 use crate::hardware::query_primary_gpu_vram_usage;
+use crate::mcp::McpManager;
 use crate::store::Store;
 
 const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
+const MAX_IMAGES_PER_MESSAGE: usize = 4;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_MCP_ROUNDS: usize = 5;
 const BENCHMARK_PROMPT: &str = "Write a concise Rust function that computes the Fibonacci sequence iteratively with overflow checking, explain its time and space complexity in two bullet points, and provide one unit test verifying the first ten values.";
+
+#[derive(Debug, Default, Clone)]
+struct PendingToolCall {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+fn validate_chat_images(images: &[ChatImageAttachment]) -> Result<(), AppError> {
+    if images.len() > MAX_IMAGES_PER_MESSAGE {
+        return Err(AppError::InvalidArgument(format!(
+            "At most {MAX_IMAGES_PER_MESSAGE} images can be attached per message"
+        )));
+    }
+    for img in images {
+        let url = img.data_url.trim();
+        if !url.starts_with("data:image/") {
+            return Err(AppError::InvalidArgument(
+                "Image attachments must use a valid image data URL".to_string(),
+            ));
+        }
+        let approx_bytes = if let Some((_, b64)) = url.split_once(";base64,") {
+            (b64.len() * 3) / 4
+        } else {
+            url.len()
+        };
+        if approx_bytes > MAX_IMAGE_BYTES {
+            return Err(AppError::InvalidArgument(
+                "Image attachment exceeds the 8 MiB limit".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn build_openai_message_content(
+    text: &str,
+    attachments: &[ChatImageAttachment],
+    supports_vision: bool,
+) -> Value {
+    if !supports_vision || attachments.is_empty() {
+        return json!(text);
+    }
+    let mut parts = Vec::with_capacity(attachments.len() + 1);
+    parts.push(json!({ "type": "text", "text": text }));
+    for att in attachments {
+        parts.push(json!({
+            "type": "image_url",
+            "image_url": { "url": att.data_url },
+        }));
+    }
+    Value::Array(parts)
+}
+
+fn merge_tool_call_delta(acc: &mut HashMap<usize, PendingToolCall>, delta_calls: &[Value]) {
+    for item in delta_calls {
+        let idx = item.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let entry = acc.entry(idx).or_default();
+        if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+            if !id.is_empty() {
+                entry.id = id.to_string();
+            }
+        }
+        if let Some(func) = item.get("function") {
+            if let Some(name) = func.get("name").and_then(|v| v.as_str()) {
+                entry.name.push_str(name);
+            }
+            if let Some(args) = func.get("arguments").and_then(|v| v.as_str()) {
+                entry.arguments.push_str(args);
+            }
+        }
+    }
+}
+
+fn build_openai_tools_payload(tools: &[openloom_core::McpToolInfo]) -> Vec<Value> {
+    tools
+        .iter()
+        .map(|tool| {
+            let params: Value = serde_json::from_str(&tool.input_schema_json)
+                .unwrap_or_else(|_| json!({ "type": "object", "properties": {} }));
+            json!({
+                "type": "function",
+                "function": {
+                    "name": tool.qualified_name,
+                    "description": tool.description,
+                    "parameters": params,
+                }
+            })
+        })
+        .collect()
+}
 
 /// Incrementally splits `<think>...</think>` tags across arbitrary streaming chunk boundaries.
 #[derive(Debug, Default)]
@@ -358,6 +453,7 @@ impl ChatService {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn send_chat_message(
         &self,
         store: Store,
@@ -365,6 +461,8 @@ impl ChatService {
         conversation_id: String,
         user_content: String,
         sampling_overrides: Option<SamplingOverrides>,
+        images: Option<Vec<ChatImageAttachment>>,
+        mcp: Option<Arc<McpManager>>,
         sink: Arc<dyn EventSink>,
     ) -> Result<String, AppError> {
         let conv = store.get_conversation(&conversation_id)?;
@@ -374,7 +472,13 @@ impl ChatService {
             ));
         };
 
+        let clean_images = images.unwrap_or_default();
+        if !clean_images.is_empty() {
+            validate_chat_images(&clean_images)?;
+        }
+
         let status = runtime.get_status().await;
+        let supports_vision = status.supports_vision;
         let active_model_id = status.active_model_id.clone();
         let active_model_name = status
             .active_model_name
@@ -394,13 +498,14 @@ impl ChatService {
         }
 
         // Persist user message before building prompt history.
-        store.insert_message(
+        store.insert_message_with_attachments(
             &conversation_id,
             MessageRole::User,
             &user_content,
             None,
             active_model_id.as_deref(),
             None,
+            &clean_images,
         )?;
 
         let history = store.get_messages(&conversation_id)?;
@@ -426,30 +531,32 @@ impl ChatService {
             } else {
                 msg.content.clone()
             };
+            let formatted = if msg.role == MessageRole::User {
+                build_openai_message_content(&content, &msg.attachments, supports_vision)
+            } else {
+                json!(content)
+            };
             messages.push(json!({
                 "role": msg.role.as_str(),
-                "content": content,
+                "content": formatted,
             }));
         }
 
-        let mut payload = json!({
-            "model": active_model_name,
-            "messages": messages,
-            "stream": true,
-            "stream_options": { "include_usage": true },
-            "temperature": profile.temperature,
-            "top_p": profile.top_p,
-            "top_k": profile.top_k,
-            "min_p": profile.min_p,
-            "repeat_penalty": profile.repeat_penalty,
-        });
-        if let Some(max_tok) = sampling_overrides
+        let mcp_tools = if let Some(ref mgr) = mcp {
+            mgr.list_all_tools().await
+        } else {
+            Vec::new()
+        };
+        let openai_tools = if !mcp_tools.is_empty() {
+            Some(build_openai_tools_payload(&mcp_tools))
+        } else {
+            None
+        };
+
+        let max_tokens_opt = sampling_overrides
             .as_ref()
             .and_then(|o| o.max_tokens)
-            .filter(|&n| n > 0)
-        {
-            payload["max_tokens"] = json!(max_tok);
-        }
+            .filter(|&n| n > 0);
 
         let request_id = Uuid::new_v4().to_string();
         let (abort_tx, mut abort_rx) = watch::channel(false);
@@ -479,135 +586,237 @@ impl ChatService {
             sample_memory(&mut sys, &mut peak_ram_mb, &mut peak_vram_mb);
             let mut last_sample = Instant::now();
 
-            let resp_res = client
-                .post(format!("{base_url}/v1/chat/completions"))
-                .json(&payload)
-                .send()
-                .await;
-
-            let resp = match resp_res {
-                Ok(r) if r.status().is_success() => r,
-                Ok(r) => {
-                    let msg = format!("Upstream engine returned HTTP {}", r.status());
-                    emit_chat_error(&sink, &req_id_task, AppError::Network(msg));
-                    aborts_map.lock().await.remove(&req_id_task);
-                    return;
-                }
-                Err(e) => {
-                    emit_chat_error(&sink, &req_id_task, AppError::Network(e.to_string()));
-                    aborts_map.lock().await.remove(&req_id_task);
-                    return;
-                }
-            };
-
-            let mut stream = resp.bytes_stream();
-            let mut buffer = String::new();
             let mut aborted = false;
 
-            'stream_loop: loop {
-                tokio::select! {
-                    _ = abort_rx.changed() => {
-                        if *abort_rx.borrow() {
-                            aborted = true;
-                            break 'stream_loop;
-                        }
-                    }
-                    maybe_chunk = stream.next() => {
-                        match maybe_chunk {
-                            Some(Ok(bytes)) => {
-                                buffer.push_str(&String::from_utf8_lossy(&bytes));
-                                while let Some(pos) = buffer.find('\n') {
-                                    let line = buffer[..pos].trim().to_string();
-                                    buffer.drain(..=pos);
-                                    let Some(data_raw) = line.strip_prefix("data:") else {
-                                        continue;
-                                    };
-                                    let data_str = data_raw.trim();
-                                    if data_str == "[DONE]" {
-                                        break 'stream_loop;
-                                    }
-                                    let Ok(val) = serde_json::from_str::<Value>(data_str) else {
-                                        continue;
-                                    };
-                                    timings.update_from_json(&val);
-                                    if let Some(u) = val.get("usage") {
-                                        if let Some(pt) = u.get("prompt_tokens").and_then(|v| v.as_u64()) {
-                                            prompt_tokens = pt as u32;
-                                        }
-                                        if let Some(ct) = u.get("completion_tokens").and_then(|v| v.as_u64()) {
-                                            completion_tokens = ct as u32;
-                                        }
-                                    }
-                                    let reasoning = val
-                                        .pointer("/choices/0/delta/reasoning_content")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("");
-                                    let content_piece = val
-                                        .pointer("/choices/0/delta/content")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("");
+            for round in 0..=MAX_MCP_ROUNDS {
+                let mut payload = json!({
+                    "model": active_model_name,
+                    "messages": messages,
+                    "stream": true,
+                    "stream_options": { "include_usage": true },
+                    "temperature": profile.temperature,
+                    "top_p": profile.top_p,
+                    "top_k": profile.top_k,
+                    "min_p": profile.min_p,
+                    "repeat_penalty": profile.repeat_penalty,
+                });
+                if let Some(max_tok) = max_tokens_opt {
+                    payload["max_tokens"] = json!(max_tok);
+                }
+                if let Some(ref tools) = openai_tools {
+                    payload["tools"] = Value::Array(tools.clone());
+                    payload["tool_choice"] = json!("auto");
+                }
 
-                                    let mut emit_c = String::new();
-                                    let mut emit_t = String::new();
-                                    if !reasoning.is_empty() {
-                                        emit_t.push_str(reasoning);
-                                    }
-                                    if !content_piece.is_empty() {
-                                        let (dc, dt) = parser.push(content_piece);
-                                        emit_c.push_str(&dc);
-                                        emit_t.push_str(&dt);
-                                    }
-                                    if !emit_c.is_empty() || !emit_t.is_empty() {
-                                        let now = Instant::now();
-                                        if first_token_at.is_none() {
-                                            first_token_at = Some(now);
+                let resp_res = client
+                    .post(format!("{base_url}/v1/chat/completions"))
+                    .json(&payload)
+                    .send()
+                    .await;
+
+                let resp = match resp_res {
+                    Ok(r) if r.status().is_success() => r,
+                    Ok(r) => {
+                        let msg = format!("Upstream engine returned HTTP {}", r.status());
+                        emit_chat_error(&sink, &req_id_task, AppError::Network(msg));
+                        aborts_map.lock().await.remove(&req_id_task);
+                        return;
+                    }
+                    Err(e) => {
+                        emit_chat_error(&sink, &req_id_task, AppError::Network(e.to_string()));
+                        aborts_map.lock().await.remove(&req_id_task);
+                        return;
+                    }
+                };
+
+                let mut stream = resp.bytes_stream();
+                let mut buffer = String::new();
+                let mut round_content = String::new();
+                let mut tool_calls_acc: HashMap<usize, PendingToolCall> = HashMap::new();
+
+                'stream_loop: loop {
+                    tokio::select! {
+                        _ = abort_rx.changed() => {
+                            if *abort_rx.borrow() {
+                                aborted = true;
+                                break 'stream_loop;
+                            }
+                        }
+                        maybe_chunk = stream.next() => {
+                            match maybe_chunk {
+                                Some(Ok(bytes)) => {
+                                    buffer.push_str(&String::from_utf8_lossy(&bytes));
+                                    while let Some(pos) = buffer.find('\n') {
+                                        let line = buffer[..pos].trim().to_string();
+                                        buffer.drain(..=pos);
+                                        let Some(data_raw) = line.strip_prefix("data:") else {
+                                            continue;
+                                        };
+                                        let data_str = data_raw.trim();
+                                        if data_str == "[DONE]" {
+                                            break 'stream_loop;
                                         }
-                                        last_token_at = Some(now);
-                                        full_content.push_str(&emit_c);
-                                        full_thinking.push_str(&emit_t);
-                                        sink.emit_json(
-                                            "chat://token",
-                                            json!({
-                                                "requestId": req_id_task,
-                                                "deltaContent": emit_c,
-                                                "deltaThinking": emit_t,
-                                            }),
-                                        );
+                                        let Ok(val) = serde_json::from_str::<Value>(data_str) else {
+                                            continue;
+                                        };
+                                        timings.update_from_json(&val);
+                                        if let Some(u) = val.get("usage") {
+                                            if let Some(pt) = u.get("prompt_tokens").and_then(|v| v.as_u64()) {
+                                                prompt_tokens = pt as u32;
+                                            }
+                                            if let Some(ct) = u.get("completion_tokens").and_then(|v| v.as_u64()) {
+                                                completion_tokens = ct as u32;
+                                            }
+                                        }
+                                        if let Some(tcs) = val
+                                            .pointer("/choices/0/delta/tool_calls")
+                                            .and_then(|v| v.as_array())
+                                        {
+                                            merge_tool_call_delta(&mut tool_calls_acc, tcs);
+                                        }
+                                        let reasoning = val
+                                            .pointer("/choices/0/delta/reasoning_content")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("");
+                                        let content_piece = val
+                                            .pointer("/choices/0/delta/content")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("");
+
+                                        let mut emit_c = String::new();
+                                        let mut emit_t = String::new();
+                                        if !reasoning.is_empty() {
+                                            emit_t.push_str(reasoning);
+                                        }
+                                        if !content_piece.is_empty() {
+                                            let (dc, dt) = parser.push(content_piece);
+                                            emit_c.push_str(&dc);
+                                            emit_t.push_str(&dt);
+                                        }
+                                        if !emit_c.is_empty() || !emit_t.is_empty() {
+                                            let now = Instant::now();
+                                            if first_token_at.is_none() {
+                                                first_token_at = Some(now);
+                                            }
+                                            last_token_at = Some(now);
+                                            full_content.push_str(&emit_c);
+                                            round_content.push_str(&emit_c);
+                                            full_thinking.push_str(&emit_t);
+                                            sink.emit_json(
+                                                "chat://token",
+                                                json!({
+                                                    "requestId": req_id_task,
+                                                    "deltaContent": emit_c,
+                                                    "deltaThinking": emit_t,
+                                                }),
+                                            );
+                                        }
+                                    }
+                                    if last_sample.elapsed() >= MEMORY_SAMPLE_INTERVAL {
+                                        sample_memory(&mut sys, &mut peak_ram_mb, &mut peak_vram_mb);
+                                        last_sample = Instant::now();
                                     }
                                 }
-                                if last_sample.elapsed() >= MEMORY_SAMPLE_INTERVAL {
-                                    sample_memory(&mut sys, &mut peak_ram_mb, &mut peak_vram_mb);
-                                    last_sample = Instant::now();
+                                Some(Err(e)) => {
+                                    emit_chat_error(&sink, &req_id_task, AppError::Network(e.to_string()));
+                                    aborts_map.lock().await.remove(&req_id_task);
+                                    return;
                                 }
+                                None => break 'stream_loop,
                             }
-                            Some(Err(e)) => {
-                                emit_chat_error(&sink, &req_id_task, AppError::Network(e.to_string()));
-                                aborts_map.lock().await.remove(&req_id_task);
-                                return;
-                            }
-                            None => break 'stream_loop,
                         }
                     }
                 }
-            }
 
-            let (tail_c, tail_t) = parser.finish();
-            if !tail_c.is_empty() || !tail_t.is_empty() {
-                let now = Instant::now();
-                if first_token_at.is_none() {
-                    first_token_at = Some(now);
+                let (tail_c, tail_t) = parser.finish();
+                if !tail_c.is_empty() || !tail_t.is_empty() {
+                    let now = Instant::now();
+                    if first_token_at.is_none() {
+                        first_token_at = Some(now);
+                    }
+                    last_token_at = Some(now);
+                    full_content.push_str(&tail_c);
+                    round_content.push_str(&tail_c);
+                    full_thinking.push_str(&tail_t);
+                    sink.emit_json(
+                        "chat://token",
+                        json!({
+                            "requestId": req_id_task,
+                            "deltaContent": tail_c,
+                            "deltaThinking": tail_t,
+                        }),
+                    );
                 }
-                last_token_at = Some(now);
-                full_content.push_str(&tail_c);
-                full_thinking.push_str(&tail_t);
-                sink.emit_json(
-                    "chat://token",
-                    json!({
-                        "requestId": req_id_task,
-                        "deltaContent": tail_c,
-                        "deltaThinking": tail_t,
-                    }),
-                );
+
+                if aborted || tool_calls_acc.is_empty() || round == MAX_MCP_ROUNDS {
+                    break;
+                }
+                let Some(ref mcp_mgr) = mcp else {
+                    break;
+                };
+
+                let mut ordered: Vec<(usize, PendingToolCall)> =
+                    tool_calls_acc.into_iter().collect();
+                ordered.sort_by_key(|(idx, _)| *idx);
+                let assistant_tool_calls: Vec<Value> = ordered
+                    .iter()
+                    .map(|(idx, tc)| {
+                        let call_id = if tc.id.is_empty() {
+                            format!("call_{round}_{idx}")
+                        } else {
+                            tc.id.clone()
+                        };
+                        json!({
+                            "id": call_id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.name,
+                                "arguments": if tc.arguments.is_empty() { "{}" } else { &tc.arguments },
+                            }
+                        })
+                    })
+                    .collect();
+                messages.push(json!({
+                    "role": "assistant",
+                    "content": if round_content.is_empty() { Value::Null } else { json!(round_content) },
+                    "tool_calls": assistant_tool_calls,
+                }));
+
+                for (idx, tc) in ordered {
+                    if *abort_rx.borrow() {
+                        aborted = true;
+                        break;
+                    }
+                    let call_id = if tc.id.is_empty() {
+                        format!("call_{round}_{idx}")
+                    } else {
+                        tc.id
+                    };
+                    let args_str = if tc.arguments.trim().is_empty() {
+                        "{}".to_string()
+                    } else {
+                        tc.arguments
+                    };
+                    let record = mcp_mgr
+                        .request_approval_and_call(&req_id_task, &tc.name, &args_str, &sink)
+                        .await;
+                    sink.emit_json(
+                        "chat://tool-event",
+                        json!({
+                            "requestId": req_id_task,
+                            "record": record,
+                        }),
+                    );
+                    messages.push(json!({
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": record.result_text,
+                    }));
+                }
+
+                if aborted {
+                    break;
+                }
             }
 
             sample_memory(&mut sys, &mut peak_ram_mb, &mut peak_vram_mb);
@@ -768,6 +977,8 @@ mod tests {
                 runtime,
                 conv.id.clone(),
                 "Hello keep alive test".to_string(),
+                None,
+                None,
                 None,
                 sink.clone(),
             )

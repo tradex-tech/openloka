@@ -200,9 +200,16 @@ export function LaunchCard({ embedded = false, onStarted, onOpenModels }: Launch
               }))}
             />
             {previewPlan && (
-              <Badge className={ratingBadgeClass(previewPlan.experienceRating)}>
-                {t(`planner.ratings.${previewPlan.experienceRating}`)}
-              </Badge>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {previewPlan.mmprojPath && (
+                  <Badge className="border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300">
+                    {t("planner.visionBadge")}
+                  </Badge>
+                )}
+                <Badge className={ratingBadgeClass(previewPlan.experienceRating)}>
+                  {t(`planner.ratings.${previewPlan.experienceRating}`)}
+                </Badge>
+              </div>
             )}
           </div>
 

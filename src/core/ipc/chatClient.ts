@@ -1,5 +1,6 @@
 import type {
   BenchmarkResult,
+  ChatImageAttachment,
   Conversation,
   LaunchPlan,
   MessageRecord,
@@ -111,11 +112,13 @@ export const chatClient = {
     conversationId: string,
     content: string,
     samplingOverrides?: SamplingOverrides,
+    images?: ChatImageAttachment[],
   ): Promise<string> {
     return callIpc<string>("send_chat_message", {
       conversationId,
       content,
       samplingOverrides: samplingOverrides ?? null,
+      images: images && images.length > 0 ? images : null,
     });
   },
   regenerateLastMessage(

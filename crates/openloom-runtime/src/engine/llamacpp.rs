@@ -86,6 +86,11 @@ pub fn strip_load_mode_flag(args: Vec<String>) -> Vec<String> {
     strip_flags_with_value(args, &["--load-mode", "-lm"])
 }
 
+/// Pure helper stripping `--mmproj <path>` / `-mm <path>` when an older build rejects vision projectors.
+pub fn strip_mmproj_flag(args: Vec<String>) -> Vec<String> {
+    strip_flags_with_value(args, &["--mmproj", "-mm"])
+}
+
 /// Pure helper stripping speculative decoding flags when an older `llama.cpp` build rejects them.
 pub fn strip_speculative_flags(args: Vec<String>) -> Vec<String> {
     strip_flags_with_value(
@@ -275,6 +280,11 @@ impl InferenceEngine for LlamaCppEngine {
         if is_unsupported && (lower.contains("--load-mode") || lower.contains(" -lm")) {
             return FailureKind::UnsupportedFlag("--load-mode".to_string());
         }
+        if (is_unsupported || lower.contains("failed to load clip") || lower.contains("projector"))
+            && (lower.contains("--mmproj") || lower.contains(" -mm") || lower.contains("projector"))
+        {
+            return FailureKind::UnsupportedFlag("--mmproj".to_string());
+        }
         if is_unsupported
             && (lower.contains("--moe-cache-mib") || lower.contains("--moe-cache-cpu-share"))
         {
@@ -348,6 +358,7 @@ pub async fn start_with_oom_fallback(
     let mut drop_slot_save = false;
     let mut drop_ot = false;
     let mut drop_load_mode = false;
+    let mut drop_mmproj = false;
 
     loop {
         let mut args = engine.build_args(
@@ -374,6 +385,9 @@ pub async fn start_with_oom_fallback(
         }
         if drop_load_mode {
             args = strip_load_mode_flag(args);
+        }
+        if drop_mmproj {
+            args = strip_mmproj_flag(args);
         }
         match engine
             .start(binary_path, &args, bind_port, Arc::clone(&sink))
@@ -470,6 +484,18 @@ pub async fn start_with_oom_fallback(
                             "runtime://log",
                             json!({
                                 "line": "Older llama.cpp build does not support --load-mode; retrying with engine default.",
+                                "level": "warn"
+                            }),
+                        );
+                        continue;
+                    }
+                    FailureKind::UnsupportedFlag(flag) if flag == "--mmproj" && !drop_mmproj => {
+                        drop_mmproj = true;
+                        current_plan.mmproj_path = None;
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Multimodal projector (--mmproj) failed to load; retrying in text-only mode.",
                                 "level": "warn"
                             }),
                         );
