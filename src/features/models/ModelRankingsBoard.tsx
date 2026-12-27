@@ -48,7 +48,7 @@ function ratingMatchesScope(rating: ExperienceRating | undefined, scope: Hardwar
   if (scope === "all") return true;
   if (!rating) return false;
   if (scope === "fast_smooth") return rating === "fast" || rating === "smooth";
-  return rating === "fast" || rating === "smooth" || rating === "usable_slow";
+  return rating === "fast" || rating === "smooth" || rating === "usable_slow" || rating === "nvme_stretch";
 }
 
 function ratingTooltipKeys(rating: ExperienceRating, reasonCode?: string | null) {
@@ -60,7 +60,9 @@ function ratingTooltipKeys(rating: ExperienceRating, reasonCode?: string | null)
         ? "models.ratingHelp.smoothTitle"
         : rating === "usable_slow"
           ? "models.ratingHelp.usableSlowTitle"
-          : "models.ratingHelp.notRecommendedTitle";
+          : rating === "nvme_stretch"
+            ? "models.ratingHelp.nvmeStretchTitle"
+            : "models.ratingHelp.notRecommendedTitle";
   const bodyKey =
     rating === "fast"
       ? "models.ratingHelp.fastBody"
@@ -70,7 +72,9 @@ function ratingTooltipKeys(rating: ExperienceRating, reasonCode?: string | null)
           ? isStretch
             ? "models.ratingHelp.usableSlowStretchBody"
             : "models.ratingHelp.usableSlowBody"
-          : "models.ratingHelp.notRecommendedBody";
+          : rating === "nvme_stretch"
+            ? "models.ratingHelp.nvmeStretchBody"
+            : "models.ratingHelp.notRecommendedBody";
   return { titleKey, bodyKey };
 }
 

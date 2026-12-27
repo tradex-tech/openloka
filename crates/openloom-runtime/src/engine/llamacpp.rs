@@ -81,6 +81,11 @@ pub fn strip_tensor_override_flags(args: Vec<String>) -> Vec<String> {
     strip_flags_with_value(args, &["-ot", "--override-tensor"])
 }
 
+/// Pure helper stripping `--load-mode <mode>` / `-lm <mode>`.
+pub fn strip_load_mode_flag(args: Vec<String>) -> Vec<String> {
+    strip_flags_with_value(args, &["--load-mode", "-lm"])
+}
+
 /// Pure helper stripping speculative decoding flags when an older `llama.cpp` build rejects them.
 pub fn strip_speculative_flags(args: Vec<String>) -> Vec<String> {
     strip_flags_with_value(
@@ -267,6 +272,9 @@ impl InferenceEngine for LlamaCppEngine {
         if is_unsupported && (lower.contains("--override-tensor") || lower.contains(" -ot")) {
             return FailureKind::UnsupportedFlag("-ot".to_string());
         }
+        if is_unsupported && (lower.contains("--load-mode") || lower.contains(" -lm")) {
+            return FailureKind::UnsupportedFlag("--load-mode".to_string());
+        }
         if is_unsupported
             && (lower.contains("--moe-cache-mib") || lower.contains("--moe-cache-cpu-share"))
         {
@@ -339,6 +347,7 @@ pub async fn start_with_oom_fallback(
     let mut drop_spec = false;
     let mut drop_slot_save = false;
     let mut drop_ot = false;
+    let mut drop_load_mode = false;
 
     loop {
         let mut args = engine.build_args(
@@ -362,6 +371,9 @@ pub async fn start_with_oom_fallback(
         }
         if drop_ot {
             args = strip_tensor_override_flags(args);
+        }
+        if drop_load_mode {
+            args = strip_load_mode_flag(args);
         }
         match engine
             .start(binary_path, &args, bind_port, Arc::clone(&sink))
@@ -446,6 +458,18 @@ pub async fn start_with_oom_fallback(
                             "runtime://log",
                             json!({
                                 "line": "Older llama.cpp build does not support -ot tensor overrides; retrying without them.",
+                                "level": "warn"
+                            }),
+                        );
+                        continue;
+                    }
+                    FailureKind::UnsupportedFlag(flag) if flag == "--load-mode" && !drop_load_mode => {
+                        drop_load_mode = true;
+                        current_plan.load_mode = None;
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Older llama.cpp build does not support --load-mode; retrying with engine default.",
                                 "level": "warn"
                             }),
                         );

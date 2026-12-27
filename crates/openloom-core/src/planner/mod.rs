@@ -6,7 +6,9 @@ use crate::acceleration::{
     classify_hardware, default_batch_for_hardware, is_swa_architecture,
 };
 use crate::planner::kv_cache::estimate_kv_cache_bytes;
-use crate::planner::moe_tier::{check_commit_guard, compute_moe_hybrid_cache, plan_moe_tiering};
+use crate::planner::moe_tier::{
+    check_commit_guard, compute_moe_hybrid_cache, plan_moe_tiering, HINT_NVME_STRETCH_MOE,
+};
 use crate::profiles::match_model_profile;
 use crate::speculative::{classify_drafter_method, SpeculativeMethod};
 use crate::types::{
@@ -92,6 +94,15 @@ pub fn build_llama_cli_args(
     {
         args.push("--slot-save-path".to_string());
         args.push(slot_dir.to_string());
+    }
+    if let Some(lm) = plan
+        .load_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--load-mode".to_string());
+        args.push(lm.to_string());
     }
     // Modern llama.cpp (b13638+) uses `--load-mode auto` (mmap by default) and removed `--mmap`.
     let _ = plan.mmap;
@@ -223,9 +234,15 @@ pub fn compute_launch_plan(
     let mut gpu_layers: u32;
     let mut n_cpu_moe: Option<u32> = None;
     let mut cpu_moe_all = false;
-    let estimated_gpu_bytes: u64;
-    let estimated_ram_bytes: u64;
+    let mut estimated_gpu_bytes: u64;
+    let mut estimated_ram_bytes: u64;
+    let reclaimable_ram = hw
+        .total_ram_bytes
+        .saturating_sub(5 * GIB)
+        .max(safe_ram);
+    let moe_nvme_ceiling = (hw.total_ram_bytes as f64 * 2.5) as u64;
     let experience_rating: ExperienceRating;
+    let mut nvme_stretch_active = false;
 
     if backend == BackendKind::Cpu || selected_gpu.is_none() {
         gpu_layers = 0;
@@ -233,6 +250,13 @@ pub fn compute_launch_plan(
         estimated_ram_bytes = full_need;
         if full_need <= safe_ram {
             experience_rating = ExperienceRating::UsableSlow;
+        } else if meta.is_moe
+            && meta.non_expert_bytes.saturating_add(fixed_gpu_cost) <= reclaimable_ram
+            && full_need <= moe_nvme_ceiling
+        {
+            nvme_stretch_active = true;
+            experience_rating = ExperienceRating::NvmeStretch;
+            warnings.push(HINT_NVME_STRETCH_MOE.to_string());
         } else {
             experience_rating = ExperienceRating::NotRecommended;
             warnings.push(WARN_LOW_MEMORY.to_string());
@@ -274,6 +298,18 @@ pub fn compute_launch_plan(
                     } else {
                         ExperienceRating::UsableSlow
                     };
+                } else if base_gpu <= reclaimable_ram && full_need <= moe_nvme_ceiling {
+                    // Sparse MoE exceeds physical RAM: unlock NVMe three-tier streaming!
+                    // Empirical verification: `--cpu-moe` + `--load-mode mmap` keeps experts
+                    // file-backed (avoiding Windows Commit Limit exhaustion) and beats `-ot`
+                    // in load time, prefill, and decode throughput across architectures.
+                    nvme_stretch_active = true;
+                    n_cpu_moe = None;
+                    cpu_moe_all = true;
+                    estimated_gpu_bytes = base_gpu.min(safe_gpu);
+                    estimated_ram_bytes = meta.expert_bytes_total.min(reclaimable_ram.saturating_sub(estimated_gpu_bytes));
+                    experience_rating = ExperienceRating::NvmeStretch;
+                    warnings.push(HINT_NVME_STRETCH_MOE.to_string());
                 } else {
                     experience_rating = ExperienceRating::NotRecommended;
                     warnings.push(WARN_LOW_MEMORY.to_string());
@@ -322,6 +358,14 @@ pub fn compute_launch_plan(
                 };
                 if fits {
                     experience_rating = ExperienceRating::UsableSlow;
+                } else if meta.non_expert_bytes.saturating_add(fixed_gpu_cost) <= reclaimable_ram
+                    && full_need <= moe_nvme_ceiling
+                {
+                    nvme_stretch_active = true;
+                    n_cpu_moe = None;
+                    cpu_moe_all = true;
+                    experience_rating = ExperienceRating::NvmeStretch;
+                    warnings.push(HINT_NVME_STRETCH_MOE.to_string());
                 } else {
                     experience_rating = ExperienceRating::NotRecommended;
                     warnings.push(WARN_LOW_MEMORY.to_string());
@@ -423,7 +467,7 @@ pub fn compute_launch_plan(
     let hw_class = classify_hardware(hw, backend);
     let default_batch = default_batch_for_hardware(hw_class);
     let swa_full = is_swa_architecture(&meta.architecture);
-    let has_cpu_moe = cpu_moe_all || n_cpu_moe.is_some_and(|n| n > 0);
+    let has_cpu_moe = (cpu_moe_all || n_cpu_moe.is_some_and(|n| n > 0)) && !nvme_stretch_active;
     let auto_moe_cache = compute_moe_hybrid_cache(hw_class, safe_gpu, estimated_gpu_bytes, has_cpu_moe);
     let (moe_cache_mib, moe_cache_cpu_share) = match overrides.and_then(|o| o.moe_cache_mib) {
         Some(0) => (None, None),
@@ -436,16 +480,27 @@ pub fn compute_launch_plan(
             None => (None, None),
         },
     };
-    if let Some(commit_warn) = check_commit_guard(hw, full_need) {
+    let commit_need = if nvme_stretch_active {
+        meta.non_expert_bytes.saturating_add(fixed_gpu_cost)
+    } else {
+        full_need
+    };
+    if let Some(commit_warn) = check_commit_guard(hw, commit_need) {
         warnings.push(commit_warn.to_string());
     }
-    let (memory_tier_mode, tensor_overrides, kv_cache_type_v) =
+    let (memory_tier_mode, tensor_overrides, kv_cache_type_v, default_load_mode) =
         plan_moe_tiering(meta.is_moe, full_need, safe_gpu, safe_ram);
     let effective_ctv = if overrides.and_then(|o| o.kv_cache_type).is_some() {
         None
     } else {
         kv_cache_type_v
     };
+    let load_mode = overrides
+        .and_then(|o| o.load_mode.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or(default_load_mode);
     let draft_model_path = overrides
         .and_then(|o| o.draft_model_path.as_deref())
         .map(str::trim)
@@ -520,6 +575,7 @@ pub fn compute_launch_plan(
         memory_tier_mode: Some(memory_tier_mode),
         tensor_overrides,
         kv_cache_type_v: effective_ctv,
+        load_mode,
         cli_args: Vec::new(),
     };
     plan.cli_args = build_llama_cli_args(&plan, &meta.file_path, "127.0.0.1", DEFAULT_INTERNAL_PORT);
@@ -814,28 +870,50 @@ mod tests {
     }
 
     // T4: Ultra 9 + Intel Arc (10GB free) + Qwen 30B-A3B MoE (~17.5 GB)
+    // Sparse MoE now upgrades to NvmeStretch (GPU + RAM + NVMe paging via mmap + --cpu-moe),
+    // while Dense 70B on the same hardware stays strictly NotRecommended.
     #[test]
     fn t4_intel_arc_low_ram_not_recommended() {
-        let plan = compute_launch_plan(&hw_ultra9_arc(10), &meta_moe_30b(), None);
-        assert_eq!(plan.backend, BackendKind::Vulkan);
-        assert_eq!(plan.experience_rating, ExperienceRating::NotRecommended);
-        assert!(plan.warnings.contains(&WARN_LOW_MEMORY.to_string()));
+        let moe_plan = compute_launch_plan(&hw_ultra9_arc(10), &meta_moe_30b(), None);
+        assert_eq!(moe_plan.backend, BackendKind::Vulkan);
+        assert_eq!(moe_plan.experience_rating, ExperienceRating::NvmeStretch);
+        assert_eq!(
+            moe_plan.memory_tier_mode,
+            Some(crate::planner::moe_tier::MemoryTierMode::NvmeStretchMoE)
+        );
+        assert!(moe_plan.warnings.contains(&HINT_NVME_STRETCH_MOE.to_string()));
+        assert!(moe_plan.cpu_moe_all);
+        assert!(moe_plan.cli_args.contains(&"--cpu-moe".to_string()));
+        assert!(!moe_plan.cli_args.contains(&"-ot".to_string()));
+        assert!(moe_plan.cli_args.windows(2).any(|w| w == ["--load-mode", "mmap"]));
+
+        let dense_70b_plan =
+            compute_launch_plan(&hw_ultra9_arc(10), &meta_dense(42_000_000_000, 80), None);
+        assert_eq!(dense_70b_plan.experience_rating, ExperienceRating::NotRecommended);
+        assert!(dense_70b_plan.warnings.contains(&WARN_LOW_MEMORY.to_string()));
     }
 
-    // T5: RTX 4060 Laptop (8GB VRAM / 12GB free RAM) + Qwen 30B-A3B MoE
+    // T5: RTX 4060 Laptop (8GB VRAM / 12GB free RAM, 16GB total RAM) + Qwen 30B-A3B MoE
+    // Upgrades to NvmeStretchMoE using `--cpu-moe` + `--load-mode mmap` (skipping --moe-cache-mib).
     #[test]
     fn t5_rtx_4060_laptop_moe_hybrid() {
         let plan = compute_launch_plan(&hw_rtx_4060_laptop(), &meta_moe_30b(), None);
         assert_eq!(plan.backend, BackendKind::Cuda);
         assert_eq!(plan.gpu_layers, 999);
-        assert!(plan.n_cpu_moe.unwrap_or(0) > 0);
+        assert_eq!(plan.n_cpu_moe, None);
+        assert!(plan.cpu_moe_all);
+        assert_eq!(plan.moe_cache_mib, None);
+        assert_eq!(plan.experience_rating, ExperienceRating::NvmeStretch);
+        assert_eq!(
+            plan.memory_tier_mode,
+            Some(crate::planner::moe_tier::MemoryTierMode::NvmeStretchMoE)
+        );
+        assert!(plan.cli_args.contains(&"--cpu-moe".to_string()));
+        assert!(!plan.cli_args.contains(&"-ot".to_string()));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["--load-mode", "mmap"]));
         assert_eq!(plan.threads, 6);
         assert_eq!(plan.batch_size, 1024);
         assert_eq!(plan.ubatch_size, 256);
-        assert!(matches!(
-            plan.experience_rating,
-            ExperienceRating::UsableSlow | ExperienceRating::NotRecommended
-        ));
     }
 
     // T6: RTX 4090 (24GB VRAM / 48GB free RAM) + Qwen 30B-A3B MoE
@@ -963,5 +1041,33 @@ mod tests {
             classify_quant_tier("model-IQ1_M.gguf"),
             QuantQualityTier::DegradedWarning
         );
+    }
+
+    #[test]
+    fn t11_intel_arc_80b_moe_nvme_stretch() {
+        let mut meta = meta_moe_30b();
+        meta.file_path = "Qwen3-Next-80B-A3B-Instruct-Q3_K_M.gguf".to_string();
+        meta.general_name = Some("Qwen3-Next-80B-A3B".to_string());
+        meta.total_file_bytes = 35_670_000_000;
+        meta.non_expert_bytes = 4_000_000_000;
+        meta.expert_bytes_total = 31_670_000_000;
+        meta.per_layer_expert_bytes = 31_670_000_000 / 48;
+        meta.per_layer_total_bytes = 35_170_000_000 / 48;
+
+        let plan = compute_launch_plan(&hw_ultra9_arc(22), &meta, None);
+        assert_eq!(plan.experience_rating, ExperienceRating::NvmeStretch);
+        assert_eq!(
+            plan.memory_tier_mode,
+            Some(crate::planner::moe_tier::MemoryTierMode::NvmeStretchMoE)
+        );
+        assert!(plan.warnings.contains(&HINT_NVME_STRETCH_MOE.to_string()));
+        assert_eq!(plan.gpu_layers, 999);
+        assert_eq!(plan.n_cpu_moe, None);
+        assert!(plan.cpu_moe_all);
+        assert!(plan.cli_args.contains(&"--cpu-moe".to_string()));
+        assert!(!plan.cli_args.contains(&"-ot".to_string()));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["-ctk", "q8_0"]));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["-ctv", "q4_0"]));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["--load-mode", "mmap"]));
     }
 }

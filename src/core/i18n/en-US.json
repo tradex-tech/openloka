@@ -140,6 +140,7 @@
       "fast": "Fast",
       "smooth": "Smooth",
       "usable_slow": "Usable (Slower)",
+      "nvme_stretch": "NVMe Stretch",
       "not_recommended": "Not Recommended"
     },
     "memoryBar": "Estimated Memory Allocation",
@@ -181,6 +182,7 @@
     "fallbackToastBody": "Adjusted context/offload settings automatically and retrying so your system stays responsive.",
     "warnings": {
       "HINT_INTEL_SHARED_MEM_OVERRIDE": "Intel Arc shared GPU memory is near the default 50% Windows limit. Raising the shared memory override in Intel Graphics Software may fit the whole model on iGPU.",
+      "HINT_NVME_STRETCH_MOE": "Ultra-large sparse MoE automatically enabled GPU + RAM + NVMe three-tier streaming (attention/router pinned to GPU, cold experts streamed from SSD, asymmetric q8_0/q4_0 KV). Ensure sufficient NVMe free space.",
       "WARN_LOW_MEMORY": "Available system memory is insufficient for this model after reserving OS safety headroom.",
       "WARN_COMMIT_LIMIT": "Model memory requirement is close to the available Windows commit limit (RAM + pagefile). Increase your pagefile or choose a smaller quantization.",
       "OOM_DOWNGRADE_LEVEL_1": "Automatic OOM downgrade level 1 applied.",
@@ -276,6 +278,8 @@
       "usableSlowTitle": "Usable (Slow)",
       "usableSlowBody": "Runs on this machine, but offloads heavily to system RAM so generation will be noticeably slower.",
       "usableSlowStretchBody": "Exceeds currently free RAM, but still runnable on this hardware by closing background apps or streaming via OS mmap/SSD paging (slower; best for occasional use).",
+      "nvmeStretchTitle": "NVMe Stretch (Ultra-Large Sparse MoE)",
+      "nvmeStretchBody": "Exceeds physical RAM, yet runs via GPU + RAM + NVMe three-tier streaming because sparse MoE activates only a few experts per token (speed depends on SSD bandwidth).",
       "notRecommendedTitle": "Not Recommended",
       "notRecommendedBody": "Model size far exceeds this system's memory ceiling and may fail to load or crawl."
     },

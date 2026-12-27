@@ -184,9 +184,10 @@ pub fn normalize_studio_search_query(raw: &str) -> String {
 
 fn rating_rank(r: ExperienceRating) -> u8 {
     match r {
-        ExperienceRating::Fast => 3,
-        ExperienceRating::Smooth => 2,
-        ExperienceRating::UsableSlow => 1,
+        ExperienceRating::Fast => 4,
+        ExperienceRating::Smooth => 3,
+        ExperienceRating::UsableSlow => 2,
+        ExperienceRating::NvmeStretch => 1,
         ExperienceRating::NotRecommended => 0,
     }
 }

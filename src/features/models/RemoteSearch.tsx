@@ -137,7 +137,9 @@ export function RemoteSearch({
                 ? "models.ratingHelp.smoothTitle"
                 : item.fit.rating === "usable_slow"
                   ? "models.ratingHelp.usableSlowTitle"
-                  : "models.ratingHelp.notRecommendedTitle";
+                  : item.fit.rating === "nvme_stretch"
+                    ? "models.ratingHelp.nvmeStretchTitle"
+                    : "models.ratingHelp.notRecommendedTitle";
           const bodyKey =
             item.fit.rating === "fast"
               ? "models.ratingHelp.fastBody"
@@ -147,7 +149,9 @@ export function RemoteSearch({
                   ? isStretch
                     ? "models.ratingHelp.usableSlowStretchBody"
                     : "models.ratingHelp.usableSlowBody"
-                  : "models.ratingHelp.notRecommendedBody";
+                  : item.fit.rating === "nvme_stretch"
+                    ? "models.ratingHelp.nvmeStretchBody"
+                    : "models.ratingHelp.notRecommendedBody";
           return (
             <InfoTooltip title={t(titleKey)} body={t(bodyKey)}>
               <Badge className={`${ratingBadgeClass(item.fit.rating)} cursor-help`}>

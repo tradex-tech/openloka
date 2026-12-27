@@ -46,6 +46,8 @@ export function ratingBadgeClass(rating: ExperienceRating): string {
       return "bg-sky-500/12 text-[var(--accent)] border-sky-500/25";
     case "usable_slow":
       return "bg-amber-500/12 text-[var(--accent-amber)] border-amber-500/25";
+    case "nvme_stretch":
+      return "bg-violet-500/12 text-violet-700 dark:text-violet-300 border-violet-500/25";
     case "not_recommended":
       return "bg-red-500/12 text-red-700 dark:text-red-300 border-red-500/25";
   }

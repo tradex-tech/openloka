@@ -54,6 +54,7 @@ pub enum ExperienceRating {
     Fast,
     Smooth,
     UsableSlow,
+    NvmeStretch,
     NotRecommended,
 }
 
@@ -310,6 +311,8 @@ pub struct PlanOverrides {
     pub spec_draft_n_max: Option<u32>,
     #[serde(default)]
     pub moe_cache_mib: Option<u32>,
+    #[serde(default)]
+    pub load_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -373,6 +376,8 @@ pub struct LaunchPlan {
     pub tensor_overrides: Vec<String>,
     #[serde(default)]
     pub kv_cache_type_v: Option<KvCacheType>,
+    #[serde(default)]
+    pub load_mode: Option<String>,
     pub cli_args: Vec<String>,
 }
 

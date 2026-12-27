@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 
 use crate::acceleration::prefers_linear_quants;
+pub use crate::planner::moe_tier::HINT_NVME_STRETCH_MOE;
 use crate::planner::{
     COMPUTE_BUFFER_OVERHEAD, DGPU_VRAM_RESERVE, GIB, HINT_INTEL_SHARED_MEM_OVERRIDE,
     IGPU_SHARED_RESERVE, OS_RAM_RESERVE, WARN_LOW_MEMORY,
@@ -44,7 +45,7 @@ fn resolve_budget_pool(hw: &HardwareSnapshot) -> BudgetPool<'_> {
         .total_ram_bytes
         .saturating_sub(RECLAIMABLE_OS_RESERVE)
         .max(safe_ram);
-    let ram_mmap = (hw.total_ram_bytes as f64 * 1.25) as u64;
+    let ram_mmap = (hw.total_ram_bytes as f64 * 2.5) as u64;
 
     let (safe_gpu, max_total_need, reclaimable_total, moe_mmap_ceiling) = match (backend, selected_gpu) {
         (BackendKind::Cpu, _) | (_, None) => (0u64, safe_ram, reclaimable_ram, ram_mmap),
@@ -102,10 +103,16 @@ pub fn compute_hardware_budget(hw: &HardwareSnapshot) -> HardwareBudgetSummary {
     }
 }
 
-/// Heuristic check for MoE filenames (e.g., `Qwen3-30B-A3B`, `Mixtral`, `DeepSeek-MoE`).
+/// Heuristic check for MoE filenames (e.g., `Qwen3-30B-A3B`, `Mixtral`, `DeepSeek-MoE`, `gpt-oss-120b`).
 pub fn is_likely_moe_filename(filename: &str) -> bool {
     let lower = filename.to_ascii_lowercase();
-    if lower.contains("moe") || lower.contains("mixtral") {
+    if lower.contains("moe")
+        || lower.contains("mixtral")
+        || lower.contains("gpt-oss-120b")
+        || lower.contains("gpt-oss-20b")
+        || lower.contains("deepseek-r1")
+        || lower.contains("deepseek-v3")
+    {
         return true;
     }
     // Look for "-a<digits>b" or "_a<digits>b" active-parameter tags (e.g., 30b-a3b, 235b-a22b)
@@ -134,6 +141,13 @@ pub fn is_likely_moe_filename(filename: &str) -> bool {
     false
 }
 
+/// Returns `true` when an MoE model is large enough (>= 20 GiB) that modern dynamic 3-bit
+/// quantizations (`UD-IQ3_*`, `UD-Q3_K_*`, `Q3_K_M`, `Q3_K_S`) retain strong quality while
+/// unlocking memory-constrained machines.
+pub fn is_ultra_large_moe(is_likely_moe: bool, size_bytes: u64) -> bool {
+    is_likely_moe && size_bytes >= 20 * GIB
+}
+
 fn estimate_l1_full_need(size_bytes: u64) -> (u64, u64) {
     let kv_est = (size_bytes / 16).max(MIN_KV_ESTIMATE_BYTES);
     let fixed_cost = kv_est.saturating_add(COMPUTE_BUFFER_OVERHEAD);
@@ -158,13 +172,14 @@ pub fn estimate_remote_fit(
     let rating = if hw.recommended_backend == BackendKind::Cpu || pool.safe_gpu == 0 {
         if full_need <= pool.safe_ram {
             ExperienceRating::UsableSlow
-        } else if full_need <= pool.reclaimable_total
-            || (is_likely_moe
-                && non_expert_est.saturating_add(fixed_cost) <= pool.reclaimable_ram
-                && full_need <= pool.moe_mmap_ceiling)
-        {
+        } else if full_need <= pool.reclaimable_total {
             used_stretch = true;
             ExperienceRating::UsableSlow
+        } else if is_likely_moe
+            && non_expert_est.saturating_add(fixed_cost) <= pool.reclaimable_ram
+            && full_need <= pool.moe_mmap_ceiling
+        {
+            ExperienceRating::NvmeStretch
         } else {
             ExperienceRating::NotRecommended
         }
@@ -180,8 +195,7 @@ pub fn estimate_remote_fit(
         } else if non_expert_est.saturating_add(fixed_cost) <= pool.reclaimable_ram
             && full_need <= pool.moe_mmap_ceiling
         {
-            used_stretch = true;
-            ExperienceRating::UsableSlow
+            ExperienceRating::NvmeStretch
         } else {
             ExperienceRating::NotRecommended
         }
@@ -199,11 +213,12 @@ pub fn estimate_remote_fit(
         ExperienceRating::Smooth => 75,
         ExperienceRating::UsableSlow => {
             if used_stretch {
-                35
+                40
             } else {
-                45
+                50
             }
         }
+        ExperienceRating::NvmeStretch => 35,
         ExperienceRating::NotRecommended => 10,
     };
     let quant_delta: i16 = if is_unknown_quant {
@@ -221,6 +236,8 @@ pub fn estimate_remote_fit(
     let mut reason_code = None;
     if rating == ExperienceRating::NotRecommended {
         reason_code = Some(WARN_LOW_MEMORY.to_string());
+    } else if rating == ExperienceRating::NvmeStretch {
+        reason_code = Some(HINT_NVME_STRETCH_MOE.to_string());
     } else if used_stretch {
         reason_code = Some(HINT_STRETCH_RAM_OR_MMAP.to_string());
     } else if let Some(gpu) = pool.selected_gpu {
@@ -284,9 +301,10 @@ pub fn pick_best_quant_for_repo(hw: &HardwareSnapshot, items: &mut [RemoteModelR
 
 fn rating_rank(r: ExperienceRating) -> u8 {
     match r {
-        ExperienceRating::Fast => 3,
-        ExperienceRating::Smooth => 2,
-        ExperienceRating::UsableSlow => 1,
+        ExperienceRating::Fast => 4,
+        ExperienceRating::Smooth => 3,
+        ExperienceRating::UsableSlow => 2,
+        ExperienceRating::NvmeStretch => 1,
         ExperienceRating::NotRecommended => 0,
     }
 }
@@ -495,17 +513,29 @@ mod tests {
         );
 
         let qwen4_q4 = estimate_remote_fit(&hw, "Qwen4-35B-A3B-UD-Q4_K_M.gguf", 35_200_000_000);
-        assert_eq!(qwen4_q4.rating, ExperienceRating::UsableSlow);
+        assert_eq!(qwen4_q4.rating, ExperienceRating::NvmeStretch);
         assert_eq!(
             qwen4_q4.reason_code.as_deref(),
-            Some(HINT_STRETCH_RAM_OR_MMAP)
+            Some(HINT_NVME_STRETCH_MOE)
         );
 
         let qwen4_q6 = estimate_remote_fit(&hw, "Qwen4-35B-A3B-Q6_K.gguf", 51_000_000_000);
-        assert_eq!(qwen4_q6.rating, ExperienceRating::NotRecommended);
+        assert_eq!(qwen4_q6.rating, ExperienceRating::NvmeStretch);
+
+        let qwen80b = estimate_remote_fit(&hw, "Qwen3-Next-80B-A3B-Instruct-Q4_K_M.gguf", 45_170_000_000);
+        assert!(qwen80b.is_likely_moe);
+        assert_eq!(qwen80b.rating, ExperienceRating::NvmeStretch);
+        assert_eq!(qwen80b.reason_code.as_deref(), Some(HINT_NVME_STRETCH_MOE));
+
+        let gpt120b = estimate_remote_fit(&hw, "gpt-oss-120b-MXFP4.gguf", 59_030_000_000);
+        assert!(gpt120b.is_likely_moe);
+        assert_eq!(gpt120b.rating, ExperienceRating::NvmeStretch);
+        assert_eq!(gpt120b.reason_code.as_deref(), Some(HINT_NVME_STRETCH_MOE));
 
         let llama_70b = estimate_remote_fit(&hw, "Llama-3-70B-Q4_K_M.gguf", 42_000_000_000);
         assert_eq!(llama_70b.rating, ExperienceRating::NotRecommended);
+        assert!(is_ultra_large_moe(true, 35_670_000_000));
+        assert!(!is_ultra_large_moe(false, 42_000_000_000));
     }
 
     #[test]

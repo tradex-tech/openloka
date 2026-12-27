@@ -140,6 +140,7 @@
       "fast": "极速",
       "smooth": "流畅",
       "usable_slow": "可用（较慢）",
+      "nvme_stretch": "NVMe 越级可跑",
       "not_recommended": "不推荐"
     },
     "memoryBar": "预估三段内存分配",
@@ -181,6 +182,7 @@
     "fallbackToastBody": "已自动调整上下文或卸载层数并重新启动，确保系统不卡死。",
     "warnings": {
       "HINT_INTEL_SHARED_MEM_OVERRIDE": "检测到 Intel Arc 核显共享显存仍接近 Windows 默认 50% 上限。在 Intel Graphics Software 调高“共享 GPU 内存覆写”有机会全量进核显加速。",
+      "HINT_NVME_STRETCH_MOE": "超大稀疏 MoE 已自动启用 GPU + RAM + NVMe 三层流式加载（Attention/Router 钉 GPU、冷门专家经 SSD 按需读取、KV 非对称 q8_0/q4_0）。请确保 NVMe 磁盘空间充足。",
       "WARN_LOW_MEMORY": "扣除系统安全预留后，当前可用内存不足以装载此模型。",
       "WARN_COMMIT_LIMIT": "模型内存需求接近 Windows 可用虚拟内存（Commit）上限，建议调大系统分页文件或改选较小量化。",
       "OOM_DOWNGRADE_LEVEL_1": "已自动应用 OOM 第 1 级降档策略。",
@@ -276,6 +278,8 @@
       "usableSlowTitle": "可用（较慢）",
       "usableSlowBody": "本机跑得动，但部分权重会落在系统内存，生成速度会明显比极速／流畅慢。",
       "usableSlowStretchBody": "超过当前剩余 RAM，但本机硬件仍可执行：建议先关掉部分后台程序，或通过系统虚拟内存／SSD 分段加载，速度偏慢、适合偶尔尝鲜。",
+      "nvmeStretchTitle": "NVMe 越级可跑（超大稀疏 MoE）",
+      "nvmeStretchBody": "模型超过物理 RAM，但因 MoE 每次仅激活少数活跃专家，通过 GPU + RAM + NVMe 三层流式加载仍可突破限制运行（速度取决于 SSD 带宽）。",
       "notRecommendedTitle": "不推荐（超出硬件负荷）",
       "notRecommendedBody": "文件体积远超本机内存上限，加载可能失败或极度卡顿，不建议下载。"
     },
