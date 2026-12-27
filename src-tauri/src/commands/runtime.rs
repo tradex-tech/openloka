@@ -8,7 +8,9 @@ use openloom_core::{
     RuntimeStatus,
 };
 use openloom_runtime::create_hardware_probe;
-use openloom_runtime::engine::controller::{apply_saved_calibration, resolve_auto_overrides};
+use openloom_runtime::engine::controller::{
+    apply_saved_calibration, resolve_auto_overrides_for_hw,
+};
 use openloom_runtime::engine::speculative::find_compatible_drafters_for_model;
 use openloom_runtime::store::resolve_slot_cache_dir;
 use tauri::{AppHandle, State};
@@ -56,7 +58,8 @@ pub async fn compute_launch_plan(
         Some(m) => m.clone(),
         None => parse_gguf_file(Path::new(&model.path))?,
     };
-    let effective_ov = resolve_auto_overrides(&state.store, &model, overrides.as_ref());
+    let hw_class = openloom_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
+    let effective_ov = resolve_auto_overrides_for_hw(&state.store, &model, overrides.as_ref(), Some(hw_class));
     let mut plan = core_compute_plan(&hw, &meta, effective_ov.as_ref());
     apply_saved_calibration(&state.store, &mut plan, &meta, effective_ov.as_ref());
     let slot_dir = resolve_slot_cache_dir();
@@ -82,7 +85,8 @@ pub async fn start_model(
         AppError::EngineNotFound("No active inference engine installed".to_string())
     })?;
     let hw = create_hardware_probe().snapshot().await?;
-    let effective_ov = resolve_auto_overrides(&state.store, &model, overrides.as_ref());
+    let hw_class = openloom_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
+    let effective_ov = resolve_auto_overrides_for_hw(&state.store, &model, overrides.as_ref(), Some(hw_class));
     let sink = Arc::new(TauriEventSink::new(app));
     let status = state
         .runtime

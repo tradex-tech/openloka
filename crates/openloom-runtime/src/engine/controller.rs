@@ -117,6 +117,11 @@ impl RuntimeController {
         Some(threshold.saturating_sub(elapsed).as_secs())
     }
 
+    /// Returns the OS process ID of the active inference engine child, if running.
+    pub async fn active_pid(&self) -> Option<u32> {
+        self.process_slot.active_pid().await
+    }
+
     /// Returns a snapshot of the active engine's stderr tail log lines.
     pub async fn get_engine_logs(&self) -> Vec<String> {
         self.process_slot.get_logs().await
@@ -223,7 +228,8 @@ impl RuntimeController {
             AppError::EngineNotFound("No active inference engine installed".to_string())
         })?;
         let hw = create_hardware_probe().snapshot().await?;
-        let effective_overrides = resolve_auto_overrides(store, &target, None);
+        let hw_class = openloom_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
+        let effective_overrides = resolve_auto_overrides_for_hw(store, &target, None, Some(hw_class));
         self.start_model(
             &target,
             &engine,
@@ -595,6 +601,16 @@ pub fn resolve_auto_overrides(
     model: &ModelRecord,
     user_overrides: Option<&PlanOverrides>,
 ) -> Option<PlanOverrides> {
+    resolve_auto_overrides_for_hw(store, model, user_overrides, None)
+}
+
+/// Hardware-aware variant gating `DFlash`/`MTP` auto-pairing using Phase 0 empirical ratios.
+pub fn resolve_auto_overrides_for_hw(
+    store: &Store,
+    model: &ModelRecord,
+    user_overrides: Option<&PlanOverrides>,
+    hw_class: Option<openloom_core::acceleration::HardwareClass>,
+) -> Option<PlanOverrides> {
     let mut ov = user_overrides.cloned().unwrap_or_default();
     let wants_auto_spec = store.get_auto_speculative_enabled()
         && ov.draft_model_path.is_none()
@@ -606,9 +622,11 @@ pub fn resolve_auto_overrides(
         };
         if let Some(m) = meta {
             if let Some(best) =
-                crate::engine::speculative::find_compatible_drafters_for_model(store, &m)
-                    .into_iter()
-                    .next()
+                crate::engine::speculative::find_compatible_drafters_for_model_with_hw(
+                    store, &m, hw_class,
+                )
+                .into_iter()
+                .next()
             {
                 ov.draft_model_path = Some(best.path);
                 ov.spec_type = Some(best.method.as_cli_value().to_string());

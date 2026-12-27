@@ -387,6 +387,8 @@ pub struct StudioGenerateVideoRequest {
     pub collection_id: Option<String>,
     #[serde(default)]
     pub session_id: Option<String>,
+    #[serde(default)]
+    pub interpolate_factor: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

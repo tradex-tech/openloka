@@ -334,6 +334,7 @@ pub struct SdCppInvocation {
     pub reference_images: Vec<PathBuf>,
     pub output_path: PathBuf,
     pub flash_attention: bool,
+    pub attn_type: Option<String>,
     pub offload_to_cpu: bool,
     pub backend_override: Option<String>,
     pub cache_mode: Option<String>,
@@ -342,6 +343,24 @@ pub struct SdCppInvocation {
     pub vae_tiling: bool,
     pub threads: Option<usize>,
     pub preview_path: Option<PathBuf>,
+}
+
+/// Resolves the optimal `--attn-type` value for `sd-cli` / `sd-server` based on probed
+/// capabilities and real-hardware verification.
+/// - On CUDA / ROCm with `--attn-type` support: `diffusion=sage` (SageAttention with flash fallback).
+/// - On Vulkan with `--attn-type` support: `off,diffusion=flash` (real Arc 140T test showed SageAttention
+///   is unavailable on Vulkan0 without INT8+FP16 coopmat support, while Flash runs cleanly).
+/// - Returns `None` for legacy binaries (caller falls back to `--diffusion-fa`) or CPU backend.
+pub fn resolve_sd_attn_type(binary: &Path, backend: BackendKind) -> Option<String> {
+    let caps = crate::engine::capabilities::probe_sd_capabilities(binary);
+    if !caps.attn_type_sage {
+        return None;
+    }
+    match backend {
+        BackendKind::Cuda | BackendKind::Rocm => Some("diffusion=sage".to_string()),
+        BackendKind::Vulkan => Some("off,diffusion=flash".to_string()),
+        BackendKind::Metal | BackendKind::OpenVino | BackendKind::Cpu => None,
+    }
 }
 
 /// Returns `true` when `sd-cli` should pass `--offload-to-cpu` for LLM-encoded models.
@@ -445,7 +464,15 @@ pub fn build_sdcpp_args(inv: &SdCppInvocation) -> Vec<String> {
         args.push(r.to_string_lossy().into_owned());
     }
 
-    if inv.flash_attention {
+    if let Some(attn) = inv
+        .attn_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--attn-type".to_string());
+        args.push(attn.to_string());
+    } else if inv.flash_attention {
         args.push("--diffusion-fa".to_string());
     }
 
@@ -975,6 +1002,15 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["--cache-mode", "easycache"]));
         assert!(args.contains(&"--vae-tiling".to_string()));
         assert!(!args.contains(&"-n".to_string()));
+
+        // Modern `--attn-type` replaces deprecated `--diffusion-fa` when supplied.
+        let mut modern = inv;
+        modern.attn_type = Some("off,diffusion=flash".to_string());
+        let modern_args = build_sdcpp_args(&modern);
+        assert!(modern_args
+            .windows(2)
+            .any(|w| w == ["--attn-type", "off,diffusion=flash"]));
+        assert!(!modern_args.contains(&"--diffusion-fa".to_string()));
     }
 
     #[test]

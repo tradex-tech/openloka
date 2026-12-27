@@ -18,6 +18,12 @@ const RECLAIMABLE_OS_RESERVE: u64 = 5 * GIB;
 
 pub const HINT_STRETCH_RAM_OR_MMAP: &str = "HINT_STRETCH_RAM_OR_MMAP";
 
+pub const BEST_LINEAR_KQUANT_VULKAN: &str = "BEST_LINEAR_KQUANT_VULKAN";
+pub const BEST_LOSSLESS_HEADROOM: &str = "BEST_LOSSLESS_HEADROOM";
+pub const BEST_DYNAMIC_IMATRIX_GPU: &str = "BEST_DYNAMIC_IMATRIX_GPU";
+pub const BEST_COMPACT_FIT: &str = "BEST_COMPACT_FIT";
+pub const BEST_BALANCED_FIT: &str = "BEST_BALANCED_FIT";
+
 struct BudgetPool<'a> {
     selected_gpu: Option<&'a GpuAdapter>,
     is_unified_memory: bool,
@@ -259,6 +265,38 @@ pub fn estimate_remote_fit(
         is_best_for_hardware: false,
         is_likely_moe,
         reason_code,
+        best_reason_code: None,
+    }
+}
+
+/// Resolves a transparent hardware-aware explanation key for the winning quantization variant.
+pub fn resolve_optimal_variant_reason(
+    hw: &HardwareSnapshot,
+    best: &RemoteModelResult,
+    all: &[RemoteModelResult],
+) -> &'static str {
+    let prefer_linear = prefers_linear_quants(hw.recommended_backend);
+    let best_label = best.quant_label.to_ascii_uppercase();
+    if best.fit.quant_tier == QuantQualityTier::Lossless {
+        BEST_LOSSLESS_HEADROOM
+    } else if prefer_linear
+        && !is_lookup_table_iq_quant(&best_label)
+        && all.iter().any(|c| {
+            is_lookup_table_iq_quant(&c.quant_label.to_ascii_uppercase())
+                && c.fit.rating == best.fit.rating
+        })
+    {
+        BEST_LINEAR_KQUANT_VULKAN
+    } else if best.fit.quant_tier == QuantQualityTier::DynamicImatrix && !prefer_linear {
+        BEST_DYNAMIC_IMATRIX_GPU
+    } else if best.fit.rating == ExperienceRating::Fast
+        && all
+            .iter()
+            .any(|c| c.size_bytes > best.size_bytes && c.fit.rating != ExperienceRating::Fast)
+    {
+        BEST_COMPACT_FIT
+    } else {
+        BEST_BALANCED_FIT
     }
 }
 
@@ -268,6 +306,7 @@ pub fn pick_best_quant_for_repo(hw: &HardwareSnapshot, items: &mut [RemoteModelR
     for item in items.iter_mut() {
         item.is_best_for_hardware = false;
         item.fit.is_best_for_hardware = false;
+        item.fit.best_reason_code = None;
     }
 
     let pool = resolve_budget_pool(hw);
@@ -294,8 +333,10 @@ pub fn pick_best_quant_for_repo(hw: &HardwareSnapshot, items: &mut [RemoteModelR
     }
 
     if let Some(idx) = best_idx {
+        let reason = resolve_optimal_variant_reason(hw, &items[idx], items);
         items[idx].is_best_for_hardware = true;
         items[idx].fit.is_best_for_hardware = true;
+        items[idx].fit.best_reason_code = Some(reason.to_string());
     }
 }
 
@@ -557,5 +598,57 @@ mod tests {
         pick_best_quant_for_repo(&hw, &mut only_iq_fast);
         assert!(only_iq_fast[0].is_best_for_hardware);
         assert!(!only_iq_fast[1].is_best_for_hardware);
+        assert_eq!(
+            only_iq_fast[0].fit.best_reason_code.as_deref(),
+            Some(BEST_COMPACT_FIT)
+        );
+    }
+
+    #[test]
+    fn optimal_variant_reason_covers_linear_vulkan_dynamic_gpu_and_lossless() {
+        let vk_hw = hw_intel_arc_32gb();
+        let mut vk_items = vec![
+            make_remote("Gemma-4-12B-UD-IQ4_XS.gguf", 6_500_000_000, &vk_hw),
+            make_remote("Gemma-4-12B-Q4_K_M.gguf", 7_200_000_000, &vk_hw),
+        ];
+        pick_best_quant_for_repo(&vk_hw, &mut vk_items);
+        assert_eq!(
+            vk_items[1].fit.best_reason_code.as_deref(),
+            Some(BEST_LINEAR_KQUANT_VULKAN)
+        );
+        assert_eq!(vk_items[0].fit.best_reason_code, None);
+
+        let mut lossless_items = vec![
+            make_remote("Qwen3-4B-Q4_K_M.gguf", 2_500_000_000, &vk_hw),
+            make_remote("Qwen3-4B-Q8_0.gguf", 4_300_000_000, &vk_hw),
+        ];
+        pick_best_quant_for_repo(&vk_hw, &mut lossless_items);
+        assert_eq!(
+            lossless_items[1].fit.best_reason_code.as_deref(),
+            Some(BEST_LOSSLESS_HEADROOM)
+        );
+
+        let mut cuda_hw = hw_intel_arc_32gb();
+        cuda_hw.recommended_backend = BackendKind::Cuda;
+        cuda_hw.gpus = vec![GpuAdapter {
+            index: 0,
+            name: "NVIDIA GeForce RTX 4090".to_string(),
+            vendor_id: 0x10DE,
+            device_id: 0x2684,
+            dedicated_vram_bytes: 24 * GIB,
+            shared_system_memory_bytes: 0,
+            is_integrated: false,
+            is_software_adapter: false,
+        }];
+        let mut cuda_items = vec![
+            make_remote("Qwen3-14B-Q4_K_M.gguf", 9_000_000_000, &cuda_hw),
+            make_remote("Qwen3-14B-UD-Q4_K_XL.gguf", 9_300_000_000, &cuda_hw),
+        ];
+        pick_best_quant_for_repo(&cuda_hw, &mut cuda_items);
+        assert!(cuda_items[1].is_best_for_hardware);
+        assert_eq!(
+            cuda_items[1].fit.best_reason_code.as_deref(),
+            Some(BEST_DYNAMIC_IMATRIX_GPU)
+        );
     }
 }

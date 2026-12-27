@@ -143,6 +143,25 @@ pub fn parse_list_devices_output(text: &str) -> Vec<String> {
     devices
 }
 
+/// Configures persistent GPU shader / compiled-graph cache directories on a spawned engine
+/// process so repeated model loads avoid redundant 5–15s shader/graph recompilation.
+pub fn apply_compiled_cache_env(cmd: &mut tokio::process::Command) {
+    let base = crate::store::resolve_compiled_cache_dir();
+    let ov_dir = base.join("openvino");
+    let cuda_dir = base.join("cuda");
+    let vk_dir = base.join("vulkan");
+    if std::fs::create_dir_all(&ov_dir).is_ok() {
+        cmd.env("GGML_OPENVINO_CACHE_DIR", &ov_dir);
+        cmd.env("OV_CACHE_DIR", &ov_dir);
+    }
+    if std::fs::create_dir_all(&cuda_dir).is_ok() {
+        cmd.env("CUDA_CACHE_PATH", &cuda_dir);
+    }
+    if std::fs::create_dir_all(&vk_dir).is_ok() {
+        cmd.env("MESA_SHADER_CACHE_DIR", &vk_dir);
+    }
+}
+
 /// Runs a bounded 5-second `--list-devices` smoke probe with DLL isolation.
 pub async fn smoke_probe_binary(
     binary_path: &Path,

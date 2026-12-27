@@ -225,6 +225,7 @@ export interface StudioWorkspaceSlice {
     height: number;
     frames: number;
     fps: number;
+    interpolateFactor?: 1 | 2 | 3;
   }) => Promise<void>;
   extractVideoFrame: (videoAssetId: string, pngDataUrl: string, timestampMs: number) => Promise<void>;
   runEditImage: (opts?: {

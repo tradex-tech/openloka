@@ -53,15 +53,18 @@ export function SettingsPage() {
   });
   const [localModels, setLocalModels] = useState<ModelRecord[]>([]);
   const [savedDualBrain, setSavedDualBrain] = useState(false);
+  const [startupPrewarm, setStartupPrewarm] = useState(false);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
     void Promise.all([
       tauriClient.getDualBrainConfig().catch(() => null),
       tauriClient.listModels().catch(() => [] as ModelRecord[]),
-    ]).then(([cfg, mods]) => {
+      tauriClient.getAllSettings().catch(() => ({}) as Record<string, unknown>),
+    ]).then(([cfg, mods, allSettings]) => {
       if (cfg) setDualBrain(cfg);
       setLocalModels(mods);
+      setStartupPrewarm(allSettings.startup_prewarm_last_model === true);
     });
   }, []);
 
@@ -301,6 +304,29 @@ export function SettingsPage() {
               </div>
               <div className="mt-0.5 text-[var(--text-muted)]">
                 {t("settings.minimizeToTrayDesc")}
+              </div>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={startupPrewarm}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setStartupPrewarm(next);
+                if (isTauriRuntime()) {
+                  void tauriClient.setSetting("startup_prewarm_last_model", next).catch(() => {});
+                }
+              }}
+              className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
+            />
+            <div>
+              <div className="font-medium text-[var(--text-primary)]">
+                {t("settings.startupPrewarm")}
+              </div>
+              <div className="mt-0.5 text-[var(--text-muted)]">
+                {t("settings.startupPrewarmDesc")}
               </div>
             </div>
           </label>

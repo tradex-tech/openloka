@@ -20,6 +20,7 @@ function makeItem(overrides: Partial<RemoteModelResult>): RemoteModelResult {
       isBestForHardware: false,
       isLikelyMoe: false,
       reasonCode: null,
+      bestReasonCode: null,
     },
     ...overrides,
   };
@@ -41,6 +42,7 @@ describe("groupRemoteResultsByRepo", () => {
           isBestForHardware: false,
           isLikelyMoe: false,
           reasonCode: null,
+          bestReasonCode: null,
         },
       }),
       makeItem({
@@ -56,6 +58,7 @@ describe("groupRemoteResultsByRepo", () => {
           isBestForHardware: false,
           isLikelyMoe: false,
           reasonCode: null,
+          bestReasonCode: null,
         },
       }),
       makeItem({
@@ -71,6 +74,7 @@ describe("groupRemoteResultsByRepo", () => {
           isBestForHardware: true,
           isLikelyMoe: false,
           reasonCode: null,
+          bestReasonCode: null,
         },
       }),
     ];

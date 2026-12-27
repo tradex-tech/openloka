@@ -260,12 +260,30 @@ pub fn run() {
                 if let Some(dir) = managed_dir {
                     dl_setup.discover_resumable_tasks(&dir).await;
                 }
+                let sink_prewarm = sink.clone();
                 match gateway_setup
                     .start_with_options(port, api_key, idle_mins, auto_load, sink)
                     .await
                 {
                     Ok(st) => info!(url = %st.base_url, auto_load, "Local API gateway started"),
                     Err(err) => error!(error = %err, "Failed starting local API gateway"),
+                }
+
+                let startup_prewarm = store_setup
+                    .get_setting("startup_prewarm_last_model")
+                    .ok()
+                    .flatten()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if startup_prewarm
+                    && store_setup.list_models().is_ok_and(|m| !m.is_empty())
+                {
+                    let rt_warm = runtime_gov.clone();
+                    let st_warm = store_setup.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        let _ = rt_warm.ensure_model_running(&st_warm, None, sink_prewarm).await;
+                    });
                 }
             });
             Ok(())

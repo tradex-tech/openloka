@@ -1,20 +1,31 @@
 use std::path::Path;
 
+use openloom_core::acceleration::HardwareClass;
 use openloom_core::gguf::parse_gguf_file;
 use openloom_core::{
-    classify_drafter_method, match_compatible_drafters, DraftCandidateInput, DraftPairCandidate,
-    GgufMetadata,
+    classify_drafter_method, match_compatible_drafters_for_hardware, DraftCandidateInput,
+    DraftPairCandidate, GgufMetadata,
 };
 
 use crate::store::Store;
 
-/// Discovers compatible local speculative-decoding drafters for a target model.
-///
-/// Inspects both indexed `models` in SQLite and auxiliary drafter GGUFs (`dflash`, `eagle3`,
-/// `mtp`) located in `managed_models_dir` (up to 1 subdirectory deep).
+/// Discovers compatible local speculative-decoding drafters for a target model
+/// without hardware-class gating.
 pub fn find_compatible_drafters_for_model(
     store: &Store,
     target: &GgufMetadata,
+) -> Vec<DraftPairCandidate> {
+    find_compatible_drafters_for_model_with_hw(store, target, None)
+}
+
+/// Discovers compatible local speculative-decoding drafters gated by `HardwareClass`.
+///
+/// Inspects both indexed `models` in SQLite and auxiliary drafter GGUFs (`dflash`, `eagle3`,
+/// `mtp`) located in `managed_models_dir` (up to 1 subdirectory deep).
+pub fn find_compatible_drafters_for_model_with_hw(
+    store: &Store,
+    target: &GgufMetadata,
+    hw_class: Option<HardwareClass>,
 ) -> Vec<DraftPairCandidate> {
     let mut candidates: Vec<DraftCandidateInput> = Vec::new();
     let mut seen_paths = std::collections::HashSet::new();
@@ -46,7 +57,7 @@ pub fn find_compatible_drafters_for_model(
         scan_dir_for_aux_drafters(&managed_dir, 0, &mut seen_paths, &mut candidates);
     }
 
-    match_compatible_drafters(target, &candidates)
+    match_compatible_drafters_for_hardware(target, &candidates, hw_class)
 }
 
 fn scan_dir_for_aux_drafters(

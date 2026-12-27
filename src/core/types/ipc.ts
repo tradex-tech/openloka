@@ -65,6 +65,7 @@ export type { RuntimeStatus } from "./generated/RuntimeStatus";
 export type { ScanSummary } from "./generated/ScanSummary";
 export type { ScannedModel } from "./generated/ScannedModel";
 export type { SpeculativeMethod } from "./generated/SpeculativeMethod";
+export type { ThinkingBudget } from "./generated/ThinkingBudget";
 export type { OutpaintSpec } from "./generated/OutpaintSpec";
 export type { QuickEditOps } from "./generated/QuickEditOps";
 export type { StudioAsset } from "./generated/StudioAsset";

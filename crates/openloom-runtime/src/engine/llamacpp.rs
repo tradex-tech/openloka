@@ -13,7 +13,9 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use crate::engine::capabilities::{build_isolated_path, probe_llama_capabilities};
+use crate::engine::capabilities::{
+    apply_compiled_cache_env, build_isolated_path, probe_llama_capabilities,
+};
 use crate::engine::job::ChildJobGuard;
 use crate::engine::{ExecutionBackend, FailureKind, RunningEngineProcess};
 use crate::events::EventSink;
@@ -88,6 +90,7 @@ impl ExecutionBackend for LlamaCppEngine {
             cmd.current_dir(dir);
             cmd.env("PATH", build_isolated_path(dir));
         }
+        apply_compiled_cache_env(&mut cmd);
 
         #[cfg(windows)]
         {

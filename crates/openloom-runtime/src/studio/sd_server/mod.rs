@@ -215,6 +215,7 @@ impl SdServerManager {
             if let Some(dir) = binary_path.parent() {
                 cmd.current_dir(dir);
             }
+            crate::engine::capabilities::apply_compiled_cache_env(&mut cmd);
             #[cfg(windows)]
             {
                 cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
@@ -604,7 +605,16 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["--backend", "te=cpu"]));
         assert!(args.windows(2).any(|w| w == ["--cache-mode", "easycache"]));
         assert!(args.contains(&"--vae-tiling".to_string()));
+        assert!(args.contains(&"--diffusion-fa".to_string()));
         assert!(!args.contains(&"--offload-to-cpu".to_string()));
+
+        let mut modern = inv.clone();
+        modern.attn_type = Some("diffusion=sage".to_string());
+        let modern_args = build_sd_server_args(&modern, Some(300));
+        assert!(modern_args
+            .windows(2)
+            .any(|w| w == ["--attn-type", "diffusion=sage"]));
+        assert!(!modern_args.contains(&"--diffusion-fa".to_string()));
 
         let prompt_env = build_sd_server_prompt_with_extra_args(&inv);
         assert!(prompt_env.starts_with("minimal desk<sd_cpp_extra_args>"));

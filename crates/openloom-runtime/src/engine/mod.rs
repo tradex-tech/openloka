@@ -183,6 +183,12 @@ impl ActiveProcessSlot {
         }
     }
 
+    /// Returns the OS process ID of the active engine child, if running.
+    pub async fn active_pid(&self) -> Option<u32> {
+        let guard = self.0.lock().await;
+        guard.as_ref().and_then(|proc| proc.pid)
+    }
+
     /// Returns a snapshot of the active engine's buffered stderr log lines.
     pub async fn get_logs(&self) -> Vec<String> {
         let guard = self.0.lock().await;

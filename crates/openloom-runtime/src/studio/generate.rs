@@ -18,8 +18,8 @@ use crate::hardware::create_hardware_probe;
 use crate::store::Store;
 use crate::studio::StudioService;
 use crate::studio::sdcpp::{
-    find_sd_server_binary, find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir,
-    run_sdcpp_cli, SdCppInvocation,
+    find_sd_server_binary, find_sdcpp_binary, install_sdcpp_release, resolve_sd_attn_type,
+    resolve_sdcpp_dir, run_sdcpp_cli, SdCppInvocation,
 };
 
 /// Parses component paths stored in `StudioModelRecord.components_json`.
@@ -205,6 +205,9 @@ pub async fn run_generate_image(
             reference_images: vec![],
             output_path: tmp_out.clone(),
             flash_attention: true,
+            attn_type: hw_snap
+                .as_ref()
+                .and_then(|h| resolve_sd_attn_type(&binary, h.recommended_backend)),
             offload_to_cpu: accel.placement.offload_to_cpu(),
             backend_override: accel.placement.backend_override().map(str::to_string),
             cache_mode: accel.cache_mode.as_cli_value().map(str::to_string),

@@ -55,7 +55,15 @@ pub fn build_sd_server_args(inv: &SdCppInvocation, idle_ttl_secs: Option<u64>) -
         args.push("--llm_vision".to_string());
         args.push(p.to_string_lossy().into_owned());
     }
-    if inv.flash_attention {
+    if let Some(attn) = inv
+        .attn_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--attn-type".to_string());
+        args.push(attn.to_string());
+    } else if inv.flash_attention {
         args.push("--diffusion-fa".to_string());
     }
     if inv.offload_to_cpu {

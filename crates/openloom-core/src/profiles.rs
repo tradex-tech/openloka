@@ -1,4 +1,66 @@
-use crate::types::ModelProfile;
+use crate::router::{BrainRole, BrainRoutingPolicy, HeuristicRoutingPolicy};
+use crate::types::{ModelProfile, ThinkingBudget};
+
+/// Resolved thinking-token directive applied uniformly across reasoning models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThinkingDirective {
+    pub enable_thinking: Option<bool>,
+    pub reasoning_budget: Option<u32>,
+}
+
+/// Resolves an explicit or task-aware `ThinkingBudget` into concrete engine flags.
+/// Prevents simple commands from wasting 30s on unnecessary `<think>` chains (3×–5× speedup).
+pub fn resolve_thinking_directive(
+    budget: ThinkingBudget,
+    prompt: &str,
+    history_len: usize,
+    has_tools: bool,
+) -> ThinkingDirective {
+    match budget {
+        ThinkingBudget::Off => ThinkingDirective {
+            enable_thinking: Some(false),
+            reasoning_budget: Some(0),
+        },
+        ThinkingBudget::Concise => ThinkingDirective {
+            enable_thinking: Some(true),
+            reasoning_budget: Some(192),
+        },
+        ThinkingBudget::Deep => ThinkingDirective {
+            enable_thinking: Some(true),
+            reasoning_budget: None,
+        },
+        ThinkingBudget::Auto => {
+            let role = HeuristicRoutingPolicy.classify_prompt_complexity(prompt, history_len, has_tools);
+            match role {
+                BrainRole::Deep => ThinkingDirective {
+                    enable_thinking: Some(true),
+                    reasoning_budget: None,
+                },
+                BrainRole::Fast => {
+                    let trimmed = prompt.trim();
+                    let lower = trimmed.to_ascii_lowercase();
+                    let asks_why = lower.contains("why")
+                        || lower.contains("explain")
+                        || trimmed.contains("為什麼")
+                        || trimmed.contains("为什么")
+                        || trimmed.contains("分析")
+                        || trimmed.contains("原因");
+                    if trimmed.chars().count() < 60 && !asks_why && !has_tools {
+                        ThinkingDirective {
+                            enable_thinking: Some(false),
+                            reasoning_budget: Some(0),
+                        }
+                    } else {
+                        ThinkingDirective {
+                            enable_thinking: Some(true),
+                            reasoning_budget: Some(128),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// Matches a model's architecture and name/filename to golden sampling parameters.
 /// Follows `docs/03-AUTO-TIERING-SPEC.md` §4.1.
@@ -128,4 +190,63 @@ fn contains_word(haystack: &str, word: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_thinking_directive_handles_explicit_and_auto_modes() {
+        assert_eq!(
+            resolve_thinking_directive(ThinkingBudget::Off, "anything", 0, false),
+            ThinkingDirective {
+                enable_thinking: Some(false),
+                reasoning_budget: Some(0),
+            }
+        );
+        assert_eq!(
+            resolve_thinking_directive(ThinkingBudget::Concise, "anything", 0, false),
+            ThinkingDirective {
+                enable_thinking: Some(true),
+                reasoning_budget: Some(192),
+            }
+        );
+        assert_eq!(
+            resolve_thinking_directive(ThinkingBudget::Deep, "hi", 0, false),
+            ThinkingDirective {
+                enable_thinking: Some(true),
+                reasoning_budget: None,
+            }
+        );
+        // Very short non-analytical prompt skips thinking automatically.
+        assert_eq!(
+            resolve_thinking_directive(ThinkingBudget::Auto, "翻成英文：你好", 0, false),
+            ThinkingDirective {
+                enable_thinking: Some(false),
+                reasoning_budget: Some(0),
+            }
+        );
+        // Analytical short prompt gets concise budget.
+        assert_eq!(
+            resolve_thinking_directive(ThinkingBudget::Auto, "請分析這個錯誤的原因", 0, false),
+            ThinkingDirective {
+                enable_thinking: Some(true),
+                reasoning_budget: Some(128),
+            }
+        );
+        // Complex architecture prompt gets unrestricted deep thinking.
+        assert_eq!(
+            resolve_thinking_directive(
+                ThinkingBudget::Auto,
+                "Please design the full system architecture and trade-offs for a distributed cache.",
+                0,
+                false
+            ),
+            ThinkingDirective {
+                enable_thinking: Some(true),
+                reasoning_budget: None,
+            }
+        );
+    }
 }

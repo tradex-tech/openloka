@@ -17,8 +17,9 @@ pub use engine::{
 };
 pub use events::{EventSink, NoopEventSink};
 pub use fabric::{
-    source_fingerprint, ComputeLane, DerivedArtifactCache, GpuLeaseGuard, JobContext,
-    ResourceGovernor, ScopedTempDir, WorkloadKind,
+    compute_prefix_hash, slot_filename_for, source_fingerprint, ComputeLane, DerivedArtifactCache,
+    GpuLeaseGuard, JobContext, KvCachePool, ResourceGovernor, ScopedTempDir, WorkloadKind,
+    DEFAULT_KV_POOL_MAX_BYTES,
 };
 pub use gateway::GatewayServer;
 pub use hardware::{create_hardware_probe, get_top_memory_processes, HardwareProbe};

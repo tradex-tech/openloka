@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::acceleration::HardwareClass;
 use crate::planner::GIB;
 use crate::types::GgufMetadata;
 
@@ -145,9 +146,48 @@ fn is_disallowed_auxiliary(path_lower: &str) -> bool {
 }
 
 /// Finds and ranks compatible local draft models for native speculative decoding.
+/// Delegates to `match_compatible_drafters_for_hardware` without hardware-class gating.
 pub fn match_compatible_drafters(
     target: &GgufMetadata,
     candidates: &[DraftCandidateInput],
+) -> Vec<DraftPairCandidate> {
+    match_compatible_drafters_for_hardware(target, candidates, None)
+}
+
+/// Returns `true` when an auxiliary drafter passes empirical target/draft ratio gates.
+/// Phase 0 P0-2 showed `Qwen3-4B (2.32 GiB) + DFlash (550 MB)` regressed `-6.9%` to `-35.0%`
+/// on UMA Arc 140T because the draft was `23%` of the target.
+fn passes_auxiliary_hardware_gate(
+    method: SpeculativeMethod,
+    target_bytes: u64,
+    draft_bytes: u64,
+    hw_class: Option<HardwareClass>,
+) -> bool {
+    match hw_class {
+        Some(HardwareClass::UnifiedMemoryIgpu | HardwareClass::CpuOnly) => match method {
+            SpeculativeMethod::DraftDflash | SpeculativeMethod::DraftDflash2 => {
+                target_bytes >= 7 * GIB && draft_bytes.saturating_mul(10) <= target_bytes
+            }
+            SpeculativeMethod::DraftEagle3 | SpeculativeMethod::DraftMtp => {
+                draft_bytes.saturating_mul(8) <= target_bytes
+            }
+            SpeculativeMethod::DraftSimple => true,
+        },
+        Some(HardwareClass::DiscreteCudaHigh | HardwareClass::DiscreteGpuMid) => {
+            target_bytes >= 4 * GIB && draft_bytes.saturating_mul(4) <= target_bytes
+        }
+        None => {
+            let max_aux = (target_bytes / 2).max(MIN_AUX_DRAFT_CAP_BYTES);
+            draft_bytes <= max_aux
+        }
+    }
+}
+
+/// Finds and ranks compatible local draft models gated by the machine's `HardwareClass`.
+pub fn match_compatible_drafters_for_hardware(
+    target: &GgufMetadata,
+    candidates: &[DraftCandidateInput],
+    hw_class: Option<HardwareClass>,
 ) -> Vec<DraftPairCandidate> {
     let target_path_norm = target.file_path.replace('\\', "/").to_ascii_lowercase();
     let target_fam = target_family_hint(target);
@@ -164,8 +204,14 @@ pub fn match_compatible_drafters(
                 .or_else(|| family_token(&cand.path))
                 .or_else(|| family_token(&cand.architecture));
             let fam_ok = matches!((target_fam, cand_fam), (Some(t), Some(c)) if t == c);
-            let max_aux = (target.total_file_bytes / 2).max(MIN_AUX_DRAFT_CAP_BYTES);
-            if fam_ok && cand.size_bytes <= max_aux {
+            if fam_ok
+                && passes_auxiliary_hardware_gate(
+                    method,
+                    target.total_file_bytes,
+                    cand.size_bytes,
+                    hw_class,
+                )
+            {
                 out.push(DraftPairCandidate {
                     path: cand.path.clone(),
                     display_name: cand.display_name.clone(),
@@ -359,5 +405,73 @@ mod tests {
         assert_eq!(matched[0].method, SpeculativeMethod::DraftDflash2);
         assert_eq!(matched[1].method, SpeculativeMethod::DraftMtp);
         assert_eq!(matched[2].method, SpeculativeMethod::DraftSimple);
+    }
+
+    #[test]
+    fn gates_dflash_by_target_draft_ratio_and_hardware_class() {
+        let mut qwen3_4b = target_qwen3_14b();
+        qwen3_4b.file_path = "C:/models/Qwen3-4B-Q4_K_M.gguf".to_string();
+        qwen3_4b.general_name = Some("Qwen3-4B".to_string());
+        qwen3_4b.total_file_bytes = (2.32 * GIB as f64) as u64;
+
+        let dflash_4b = vec![DraftCandidateInput {
+            path: "C:/models/Qwen3-4B-DFlash.Q8_0.gguf".to_string(),
+            display_name: "Qwen3-4B-DFlash".to_string(),
+            architecture: "dflash".to_string(),
+            tokenizer_model: None,
+            vocab_size: None,
+            size_bytes: 550 * 1024 * 1024,
+        }];
+        // Phase 0 P0-2 empirical guard: rejected on UMA 4B (draft is 23% of target).
+        assert!(match_compatible_drafters_for_hardware(
+            &qwen3_4b,
+            &dflash_4b,
+            Some(HardwareClass::UnifiedMemoryIgpu)
+        )
+        .is_empty());
+
+        let mut qwen3_32b = target_qwen3_14b();
+        qwen3_32b.file_path = "C:/models/Qwen3-32B-Q4_K_M.gguf".to_string();
+        qwen3_32b.general_name = Some("Qwen3-32B".to_string());
+        qwen3_32b.total_file_bytes = 19 * GIB;
+        let dflash_32b = vec![DraftCandidateInput {
+            path: "C:/models/Qwen3-32B-DFlash.Q8_0.gguf".to_string(),
+            display_name: "Qwen3-32B-DFlash".to_string(),
+            architecture: "dflash".to_string(),
+            tokenizer_model: None,
+            vocab_size: None,
+            size_bytes: 900 * 1024 * 1024,
+        }];
+        assert_eq!(
+            match_compatible_drafters_for_hardware(
+                &qwen3_32b,
+                &dflash_32b,
+                Some(HardwareClass::UnifiedMemoryIgpu)
+            )
+            .len(),
+            1
+        );
+
+        let mut qwen3_8b = target_qwen3_14b();
+        qwen3_8b.file_path = "C:/models/Qwen3-8B-Q4_K_M.gguf".to_string();
+        qwen3_8b.general_name = Some("Qwen3-8B".to_string());
+        qwen3_8b.total_file_bytes = 5 * GIB;
+        let dflash_8b = vec![DraftCandidateInput {
+            path: "C:/models/Qwen3-8B-DFlash.Q8_0.gguf".to_string(),
+            display_name: "Qwen3-8B-DFlash".to_string(),
+            architecture: "dflash".to_string(),
+            tokenizer_model: None,
+            vocab_size: None,
+            size_bytes: 600 * 1024 * 1024,
+        }];
+        assert_eq!(
+            match_compatible_drafters_for_hardware(
+                &qwen3_8b,
+                &dflash_8b,
+                Some(HardwareClass::DiscreteCudaHigh)
+            )
+            .len(),
+            1
+        );
     }
 }

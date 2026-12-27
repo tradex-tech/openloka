@@ -682,7 +682,7 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
     }
   },
 
-  generateVideo: async ({ modelId, sourceAssetId, width, height, frames, fps }) => {
+  generateVideo: async ({ modelId, sourceAssetId, width, height, frames, fps, interpolateFactor }) => {
     const s = get();
     const trimmed = s.prompt.trim();
     if (!trimmed) {
@@ -716,6 +716,7 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
         seed: s.seedLocked && s.seed !== null ? BigInt(Math.round(s.seed)) : null,
         collectionId: colId,
         sessionId: s.activeSessionId,
+        interpolateFactor: interpolateFactor && interpolateFactor > 1 ? interpolateFactor : null,
       });
       set({
         activeJob: {

@@ -2,4 +2,4 @@
 import type { ExperienceRating } from "./ExperienceRating";
 import type { QuantQualityTier } from "./QuantQualityTier";
 
-export type RemoteFitEstimate = { rating: ExperienceRating, fitScore: number, quantTier: QuantQualityTier, isBestForHardware: boolean, isLikelyMoe: boolean, reasonCode: string | null, };
+export type RemoteFitEstimate = { rating: ExperienceRating, fitScore: number, quantTier: QuantQualityTier, isBestForHardware: boolean, isLikelyMoe: boolean, reasonCode: string | null, bestReasonCode: string | null, };

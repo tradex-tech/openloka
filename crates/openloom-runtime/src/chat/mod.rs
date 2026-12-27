@@ -7,12 +7,16 @@ mod tests;
 pub use stream::ThinkStreamParser;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use openloom_core::profiles::{match_model_profile, strip_history_thinking};
-use openloom_core::{AppError, ChatImageAttachment, ChatMetrics, MessageRole, SamplingOverrides};
+use openloom_core::profiles::{
+    match_model_profile, resolve_thinking_directive, strip_history_thinking,
+};
+use openloom_core::{
+    AppError, ChatImageAttachment, ChatMetrics, MessageRole, SamplingOverrides, ThinkingBudget,
+};
 use serde_json::{json, Value};
 use sysinfo::System;
 use tokio::sync::{watch, Mutex};
@@ -20,6 +24,12 @@ use uuid::Uuid;
 
 use crate::engine::controller::RuntimeController;
 use crate::events::EventSink;
+use crate::fabric::{
+    compute_hardware_fingerprint, compute_prefix_hash, evaluate_swap_guard, get_perf_profile,
+    make_profile_key, record_perf_sample, sample_process_page_faults, KvCachePool, PerfRunSample,
+    SwapGuardVerdict, DEFAULT_KV_POOL_MAX_BYTES,
+};
+use crate::hardware::create_hardware_probe;
 use crate::mcp::McpManager;
 use crate::store::Store;
 
@@ -33,11 +43,25 @@ pub(super) const MEMORY_SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
 const TOKEN_COALESCE_INTERVAL: Duration = Duration::from_millis(20);
 const TOKEN_COALESCE_MAX_BYTES: usize = 256;
 const MAX_MCP_ROUNDS: usize = 5;
+static CACHED_HW_FP: OnceLock<String> = OnceLock::new();
+
+async fn cached_hardware_fingerprint() -> String {
+    if let Some(fp) = CACHED_HW_FP.get() {
+        return fp.clone();
+    }
+    let fp = match create_hardware_probe().snapshot().await {
+        Ok(hw) => compute_hardware_fingerprint(&hw),
+        Err(_) => "unknown-hw".to_string(),
+    };
+    let _ = CACHED_HW_FP.set(fp.clone());
+    fp
+}
 
 #[derive(Clone)]
 pub struct ChatService {
     aborts: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
     prewarm_abort: Arc<Mutex<Option<watch::Sender<bool>>>>,
+    last_kv_conv: Arc<Mutex<Option<(String, String)>>>,
     http_client: reqwest::Client,
 }
 
@@ -56,6 +80,7 @@ impl ChatService {
         Self {
             aborts: Arc::new(Mutex::new(HashMap::new())),
             prewarm_abort: Arc::new(Mutex::new(None)),
+            last_kv_conv: Arc::new(Mutex::new(None)),
             http_client,
         }
     }
@@ -227,6 +252,34 @@ impl ChatService {
             None
         };
 
+        let has_slot_save_path = status
+            .plan
+            .as_ref()
+            .and_then(|p| p.slot_save_path.as_deref())
+            .is_some_and(|s| !s.trim().is_empty());
+        let plan_backend_str = status
+            .plan
+            .as_ref()
+            .map(|p| p.backend.as_str().to_string())
+            .unwrap_or_else(|| "unknown".to_string());
+        let thinking_budget = sampling_overrides
+            .as_ref()
+            .and_then(|o| o.thinking_budget)
+            .unwrap_or(ThinkingBudget::Auto);
+        let thinking_directive = resolve_thinking_directive(
+            thinking_budget,
+            &user_content,
+            history.len(),
+            openai_tools.is_some(),
+        );
+        let tools_canonical_json = openai_tools
+            .as_ref()
+            .and_then(|t| serde_json::to_string(t).ok());
+        let prefix_hash = compute_prefix_hash(
+            effective_system_prompt.as_deref(),
+            tools_canonical_json.as_deref(),
+        );
+
         let max_tokens_opt = sampling_overrides
             .as_ref()
             .and_then(|o| o.max_tokens)
@@ -240,11 +293,33 @@ impl ChatService {
             .insert(request_id.clone(), abort_tx);
 
         let aborts_map = Arc::clone(&self.aborts);
+        let last_kv_conv = Arc::clone(&self.last_kv_conv);
         let req_id_task = request_id.clone();
         let client = self.http_client.clone();
         tokio::spawn(async move {
             let _guard = runtime.acquire_in_flight().await;
+            // Restore persisted NVMe KV slot when switching back to a different conversation.
+            if has_slot_save_path {
+                if let Some(ref mid) = active_model_id {
+                    let key = (conversation_id.clone(), mid.clone());
+                    let needs_restore = *last_kv_conv.lock().await != Some(key.clone());
+                    if needs_restore {
+                        let _ = KvCachePool::try_restore(
+                            &store,
+                            &client,
+                            &base_url,
+                            &conversation_id,
+                            mid,
+                            &prefix_hash,
+                        )
+                        .await;
+                        *last_kv_conv.lock().await = Some(key);
+                    }
+                }
+            }
             let started = Instant::now();
+            let active_pid = runtime.active_pid().await;
+            let start_faults = active_pid.and_then(sample_process_page_faults);
             let mut first_token_at: Option<Instant> = None;
             let mut last_token_at: Option<Instant> = None;
             let mut full_content = String::new();
@@ -278,6 +353,12 @@ impl ChatService {
                 });
                 if let Some(max_tok) = max_tokens_opt {
                     payload["max_tokens"] = json!(max_tok);
+                }
+                if thinking_directive.enable_thinking == Some(false) {
+                    payload["chat_template_kwargs"] = json!({ "enable_thinking": false });
+                    payload["reasoning_budget"] = json!(0);
+                } else if let Some(budget_tok) = thinking_directive.reasoning_budget {
+                    payload["reasoning_budget"] = json!(budget_tok);
                 }
                 if let Some(ref tools) = openai_tools {
                     payload["tools"] = Value::Array(tools.clone());
@@ -615,6 +696,98 @@ impl ChatService {
                     "chat://done",
                     json!({ "requestId": req_id_task, "messageId": msg_id, "metrics": metrics }),
                 );
+                if est_completion >= 8 && tokens_per_sec > 0.0 {
+                    if let Some(ref mid) = active_model_id {
+                        let end_faults = active_pid.and_then(sample_process_page_faults);
+                        let hw_fp = cached_hardware_fingerprint().await;
+                        let (model_arch, quant_label) = store
+                            .get_model(mid)
+                            .ok()
+                            .and_then(|m| m.metadata)
+                            .map(|meta| (meta.architecture, meta.quant_label))
+                            .unwrap_or_else(|| ("unknown".to_string(), "UNKNOWN".to_string()));
+                        let profile_key = make_profile_key(
+                            &hw_fp,
+                            &plan_backend_str,
+                            &model_arch,
+                            &quant_label,
+                        );
+                        let baseline_decode = get_perf_profile(&store, &profile_key)
+                            .ok()
+                            .flatten()
+                            .filter(|p| p.sample_count >= 2)
+                            .map(|p| p.avg_decode_tps);
+                        let verdict = evaluate_swap_guard(
+                            start_faults,
+                            end_faults,
+                            duration_ms,
+                            tokens_per_sec,
+                            baseline_decode,
+                        );
+                        let swap_detected =
+                            matches!(verdict, SwapGuardVerdict::SwapPressure { .. });
+                        let sample = PerfRunSample {
+                            hardware_fp: hw_fp,
+                            backend_kind: plan_backend_str.clone(),
+                            model_arch,
+                            quant_label,
+                            ttft_ms: ttft_val as f64,
+                            prefill_tps: prompt_tokens_per_sec.unwrap_or(0.0),
+                            decode_tps: tokens_per_sec,
+                            swap_fault_detected: swap_detected,
+                        };
+                        let _ = record_perf_sample(&store, &sample);
+                        if let SwapGuardVerdict::SwapPressure {
+                            fault_delta,
+                            faults_per_sec,
+                            decode_tps,
+                            baseline_decode_tps,
+                            advice_code,
+                        } = verdict
+                        {
+                            tracing::warn!(
+                                fault_delta,
+                                faults_per_sec,
+                                decode_tps,
+                                ?baseline_decode_tps,
+                                advice_code,
+                                "Swap / hard page fault pressure detected during chat decode"
+                            );
+                            sink.emit_json(
+                                "runtime://perf-warning",
+                                json!({
+                                    "kind": "swap_pressure",
+                                    "faultDelta": fault_delta,
+                                    "faultsPerSec": round1(faults_per_sec),
+                                    "decodeTps": decode_tps,
+                                    "baselineDecodeTps": baseline_decode_tps,
+                                    "adviceCode": advice_code,
+                                }),
+                            );
+                        }
+                    }
+                }
+                if has_slot_save_path && !full_content.is_empty() {
+                    if let Some(mid) = active_model_id.clone() {
+                        let save_store = store.clone();
+                        let save_client = client.clone();
+                        let save_url = base_url.clone();
+                        let save_conv = conversation_id.clone();
+                        let save_hash = prefix_hash.clone();
+                        tokio::spawn(async move {
+                            let _ = KvCachePool::try_save(
+                                &save_store,
+                                &save_client,
+                                &save_url,
+                                &save_conv,
+                                &mid,
+                                &save_hash,
+                                DEFAULT_KV_POOL_MAX_BYTES,
+                            )
+                            .await;
+                        });
+                    }
+                }
             }
             aborts_map.lock().await.remove(&req_id_task);
         });

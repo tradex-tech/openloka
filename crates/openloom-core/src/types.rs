@@ -508,6 +508,8 @@ pub struct RemoteFitEstimate {
     pub is_best_for_hardware: bool,
     pub is_likely_moe: bool,
     pub reason_code: Option<String>,
+    #[serde(default)]
+    pub best_reason_code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -755,6 +757,18 @@ pub struct MessageRecord {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "snake_case")]
+pub enum ThinkingBudget {
+    #[default]
+    Auto,
+    Off,
+    Concise,
+    Deep,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
@@ -767,6 +781,8 @@ pub struct SamplingOverrides {
     pub repeat_penalty: Option<f32>,
     pub max_tokens: Option<u32>,
     pub strip_history_thinking: Option<bool>,
+    #[serde(default)]
+    pub thinking_budget: Option<ThinkingBudget>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

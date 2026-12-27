@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use openloom_core::{
-    match_studio_model_profile, AppError, StudioAsset, StudioGenerateVideoRequest, StudioMediaType,
-    StudioModelProfile, StudioModelRole, StudioOperation,
+    match_studio_model_profile, AppError, MirrorId, StudioAsset, StudioGenerateVideoRequest,
+    StudioMediaType, StudioModelProfile, StudioModelRole, StudioOperation,
 };
 use serde_json::json;
 use tokio::process::Command;
@@ -20,11 +20,14 @@ use crate::events::EventSink;
 use crate::hardware::{create_hardware_probe, current_timestamp_ms};
 use crate::store::Store;
 use crate::studio::generate::parse_components_map;
+use crate::studio::lora::{detect_matching_turbo_lora, resolve_studio_loras_dir};
+use crate::studio::rife::{plan_keyframe_schedule, run_rife_interpolation};
 use crate::studio::sdcpp::{
-    find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir, stream_sdcpp_pipe_dynamic,
-    SdJobContext,
+    find_sdcpp_binary, install_sdcpp_release, resolve_sd_attn_type, resolve_sdcpp_dir,
+    stream_sdcpp_pipe_dynamic, SdJobContext,
 };
 use crate::studio::storage::StudioStorage;
+use crate::studio::video_mux::encode_frames_to_mp4;
 use crate::studio::StudioService;
 
 pub struct VideoCliInvocation<'a> {
@@ -39,8 +42,12 @@ pub struct VideoCliInvocation<'a> {
     pub frames: u32,
     pub fps: u32,
     pub steps: u32,
+    pub high_noise_steps: Option<u32>,
     pub cfg_scale: f32,
+    pub flow_shift_override: Option<f32>,
     pub seed: i64,
+    pub attn_type: Option<&'a str>,
+    pub lora_model_dir: Option<&'a Path>,
     pub offload_to_cpu: bool,
     pub preview_path: Option<&'a Path>,
     pub output_path: &'a Path,
@@ -98,6 +105,10 @@ pub fn build_sdcpp_video_args(inv: &VideoCliInvocation<'_>) -> Vec<String> {
     args.push(inv.fps.max(1).to_string());
     args.push("--steps".to_string());
     args.push(inv.steps.max(1).to_string());
+    if let Some(hi_steps) = inv.high_noise_steps {
+        args.push("--high-noise-steps".to_string());
+        args.push(hi_steps.to_string());
+    }
     args.push("--cfg-scale".to_string());
     args.push(format!("{:.2}", inv.cfg_scale));
     args.push("--sampling-method".to_string());
@@ -105,9 +116,18 @@ pub fn build_sdcpp_video_args(inv: &VideoCliInvocation<'_>) -> Vec<String> {
     args.push("--seed".to_string());
     args.push(inv.seed.to_string());
 
-    if let Some(shift) = inv.profile.default_flow_shift {
+    if let Some(shift) = inv.flow_shift_override.or(inv.profile.default_flow_shift) {
         args.push("--flow-shift".to_string());
         args.push(format!("{shift:.2}"));
+    }
+
+    if let Some(attn) = inv.attn_type.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--attn-type".to_string());
+        args.push(attn.to_string());
+    }
+    if let Some(lora_dir) = inv.lora_model_dir {
+        args.push("--lora-model-dir".to_string());
+        args.push(lora_dir.to_string_lossy().into_owned());
     }
 
     args.push("--vae-tiling".to_string());
@@ -269,13 +289,47 @@ pub async fn run_generate_video(
     } else {
         profile.default_fps.unwrap_or(16)
     };
-    let frames = if req.frames >= 5 {
+    let target_frames = if req.frames >= 5 {
         req.frames.min(121)
     } else {
         profile.default_frames.unwrap_or(33)
     };
-    let steps = req.steps.unwrap_or(profile.default_steps).max(1);
-    let cfg_scale = req.cfg_scale.unwrap_or(profile.default_cfg);
+    let rife_factor = match req.interpolate_factor.unwrap_or(1) {
+        2 => 2u8,
+        3 => 3u8,
+        _ => 1u8,
+    };
+    let (render_frames, render_fps) = if rife_factor > 1 {
+        plan_keyframe_schedule(target_frames, fps, rife_factor)
+    } else {
+        (target_frames, fps)
+    };
+
+    let loras_dir = resolve_studio_loras_dir();
+    let turbo_lora = if req.steps.is_none() {
+        detect_matching_turbo_lora(&loras_dir, &model.family)
+    } else {
+        None
+    };
+    let steps = turbo_lora
+        .as_ref()
+        .map(|t| t.recommended_steps)
+        .unwrap_or_else(|| req.steps.unwrap_or(profile.default_steps).max(1));
+    let high_noise_steps = turbo_lora
+        .as_ref()
+        .and_then(|t| t.recommended_high_noise_steps);
+    let cfg_scale = turbo_lora
+        .as_ref()
+        .map(|t| t.recommended_cfg)
+        .unwrap_or_else(|| req.cfg_scale.unwrap_or(profile.default_cfg));
+    let flow_shift_override = turbo_lora.as_ref().and_then(|t| t.recommended_flow_shift);
+    let effective_prompt = match &turbo_lora {
+        Some(t) => format!("{prompt} {}", t.format_prompt_tags()),
+        None => prompt.to_string(),
+    };
+    let attn_type = hw
+        .as_ref()
+        .and_then(|snap| resolve_sd_attn_type(&binary, snap.recommended_backend));
     let seed = req
         .seed
         .unwrap_or_else(|| (Uuid::new_v4().as_u128() % 2_147_483_647) as i64);
@@ -288,7 +342,12 @@ pub async fn run_generate_video(
 
     let tmp_dir = std::env::temp_dir().join(format!("openloom_vid_{job_id}"));
     fs::create_dir_all(&tmp_dir)?;
-    let tmp_out = tmp_dir.join("output.webm");
+    let use_rife_mp4 = rife_factor > 1;
+    let tmp_out = if use_rife_mp4 {
+        tmp_dir.join("frame_%04d.png")
+    } else {
+        tmp_dir.join("output.webm")
+    };
     let tmp_preview = tmp_dir.join("preview.png");
 
     let primary_path = PathBuf::from(&model.primary_path);
@@ -296,16 +355,20 @@ pub async fn run_generate_video(
         primary_path: &primary_path,
         components: &components,
         profile: &profile,
-        prompt,
+        prompt: &effective_prompt,
         negative_prompt: req.negative_prompt.as_deref(),
         init_image: init_image.as_deref(),
         width,
         height,
-        frames,
-        fps,
+        frames: render_frames,
+        fps: render_fps,
         steps,
+        high_noise_steps,
         cfg_scale,
+        flow_shift_override,
         seed,
+        attn_type: attn_type.as_deref(),
+        lora_model_dir: turbo_lora.as_ref().map(|_| loras_dir.as_path()),
         offload_to_cpu: is_uma_or_tight,
         preview_path: Some(&tmp_preview),
         output_path: &tmp_out,
@@ -318,6 +381,60 @@ pub async fn run_generate_video(
         let _ = fs::remove_dir_all(&tmp_dir);
         return Err(err);
     }
+
+    let (final_tmp, out_ext, mime_type, final_frames_count) = if use_rife_mp4 {
+        let mut frame_paths: Vec<PathBuf> = fs::read_dir(&tmp_dir)?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("frame_") && n.ends_with(".png"))
+            })
+            .collect();
+        frame_paths.sort();
+        if frame_paths.is_empty() {
+            let _ = fs::remove_dir_all(&tmp_dir);
+            return Err(AppError::EngineStartFailed(
+                "sd-cli did not produce any PNG frames for RIFE interpolation".to_string(),
+            ));
+        }
+        let mut key_imgs = Vec::with_capacity(frame_paths.len());
+        for p in &frame_paths {
+            let img = image::ImageReader::open(p)
+                .map_err(|e| AppError::Io(e.to_string()))?
+                .decode()
+                .map_err(|e| AppError::InvalidArgument(format!("Invalid video frame PNG: {e}")))?
+                .to_rgb8();
+            key_imgs.push(img);
+        }
+        let interp_res = run_rife_interpolation(
+            key_imgs,
+            rife_factor,
+            MirrorId::HuggingFace,
+            Arc::clone(cancel),
+            job_id.to_string(),
+            Arc::clone(sink),
+        )
+        .await;
+        let smooth_frames = match interp_res {
+            Ok(f) => f,
+            Err(err) => {
+                let _ = fs::remove_dir_all(&tmp_dir);
+                return Err(err);
+            }
+        };
+        let count = smooth_frames.len() as u32;
+        let tmp_mp4 = tmp_dir.join("output.mp4");
+        if let Err(err) = encode_frames_to_mp4(&smooth_frames, fps, &tmp_mp4) {
+            let _ = fs::remove_dir_all(&tmp_dir);
+            return Err(err);
+        }
+        (tmp_mp4, "mp4", "video/mp4", count)
+    } else {
+        (tmp_out, "webm", "video/webm", render_frames)
+    };
+    let frames = final_frames_count;
 
     let root = studio.studio_root(store);
     let folder = req
@@ -336,11 +453,11 @@ pub async fn run_generate_video(
     };
 
     let asset_id = Uuid::new_v4().to_string();
-    let filename = StudioStorage::build_asset_filename(StudioOperation::Video, &asset_id, "webm");
+    let filename = StudioStorage::build_asset_filename(StudioOperation::Video, &asset_id, out_ext);
     let dest_path = target_dir.join(filename);
-    if fs::rename(&tmp_out, &dest_path).is_err() {
-        fs::copy(&tmp_out, &dest_path)?;
-        let _ = fs::remove_file(&tmp_out);
+    if fs::rename(&final_tmp, &dest_path).is_err() {
+        fs::copy(&final_tmp, &dest_path)?;
+        let _ = fs::remove_file(&final_tmp);
     }
 
     let thumb_source = if tmp_preview.exists() {
@@ -370,6 +487,8 @@ pub async fn run_generate_video(
         "cfg": cfg_scale,
         "frames": frames,
         "fps": fps,
+        "rifeFactor": rife_factor,
+        "turboLora": turbo_lora.is_some(),
         "mode": if init_image.is_some() { "i2v" } else { "t2v" },
     })
     .to_string();
@@ -388,7 +507,7 @@ pub async fn run_generate_video(
         operation: StudioOperation::Video,
         file_path: dest_path.to_string_lossy().into_owned(),
         thumb_path,
-        mime_type: "video/webm".to_string(),
+        mime_type: mime_type.to_string(),
         width,
         height,
         duration_ms: Some(duration_ms),
@@ -488,16 +607,20 @@ mod tests {
             primary_path: &primary,
             components: &comp,
             profile: &profile,
-            prompt: "ocean waves at sunset",
+            prompt: "ocean waves at sunset <lora:low:1.00><lora:|high_noise|high:1.00>",
             negative_prompt: Some("blurry"),
             init_image: Some(&init),
             width: 832,
             height: 480,
             frames: 33,
             fps: 16,
-            steps: 20,
+            steps: 4,
+            high_noise_steps: Some(4),
             cfg_scale: 3.5,
+            flow_shift_override: Some(3.0),
             seed: 42,
+            attn_type: Some("off,diffusion=flash"),
+            lora_model_dir: Some(Path::new("C:\\m\\loras")),
             offload_to_cpu: true,
             preview_path: None,
             output_path: &out,
@@ -510,6 +633,10 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["-i", "C:\\m\\first.png"]));
         assert!(args.windows(2).any(|w| w == ["--video-frames", "33"]));
         assert!(args.windows(2).any(|w| w == ["--fps", "16"]));
+        assert!(args.windows(2).any(|w| w == ["--high-noise-steps", "4"]));
+        assert!(args.windows(2).any(|w| w == ["--flow-shift", "3.00"]));
+        assert!(args.windows(2).any(|w| w == ["--attn-type", "off,diffusion=flash"]));
+        assert!(args.windows(2).any(|w| w == ["--lora-model-dir", "C:\\m\\loras"]));
         assert!(args.contains(&"--temporal-tiling".to_string()));
         assert!(args.contains(&"--offload-to-cpu".to_string()));
     }

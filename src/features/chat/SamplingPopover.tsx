@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Save, X } from "lucide-react";
 import { Button } from "@/core/components/Button";
-import type { Conversation, SamplingOverrides } from "@/core/types/ipc";
+import { SegmentedControl } from "@/core/components/SegmentedControl";
+import type { Conversation, SamplingOverrides, ThinkingBudget } from "@/core/types/ipc";
 
 interface SamplingPopoverProps {
   open: boolean;
@@ -125,6 +126,21 @@ export function SamplingPopover({
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 tabular-nums outline-none focus:border-[var(--accent)]"
           />
         </label>
+      </div>
+
+      <div className="space-y-1.5">
+        <span className="block text-[var(--text-muted)]">{t("chat.thinkingBudget")}</span>
+        <SegmentedControl<ThinkingBudget>
+          size="xs"
+          value={overrides.thinkingBudget ?? "auto"}
+          onChange={(val) => onChangeOverrides({ ...overrides, thinkingBudget: val })}
+          options={[
+            { value: "auto", label: t("chat.thinkingAuto") },
+            { value: "off", label: t("chat.thinkingOff") },
+            { value: "concise", label: t("chat.thinkingConcise") },
+            { value: "deep", label: t("chat.thinkingDeep") },
+          ]}
+        />
       </div>
 
       <label className="inline-flex items-center gap-2 cursor-pointer">

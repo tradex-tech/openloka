@@ -75,6 +75,17 @@ export function PreFlightPreviewModal({
             </div>
           </div>
 
+          {item.isBestForHardware && item.fit.bestReasonCode && (
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] p-2.5 text-xs text-[var(--text-primary)]">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span>
+                {t(`models.optimalReasons.${item.fit.bestReasonCode}`, {
+                  defaultValue: item.fit.bestReasonCode,
+                })}
+              </span>
+            </div>
+          )}
+
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-sm text-[var(--text-muted)]">
               <Loader2 className="h-4 w-4 animate-spin" />

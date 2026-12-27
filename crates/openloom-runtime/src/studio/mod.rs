@@ -10,12 +10,14 @@ pub mod onnx_bg;
 pub mod onnx_erase;
 pub mod onnx_runtime;
 pub mod prompt_enhance;
+pub mod rife;
 pub mod sd_server;
 pub mod sdcpp;
 pub mod service;
 pub mod storage;
 pub mod upscale;
 pub mod video;
+pub mod video_mux;
 
 pub use service::StudioService;
 pub use storage::{SavedImageFile, StudioStorage};

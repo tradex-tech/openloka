@@ -25,8 +25,8 @@ use crate::studio::image_ops::{
     prepare_outpaint_canvas, restore_outpaint_center, RoiRect,
 };
 use crate::studio::sdcpp::{
-    find_sd_server_binary, find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir,
-    run_sdcpp_cli, SdCppInvocation,
+    find_sd_server_binary, find_sdcpp_binary, install_sdcpp_release, resolve_sd_attn_type,
+    resolve_sdcpp_dir, run_sdcpp_cli, SdCppInvocation,
 };
 
 pub const AUTO_OUTPAINT_PROMPT: &str =
@@ -116,6 +116,7 @@ pub fn build_edit_invocation(
         reference_images,
         output_path,
         flash_attention: true,
+        attn_type: None,
         offload_to_cpu: comp.contains_key("llm"),
         backend_override: None,
         cache_mode: None,
@@ -636,6 +637,14 @@ fn apply_studio_acceleration(
     inv.vae_tiling = accel.vae_tiling;
     inv.threads = threads;
     inv.preview_path = preview_path;
+    if inv.attn_type.is_none() {
+        let backend = hw_snap
+            .map(|h| h.recommended_backend)
+            .unwrap_or(openloom_core::BackendKind::Vulkan);
+        if let Some(bin) = find_sdcpp_binary(&resolve_sdcpp_dir()) {
+            inv.attn_type = resolve_sd_attn_type(&bin, backend);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

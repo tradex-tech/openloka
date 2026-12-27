@@ -42,6 +42,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "0006_vlm_and_mcp",
         include_str!("migrations/0006_vlm_and_mcp.sql"),
     ),
+    (
+        7,
+        "0007_kv_cache_and_perf",
+        include_str!("migrations/0007_kv_cache_and_perf.sql"),
+    ),
 ];
 
 /// Resolves `%LOCALAPPDATA%\OpenLoom\openloom.db` on Windows.
@@ -62,6 +67,11 @@ pub fn resolve_default_studio_root() -> PathBuf {
 /// Resolves `%LOCALAPPDATA%\OpenLoom\cache\slots` for `llama-server --slot-save-path`.
 pub fn resolve_slot_cache_dir() -> PathBuf {
     resolve_app_data_dir().join("cache").join("slots")
+}
+
+/// Resolves `%LOCALAPPDATA%\OpenLoom\cache\compiled` for persistent GPU shader/graph caches.
+pub fn resolve_compiled_cache_dir() -> PathBuf {
+    resolve_app_data_dir().join("cache").join("compiled")
 }
 
 fn resolve_app_data_dir() -> PathBuf {
@@ -256,7 +266,7 @@ mod tests {
                     .map_err(|e| AppError::Database(e.to_string()))
             })
             .unwrap();
-        assert_eq!(mig_count, 6);
+        assert_eq!(mig_count, 7);
 
         drop(s2);
         let _ = fs::remove_dir_all(&dir);

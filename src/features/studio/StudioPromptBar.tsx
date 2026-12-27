@@ -71,6 +71,7 @@ interface StudioPromptBarProps {
     height: number;
     frames: number;
     fps: number;
+    interpolateFactor?: 1 | 2 | 3;
   }) => void;
   onCancel: () => void;
 }
@@ -86,6 +87,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
   const [videoRes, setVideoRes] = useState<"480p" | "720p">("480p");
   const [videoDurationSec, setVideoDurationSec] = useState<2 | 4 | 5>(2);
   const [videoFps, setVideoFps] = useState<16 | 24>(16);
+  const [videoRife, setVideoRife] = useState<1 | 2 | 3>(1);
   const [confirmVideoWarn, setConfirmVideoWarn] = useState(false);
 
   useEffect(() => {
@@ -200,6 +202,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
       height,
       frames,
       fps: videoFps,
+      interpolateFactor: videoRife > 1 ? videoRife : undefined,
     });
   };
 
@@ -517,6 +520,19 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                     { value: "24", label: "24 fps" },
                   ]}
                 />
+                <span title={t("studio.video.rifeHint")} className="inline-flex">
+                  <SegmentedControl<string>
+                    size="xs"
+                    value={String(videoRife)}
+                    onChange={(v) => setVideoRife(Number(v) as 1 | 2 | 3)}
+                    ariaLabel={t("studio.video.rifeLabel")}
+                    options={[
+                      { value: "1", label: t("studio.video.rifeOff") },
+                      { value: "2", label: t("studio.video.rife2x") },
+                      { value: "3", label: t("studio.video.rife3x") },
+                    ]}
+                  />
+                </span>
               </div>
             </div>
           )}
