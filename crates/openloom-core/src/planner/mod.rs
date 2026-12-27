@@ -1,6 +1,9 @@
 pub mod kv_cache;
 pub mod oom;
 
+use crate::acceleration::{
+    classify_hardware, default_batch_for_hardware, is_swa_architecture,
+};
 use crate::planner::kv_cache::estimate_kv_cache_bytes;
 use crate::profiles::match_model_profile;
 use crate::types::{
@@ -70,6 +73,9 @@ pub fn build_llama_cli_args(
     if plan.cache_reuse > 0 {
         args.push("--cache-reuse".to_string());
         args.push(plan.cache_reuse.to_string());
+    }
+    if plan.swa_full {
+        args.push("--swa-full".to_string());
     }
     // Modern llama.cpp (b13638+) uses `--load-mode auto` (mmap by default) and removed `--mmap`.
     let _ = plan.mmap;
@@ -349,11 +355,9 @@ pub fn compute_launch_plan(
     let profile_name = meta.general_name.as_deref().unwrap_or(&meta.file_path);
     let profile = match_model_profile(&meta.architecture, profile_name);
 
-    let default_batch = if backend != BackendKind::Cpu && safe_gpu >= 10 * GIB {
-        (2048u32, 512u32)
-    } else {
-        (512u32, 256u32)
-    };
+    let hw_class = classify_hardware(hw, backend);
+    let default_batch = default_batch_for_hardware(hw_class);
+    let swa_full = is_swa_architecture(&meta.architecture);
     let batch_size = overrides
         .and_then(|o| o.batch_size)
         .unwrap_or(default_batch.0);
@@ -383,6 +387,7 @@ pub fn compute_launch_plan(
         ubatch_size,
         parallel_slots: 1,
         cache_reuse: 256,
+        swa_full,
         mmap: true,
         estimated_kv_cache_bytes: kv_bytes,
         estimated_gpu_bytes,
@@ -609,16 +614,16 @@ mod tests {
         assert_eq!(plan.gpu_layers, 999);
         assert_eq!(plan.threads, 6);
         assert_eq!(plan.threads_batch, 16);
-        assert_eq!(plan.batch_size, 2048);
-        assert_eq!(plan.ubatch_size, 512);
+        assert_eq!(plan.batch_size, 1024);
+        assert_eq!(plan.ubatch_size, 256);
         assert_eq!(plan.main_gpu_flag, None);
         assert_eq!(plan.experience_rating, ExperienceRating::Fast);
         assert!(plan.cli_args.windows(2).any(|w| w == ["-fa", "on"]));
         assert!(plan.cli_args.windows(2).any(|w| w == ["-ctk", "q8_0"]));
         assert!(plan.cli_args.windows(2).any(|w| w == ["-ctv", "q8_0"]));
         assert!(plan.cli_args.windows(2).any(|w| w == ["-tb", "16"]));
-        assert!(plan.cli_args.windows(2).any(|w| w == ["-b", "2048"]));
-        assert!(plan.cli_args.windows(2).any(|w| w == ["-ub", "512"]));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["-b", "1024"]));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["-ub", "256"]));
         assert!(!plan.cli_args.contains(&"--main-gpu".to_string()));
         assert!(plan.cli_args.windows(2).any(|w| w == ["--cache-reuse", "256"]));
     }
@@ -694,7 +699,7 @@ mod tests {
         assert_eq!(plan.gpu_layers, 999);
         assert!(plan.n_cpu_moe.unwrap_or(0) > 0);
         assert_eq!(plan.threads, 6);
-        assert_eq!(plan.batch_size, 512);
+        assert_eq!(plan.batch_size, 1024);
         assert_eq!(plan.ubatch_size, 256);
         assert!(matches!(
             plan.experience_rating,
@@ -721,7 +726,7 @@ mod tests {
         assert_eq!(plan.threads, 8);
         assert_eq!(plan.threads_batch, 8);
         assert_eq!(plan.batch_size, 512);
-        assert_eq!(plan.ubatch_size, 256);
+        assert_eq!(plan.ubatch_size, 128);
         assert_eq!(plan.experience_rating, ExperienceRating::UsableSlow);
     }
 

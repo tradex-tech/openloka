@@ -69,8 +69,8 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 | | |
 | :--- | :--- |
-| **Auto-Tiering 智慧規劃**<br>依 DXGI、即時 PDH 顯存與 P-Core 效能核數自動配置後端、量化 KV Cache 與 MoE 混合卸載，開箱即達最佳速度。 | **聯邦模型庫、LMArena 排行與預演**<br>內建 LLM 與生圖／改圖雙領域 **LMArena 即時排行**（本機評估硬體適配），整合 HuggingFace / `hf-mirror` / ModelScope 搜尋、`4 MiB` 免費多連線斷點加速下載與下載前預演。 |
-| **Local Studio 2.0（零 Python 離線工坊）**<br>整合文生圖／指令改圖（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、`sd-server` 常駐加速與漸進預覽、`RMBG-1.4` 去背、`LaMa` 魔術橡皮擦、AI 擴圖、`Real-ESRGAN` 2x/4x 放大、創作紀錄、前後對比檢視與 GPU 雙向自動釋放。 | **雙主題 Bento 對話工作室**<br>一體化無邊框標題列、零遮擋閱讀介面、**專案群組側邊欄**（拖曳分類 + 專案級 System Prompt），並即時顯示 TTFT / Decode / VRAM 體檢條。 |
+| **Auto-Tiering 智慧規劃**<br>依硬體分級（`CUDA` / `Vulkan` / `UMA` / `CPU`）、即時 PDH 顯存與 P-Core 效能核數自動配置 `-b`/`-ub`、SWA `--swa-full` 多輪前綴快取、Vulkan/CPU 線性量化偏好與 MoE 混合卸載，開箱即達最佳速度。 | **聯邦模型庫、LMArena 排行與預演**<br>內建 LLM 與生圖／改圖雙領域 **LMArena 即時排行**（本機評估硬體適配），整合 HuggingFace / `hf-mirror` / ModelScope 搜尋、`4 MiB` 免費多連線斷點加速下載與下載前預演。 |
+| **Local Studio 2.0（零 Python 離線工坊）**<br>整合文生圖／指令改圖（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、`sd-server` `/v1/images/edits` 常駐熱機與 `EasyCache`/`UCache` 加速、漸進預覽、**離線證件照排版**、常駐 ONNX 池（`RMBG-1.4` 去背、`LaMa` 魔術橡皮擦）、AI 擴圖、`Real-ESRGAN` 2x/4x 放大、創作紀錄、前後對比檢視與 GPU 雙向自動釋放。 | **雙主題 Bento 對話工作室**<br>一體化無邊框標題列、零遮擋閱讀介面、**專案群組側邊欄**（拖曳分類 + 專案級 System Prompt），並即時顯示 TTFT / Decode / VRAM 體檢條。 |
 | **Harness 等級本地 API 網關**<br>固定 `http://127.0.0.1:11435`，完整支援 Tool Calling 與 Thinking 串流，一鍵接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **熱插拔引擎與 100% 零遙測**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支援一鍵回滾與 3 秒跑分），本地 SQLite WAL 儲存、零硬體指紋上報，並透過 Windows Job Object 確保關閉時無殘留進程。 |
 
 ---

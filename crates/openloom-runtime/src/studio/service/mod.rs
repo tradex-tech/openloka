@@ -60,6 +60,7 @@ impl StudioService {
 
     pub async fn unload_runtime(&self, sink: &Arc<dyn EventSink>) {
         self.sd_server.unload(Some(sink)).await;
+        crate::studio::onnx_runtime::evict_all_onnx_sessions();
     }
 
     pub fn studio_idle_unload_minutes(&self, store: &Store) -> i64 {

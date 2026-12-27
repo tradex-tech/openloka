@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
-use openloom_core::fit::compute_hardware_budget;
 use openloom_core::{
     AppError, BackendKind, EngineKind, EngineReleaseInfo, HardwareSnapshot, StudioEngineStatus,
 };
@@ -340,31 +339,32 @@ pub struct SdCppInvocation {
     pub output_path: PathBuf,
     pub flash_attention: bool,
     pub offload_to_cpu: bool,
+    pub backend_override: Option<String>,
+    pub cache_mode: Option<String>,
+    pub vae_tiling: bool,
     pub threads: Option<usize>,
     pub preview_path: Option<PathBuf>,
 }
 
 /// Returns `true` when `sd-cli` should pass `--offload-to-cpu` for LLM-encoded models.
-/// Only offloads when hardware is unknown, CPU-only, or the model plus working headroom
-/// exceeds the machine's safe GPU acceleration pool (so compact models like `Z-Image-Turbo`
-/// stay fully GPU-accelerated on 16 GiB+ Arc/iGPU UMA).
+/// Delegates to `openloom_core::resolve_studio_acceleration` so all callers share one policy.
 pub fn should_offload_to_cpu(
     has_llm_encoder: bool,
     total_model_bytes: u64,
     hw: Option<&HardwareSnapshot>,
 ) -> bool {
-    if !has_llm_encoder {
-        return false;
-    }
-    let Some(hw) = hw else {
-        return true;
-    };
-    let budget = compute_hardware_budget(hw);
-    if budget.safe_gpu_bytes == 0 {
-        return true;
-    }
-    const WORKING_HEADROOM: u64 = 2_560 * 1024 * 1024; // 2.5 GiB for activations & VAE decode
-    total_model_bytes.saturating_add(WORKING_HEADROOM) > budget.safe_gpu_bytes
+    openloom_core::resolve_studio_acceleration(
+        hw,
+        "",
+        has_llm_encoder,
+        false,
+        total_model_bytes,
+        512,
+        512,
+        8,
+    )
+    .placement
+    .offload_to_cpu()
 }
 
 /// Pure CLI argument builder for `sd-cli` supporting SDXL, FLUX, Z-Image, Qwen-Image,
@@ -453,6 +453,30 @@ pub fn build_sdcpp_args(inv: &SdCppInvocation) -> Vec<String> {
 
     if inv.offload_to_cpu {
         args.push("--offload-to-cpu".to_string());
+    }
+
+    if let Some(backend) = inv
+        .backend_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--backend".to_string());
+        args.push(backend.to_string());
+    }
+
+    if let Some(cache) = inv
+        .cache_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--cache-mode".to_string());
+        args.push(cache.to_string());
+    }
+
+    if inv.vae_tiling {
+        args.push("--vae-tiling".to_string());
     }
 
     args.push("--mmap".to_string());
@@ -921,6 +945,9 @@ mod tests {
             output_path: PathBuf::from("C:/out.png"),
             flash_attention: true,
             offload_to_cpu: true,
+            backend_override: Some("te=cpu".to_string()),
+            cache_mode: Some("easycache".to_string()),
+            vae_tiling: true,
             ..Default::default()
         };
         let args = build_sdcpp_args(&inv);
@@ -931,6 +958,9 @@ mod tests {
         assert!(args.contains(&"-r".to_string()));
         assert!(args.contains(&"--diffusion-fa".to_string()));
         assert!(args.contains(&"--offload-to-cpu".to_string()));
+        assert!(args.windows(2).any(|w| w == ["--backend", "te=cpu"]));
+        assert!(args.windows(2).any(|w| w == ["--cache-mode", "easycache"]));
+        assert!(args.contains(&"--vae-tiling".to_string()));
         assert!(!args.contains(&"-n".to_string()));
     }
 

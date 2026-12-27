@@ -7,9 +7,9 @@ use std::time::Instant;
 use image::imageops;
 use image::{ImageFormat, ImageReader, RgbaImage};
 use openloom_core::{
-    match_studio_model_profile, resolve_studio_edit_strategy, AppError, OutpaintSpec,
-    StudioAsset, StudioEditRequest, StudioEditStrategy, StudioModelRecord, StudioModelRole,
-    StudioOperation,
+    match_studio_model_profile, resolve_studio_acceleration, resolve_studio_edit_strategy,
+    AppError, OutpaintSpec, StudioAsset, StudioEditRequest, StudioEditStrategy, StudioModelRecord,
+    StudioModelRole, StudioOperation,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -25,8 +25,8 @@ use crate::studio::image_ops::{
     prepare_outpaint_canvas, restore_outpaint_center, RoiRect,
 };
 use crate::studio::sdcpp::{
-    find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir, run_sdcpp_cli,
-    should_offload_to_cpu, SdCppInvocation,
+    find_sd_server_binary, find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir,
+    run_sdcpp_cli, SdCppInvocation,
 };
 
 pub const AUTO_OUTPAINT_PROMPT: &str =
@@ -117,6 +117,9 @@ pub fn build_edit_invocation(
         output_path,
         flash_attention: true,
         offload_to_cpu: comp.contains_key("llm"),
+        backend_override: None,
+        cache_mode: None,
+        vae_tiling: false,
         threads: None,
         preview_path: None,
     }
@@ -216,12 +219,20 @@ pub async fn run_edit_image(
         .acquire_heavy_studio_slot(auto_unload, Arc::clone(sink))
         .await?;
 
-    // Release any resident `sd-server` before spawning `sd-cli` so they never coexist in VRAM.
-    studio.sd_server().unload(Some(sink)).await;
-
     let hw_snap = create_hardware_probe().snapshot().await.ok();
     let threads = hw_snap.as_ref().map(|h| h.p_core_count.max(1));
+    let idle_mins = studio.studio_idle_unload_minutes(store);
+    let idle_ttl_secs = if idle_mins > 0 {
+        Some((idle_mins as u64).saturating_mul(60))
+    } else {
+        None
+    };
     let sdcpp_dir = resolve_sdcpp_dir();
+    let server_bin = if idle_mins != 0 {
+        find_sd_server_binary(&sdcpp_dir)
+    } else {
+        None
+    };
     let binary = match find_sdcpp_binary(&sdcpp_dir) {
         Some(b) => b,
         None => {
@@ -317,13 +328,17 @@ pub async fn run_edit_image(
                 outpaint_strength,
                 seed,
             );
-            inv.offload_to_cpu = should_offload_to_cpu(
-                inv.llm_path.is_some(),
-                model.total_size_bytes,
+            apply_studio_acceleration(
+                &mut inv,
                 hw_snap.as_ref(),
+                &model,
+                aligned_spec.target_width,
+                aligned_spec.target_height,
+                steps,
+                threads,
+                Some(tmp_preview.clone()),
             );
-            inv.threads = threads;
-            inv.preview_path = Some(tmp_preview.clone());
+            studio.sd_server().unload(Some(sink)).await;
             run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
 
             let gen_rgba = ImageReader::open(&tmp_out)
@@ -372,22 +387,28 @@ pub async fn run_edit_image(
                         denoise,
                         seed,
                     );
-                    inv.offload_to_cpu = should_offload_to_cpu(
-                        inv.llm_path.is_some(),
-                        model.total_size_bytes,
+                    apply_studio_acceleration(
+                        &mut inv,
                         hw_snap.as_ref(),
+                        &model,
+                        orig_rgba.width(),
+                        orig_rgba.height(),
+                        steps,
+                        threads,
+                        Some(tmp_preview.clone()),
                     );
-                    inv.threads = threads;
-                    inv.preview_path = Some(tmp_preview.clone());
-                    run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
-
-                    let edited_full = ImageReader::open(&tmp_out)
-                        .map_err(|e| AppError::Io(e.to_string()))?
-                        .with_guessed_format()
-                        .map_err(|e| AppError::InvalidArgument(e.to_string()))?
-                        .decode()
-                        .map_err(|e| AppError::InvalidArgument(e.to_string()))?
-                        .to_rgba8();
+                    let edited_full = run_edit_with_server_or_cli(
+                        studio,
+                        server_bin.as_deref(),
+                        &binary,
+                        &model,
+                        &inv,
+                        idle_ttl_secs,
+                        cancel,
+                        job_id,
+                        sink,
+                    )
+                    .await?;
                     let full_roi = RoiRect {
                         x: 0,
                         y: 0,
@@ -446,13 +467,17 @@ pub async fn run_edit_image(
                         denoise,
                         seed,
                     );
-                    inv.offload_to_cpu = should_offload_to_cpu(
-                        inv.llm_path.is_some(),
-                        model.total_size_bytes,
+                    apply_studio_acceleration(
+                        &mut inv,
                         hw_snap.as_ref(),
+                        &model,
+                        infer_w,
+                        infer_h,
+                        steps,
+                        threads,
+                        Some(tmp_preview.clone()),
                     );
-                    inv.threads = threads;
-                    inv.preview_path = Some(tmp_preview.clone());
+                    studio.sd_server().unload(Some(sink)).await;
                     run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
 
                     let edited_roi = ImageReader::open(&tmp_out)
@@ -500,22 +525,28 @@ pub async fn run_edit_image(
                 denoise,
                 seed,
             );
-            inv.offload_to_cpu = should_offload_to_cpu(
-                inv.llm_path.is_some(),
-                model.total_size_bytes,
+            apply_studio_acceleration(
+                &mut inv,
                 hw_snap.as_ref(),
+                &model,
+                orig_rgba.width(),
+                orig_rgba.height(),
+                steps,
+                threads,
+                Some(tmp_preview.clone()),
             );
-            inv.threads = threads;
-            inv.preview_path = Some(tmp_preview.clone());
-            run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
-
-            let out_rgba = ImageReader::open(&tmp_out)
-                .map_err(|e| AppError::Io(e.to_string()))?
-                .with_guessed_format()
-                .map_err(|e| AppError::InvalidArgument(e.to_string()))?
-                .decode()
-                .map_err(|e| AppError::InvalidArgument(e.to_string()))?
-                .to_rgba8();
+            let out_rgba = run_edit_with_server_or_cli(
+                studio,
+                server_bin.as_deref(),
+                &binary,
+                &model,
+                &inv,
+                idle_ttl_secs,
+                cancel,
+                job_id,
+                sink,
+            )
+            .await?;
             let params = json!({
                 "modelId": model.id,
                 "family": model.family,
@@ -553,6 +584,89 @@ pub async fn run_edit_image(
         &params_val.to_string(),
         Some(start.elapsed().as_millis() as i64),
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_studio_acceleration(
+    inv: &mut SdCppInvocation,
+    hw_snap: Option<&openloom_core::HardwareSnapshot>,
+    model: &StudioModelRecord,
+    width: u32,
+    height: u32,
+    steps: u32,
+    threads: Option<usize>,
+    preview_path: Option<PathBuf>,
+) {
+    let accel = resolve_studio_acceleration(
+        hw_snap,
+        &model.family,
+        inv.llm_path.is_some(),
+        inv.llm_vision_path.is_some(),
+        model.total_size_bytes,
+        width,
+        height,
+        steps,
+    );
+    tracing::debug!(reason = %accel.reason, model = %model.family, "Resolved Studio edit acceleration plan");
+    inv.offload_to_cpu = accel.placement.offload_to_cpu();
+    inv.backend_override = accel.placement.backend_override().map(str::to_string);
+    inv.cache_mode = accel.cache_mode.as_cli_value().map(str::to_string);
+    inv.vae_tiling = accel.vae_tiling;
+    inv.threads = threads;
+    inv.preview_path = preview_path;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_edit_with_server_or_cli(
+    studio: &StudioService,
+    server_bin: Option<&std::path::Path>,
+    cli_bin: &std::path::Path,
+    model: &StudioModelRecord,
+    inv: &SdCppInvocation,
+    idle_ttl_secs: Option<u64>,
+    cancel: &Arc<AtomicBool>,
+    job_id: &str,
+    sink: &Arc<dyn EventSink>,
+) -> Result<RgbaImage, AppError> {
+    if let Some(srv_bin) = server_bin {
+        match studio
+            .sd_server()
+            .edit_image(
+                srv_bin,
+                &model.id,
+                &model.display_name,
+                inv,
+                idle_ttl_secs,
+                cancel,
+                job_id,
+                sink,
+            )
+            .await
+        {
+            Ok(bytes) => {
+                let img = image::load_from_memory(&bytes)
+                    .map_err(|e| AppError::InvalidArgument(format!("Invalid PNG from sd-server: {e}")))?
+                    .to_rgba8();
+                return Ok(img);
+            }
+            Err(err) if cancel.load(std::sync::atomic::Ordering::SeqCst) => return Err(err),
+            Err(err) => {
+                tracing::warn!(error = %err, "sd-server edit_image failed, falling back to sd-cli");
+                studio.sd_server().unload(Some(sink)).await;
+            }
+        }
+    } else {
+        studio.sd_server().unload(Some(sink)).await;
+    }
+
+    run_sdcpp_cli(cli_bin, inv, cancel, job_id, 1, 1, sink).await?;
+    Ok(ImageReader::open(&inv.output_path)
+        .map_err(|e| AppError::Io(e.to_string()))?
+        .with_guessed_format()
+        .map_err(|e| AppError::InvalidArgument(e.to_string()))?
+        .decode()
+        .map_err(|e| AppError::InvalidArgument(e.to_string()))?
+        .to_rgba8())
 }
 
 #[cfg(test)]

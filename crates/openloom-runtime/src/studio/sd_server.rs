@@ -19,6 +19,9 @@ struct RunningSdServer {
     model_id: String,
     model_name: String,
     offload_to_cpu: bool,
+    backend_override: Option<String>,
+    cache_mode: Option<String>,
+    vae_tiling: bool,
     child: Child,
     pid: Option<u32>,
     _job_guard: Option<ChildJobGuard>,
@@ -100,6 +103,27 @@ pub fn build_sd_server_args(inv: &SdCppInvocation, idle_ttl_secs: Option<u64>) -
     if inv.offload_to_cpu {
         args.push("--offload-to-cpu".to_string());
     }
+    if let Some(backend) = inv
+        .backend_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--backend".to_string());
+        args.push(backend.to_string());
+    }
+    if let Some(cache) = inv
+        .cache_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--cache-mode".to_string());
+        args.push(cache.to_string());
+    }
+    if inv.vae_tiling {
+        args.push("--vae-tiling".to_string());
+    }
     if let Some(threads) = inv.threads.filter(|&t| t > 0) {
         args.push("-t".to_string());
         args.push(threads.to_string());
@@ -133,6 +157,9 @@ pub fn build_sd_server_prompt_with_extra_args(inv: &SdCppInvocation) -> String {
     );
     if let Some(seed) = inv.seed {
         extra.insert("seed".to_string(), json!(seed));
+    }
+    if let Some(st) = inv.strength {
+        extra.insert("strength".to_string(), json!(st.clamp(0.05, 1.0)));
     }
     if let Some(neg) = inv
         .negative_prompt
@@ -294,7 +321,11 @@ impl SdServerManager {
                     true
                 } else {
                     srv.idle_ttl_secs = idle_ttl_secs;
-                    srv.model_id != model_id || srv.offload_to_cpu != inv.offload_to_cpu
+                    srv.model_id != model_id
+                        || srv.offload_to_cpu != inv.offload_to_cpu
+                        || srv.backend_override != inv.backend_override
+                        || srv.cache_mode != inv.cache_mode
+                        || srv.vae_tiling != inv.vae_tiling
                 }
             } else {
                 true
@@ -348,6 +379,9 @@ impl SdServerManager {
                 model_id: model_id.to_string(),
                 model_name: model_name.to_string(),
                 offload_to_cpu: inv.offload_to_cpu,
+                backend_override: inv.backend_override.clone(),
+                cache_mode: inv.cache_mode.clone(),
+                vae_tiling: inv.vae_tiling,
                 child,
                 pid,
                 _job_guard: job_guard,
@@ -430,6 +464,143 @@ impl SdServerManager {
         batch_item_total: usize,
         sink: &Arc<dyn EventSink>,
     ) -> Result<Vec<u8>, AppError> {
+        let url = format!("http://127.0.0.1:{SD_SERVER_PORT}/v1/images/generations");
+        let body = json!({
+            "prompt": build_sd_server_prompt_with_extra_args(inv),
+            "size": format!("{}x{}", inv.width.max(64), inv.height.max(64)),
+            "n": 1,
+            "response_format": "b64_json",
+        });
+        let req = self.client.post(&url).json(&body);
+        self.execute_image_request(
+            binary_path,
+            model_id,
+            model_name,
+            inv,
+            idle_ttl_secs,
+            cancel,
+            job_id,
+            batch_item_index,
+            batch_item_total,
+            "T2I",
+            req,
+            sink,
+        )
+        .await
+    }
+
+    /// Runs an image edit / reference-guided edit via the warm resident `sd-server`
+    /// `/v1/images/edits` multipart endpoint.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn edit_image(
+        &self,
+        binary_path: &Path,
+        model_id: &str,
+        model_name: &str,
+        inv: &SdCppInvocation,
+        idle_ttl_secs: Option<u64>,
+        cancel: &Arc<AtomicBool>,
+        job_id: &str,
+        sink: &Arc<dyn EventSink>,
+    ) -> Result<Vec<u8>, AppError> {
+        let mut image_paths: Vec<&Path> = Vec::new();
+        if let Some(init) = inv.init_image.as_deref() {
+            image_paths.push(init);
+        }
+        for r in &inv.reference_images {
+            image_paths.push(r.as_path());
+        }
+        if image_paths.is_empty() {
+            return Err(AppError::InvalidArgument(
+                "sd-server edit_image requires at least one init or reference image".to_string(),
+            ));
+        }
+
+        let boundary = format!("----OpenLoomBoundary{}", uuid::Uuid::new_v4().simple());
+        let mut body = Vec::new();
+        let prompt_env = build_sd_server_prompt_with_extra_args(inv);
+        let size = format!("{}x{}", inv.width.max(64), inv.height.max(64));
+
+        push_multipart_field(&mut body, &boundary, "prompt", &prompt_env);
+        push_multipart_field(&mut body, &boundary, "size", &size);
+        push_multipart_field(&mut body, &boundary, "n", "1");
+        push_multipart_field(&mut body, &boundary, "response_format", "b64_json");
+
+        for (idx, path) in image_paths.iter().enumerate() {
+            let bytes = tokio::fs::read(path)
+                .await
+                .map_err(|e| AppError::Io(format!("Failed reading edit input image: {e}")))?;
+            let filename = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("image.png");
+            let field_name = if image_paths.len() > 1 {
+                "image[]"
+            } else {
+                "image"
+            };
+            let _ = idx;
+            push_multipart_file(&mut body, &boundary, field_name, filename, "image/png", &bytes);
+        }
+
+        if let Some(mask_path) = inv.mask_image.as_deref() {
+            let mask_bytes = tokio::fs::read(mask_path)
+                .await
+                .map_err(|e| AppError::Io(format!("Failed reading edit mask image: {e}")))?;
+            push_multipart_file(
+                &mut body,
+                &boundary,
+                "mask",
+                "mask.png",
+                "image/png",
+                &mask_bytes,
+            );
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+
+        let url = format!("http://127.0.0.1:{SD_SERVER_PORT}/v1/images/edits");
+        let req = self
+            .client
+            .post(&url)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body);
+
+        self.execute_image_request(
+            binary_path,
+            model_id,
+            model_name,
+            inv,
+            idle_ttl_secs,
+            cancel,
+            job_id,
+            1,
+            1,
+            "EDIT",
+            req,
+            sink,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_image_request(
+        &self,
+        binary_path: &Path,
+        model_id: &str,
+        model_name: &str,
+        inv: &SdCppInvocation,
+        idle_ttl_secs: Option<u64>,
+        cancel: &Arc<AtomicBool>,
+        job_id: &str,
+        batch_item_index: usize,
+        batch_item_total: usize,
+        op_label: &'static str,
+        req: reqwest::RequestBuilder,
+        sink: &Arc<dyn EventSink>,
+    ) -> Result<Vec<u8>, AppError> {
         self.ensure_idle_reaper(Arc::clone(sink));
         sink.emit_json(
             "studio://job-progress",
@@ -467,15 +638,7 @@ impl SdServerManager {
         emit_runtime_status(sink, &self.status().await);
 
         let req_start = Instant::now();
-        let url = format!("http://127.0.0.1:{SD_SERVER_PORT}/v1/images/generations");
-        let body = json!({
-            "prompt": build_sd_server_prompt_with_extra_args(inv),
-            "size": format!("{}x{}", inv.width.max(64), inv.height.max(64)),
-            "n": 1,
-            "response_format": "b64_json",
-        });
-
-        let req_fut = self.client.post(&url).json(&body).send();
+        let req_fut = req.send();
         let cancel_flag = Arc::clone(cancel);
         let cancel_fut = async move {
             while !cancel_flag.load(Ordering::SeqCst) {
@@ -499,34 +662,15 @@ impl SdServerManager {
                                 "sd-server returned HTTP {status}: {txt} ({tail})"
                             )))
                         } else {
-                            let json_val: serde_json::Value = r.json().await.map_err(|e| {
-                                AppError::EngineStartFailed(format!("Invalid sd-server JSON: {e}"))
-                            })?;
-                            let b64 = json_val
-                                .get("data")
-                                .and_then(|d| d.as_array())
-                                .and_then(|arr| arr.first())
-                                .and_then(|item| item.get("b64_json"))
-                                .and_then(|v| v.as_str())
-                                .ok_or_else(|| {
-                                    AppError::EngineStartFailed(
-                                        "sd-server response missing data[0].b64_json".to_string(),
-                                    )
-                                })?;
-                            let decoded = base64::engine::general_purpose::STANDARD
-                                .decode(b64)
-                                .map_err(|e| {
-                                    AppError::EngineStartFailed(format!(
-                                        "Invalid base64 image from sd-server: {e}"
-                                    ))
-                                })?;
+                            let decoded = parse_b64_image_response(r).await?;
                             tracing::info!(
+                                op = op_label,
                                 model = %model_name,
                                 width = inv.width,
                                 height = inv.height,
                                 steps = inv.steps,
                                 elapsed_ms = req_start.elapsed().as_millis() as u64,
-                                "sd-server T2I completed"
+                                "sd-server request completed"
                             );
                             Ok(decoded)
                         }
@@ -546,6 +690,54 @@ impl SdServerManager {
         emit_runtime_status(sink, &self.status().await);
         result
     }
+}
+
+fn push_multipart_field(buf: &mut Vec<u8>, boundary: &str, name: &str, value: &str) {
+    buf.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+        )
+        .as_bytes(),
+    );
+}
+
+fn push_multipart_file(
+    buf: &mut Vec<u8>,
+    boundary: &str,
+    name: &str,
+    filename: &str,
+    content_type: &str,
+    bytes: &[u8],
+) {
+    buf.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    buf.extend_from_slice(bytes);
+    buf.extend_from_slice(b"\r\n");
+}
+
+async fn parse_b64_image_response(resp: reqwest::Response) -> Result<Vec<u8>, AppError> {
+    let json_val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| AppError::EngineStartFailed(format!("Invalid sd-server JSON: {e}")))?;
+    let b64 = json_val
+        .get("data")
+        .and_then(|d| d.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|item| item.get("b64_json"))
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| {
+            AppError::EngineStartFailed(
+                "sd-server response missing data[0].b64_json".to_string(),
+            )
+        })?;
+    base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| AppError::EngineStartFailed(format!("Invalid base64 image from sd-server: {e}")))
 }
 
 #[cfg(test)]
@@ -569,6 +761,9 @@ mod tests {
             seed: Some(42),
             flash_attention: true,
             offload_to_cpu: false,
+            backend_override: Some("te=cpu".to_string()),
+            cache_mode: Some("easycache".to_string()),
+            vae_tiling: true,
             threads: Some(6),
             ..Default::default()
         };
@@ -581,6 +776,9 @@ mod tests {
         assert!(args.contains(&"300".to_string()));
         assert!(args.contains(&"-t".to_string()));
         assert!(args.contains(&"6".to_string()));
+        assert!(args.windows(2).any(|w| w == ["--backend", "te=cpu"]));
+        assert!(args.windows(2).any(|w| w == ["--cache-mode", "easycache"]));
+        assert!(args.contains(&"--vae-tiling".to_string()));
         assert!(!args.contains(&"--offload-to-cpu".to_string()));
 
         let prompt_env = build_sd_server_prompt_with_extra_args(&inv);

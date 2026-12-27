@@ -11,8 +11,8 @@ use serde_json::json;
 use crate::events::EventSink;
 use crate::studio::image_ops::{composite_roi_feathered, compute_mask_roi};
 use crate::studio::onnx_runtime::{
-    create_cpu_session, create_session, ensure_onnx_dylib, ensure_onnx_initialized,
-    ensure_onnx_model,
+    acquire_cached_session, ensure_onnx_dylib, ensure_onnx_initialized, ensure_onnx_model,
+    evict_onnx_session,
 };
 
 pub const LAMA_REPO_ID: &str = "Carve/LaMa-ONNX";
@@ -173,18 +173,33 @@ pub async fn run_erase_object(
         };
 
         let (out_w, out_h, data_vec) = if LAMA_SKIP_DIRECTML.load(Ordering::Relaxed) {
-            let mut cpu_session = create_cpu_session(&model_path)?;
+            let (cpu_arc, cache_hit) = acquire_cached_session(&model_path, true)?;
+            tracing::debug!(cache_hit, "LaMa CPU inference started");
+            let mut cpu_session = cpu_arc
+                .lock()
+                .map_err(|_| AppError::Internal("ONNX session mutex poisoned".to_string()))?;
             run_once(&mut cpu_session, img_vec, mask_vec)?
         } else {
-            let mut session = create_session(&model_path)?;
-            match run_once(&mut session, img_vec.clone(), mask_vec.clone()) {
+            let (sess_arc, cache_hit) = acquire_cached_session(&model_path, false)?;
+            tracing::debug!(cache_hit, "LaMa DirectML inference started");
+            let dml_res = {
+                let mut session = sess_arc
+                    .lock()
+                    .map_err(|_| AppError::Internal("ONNX session mutex poisoned".to_string()))?;
+                run_once(&mut session, img_vec.clone(), mask_vec.clone())
+            };
+            match dml_res {
                 Ok(res) => res,
                 Err(dml_err) => {
                     LAMA_SKIP_DIRECTML.store(true, Ordering::Relaxed);
+                    evict_onnx_session(&model_path, false);
                     tracing::warn!(
                         "LaMa DirectML inference failed ({dml_err}); retrying on CPU and caching fallback for this session"
                     );
-                    let mut cpu_session = create_cpu_session(&model_path)?;
+                    let (cpu_arc, _) = acquire_cached_session(&model_path, true)?;
+                    let mut cpu_session = cpu_arc
+                        .lock()
+                        .map_err(|_| AppError::Internal("ONNX session mutex poisoned".to_string()))?;
                     run_once(&mut cpu_session, img_vec, mask_vec)?
                 }
             }

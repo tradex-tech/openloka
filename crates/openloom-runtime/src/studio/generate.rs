@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use openloom_core::{
-    match_studio_model_profile, AppError, StudioAsset, StudioGenerateRequest, StudioOperation,
+    match_studio_model_profile, resolve_studio_acceleration, AppError, StudioAsset,
+    StudioGenerateRequest, StudioOperation,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -18,7 +19,7 @@ use crate::store::Store;
 use crate::studio::StudioService;
 use crate::studio::sdcpp::{
     find_sd_server_binary, find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir,
-    run_sdcpp_cli, should_offload_to_cpu, SdCppInvocation,
+    run_sdcpp_cli, SdCppInvocation,
 };
 
 /// Parses component paths stored in `StudioModelRecord.components_json`.
@@ -86,11 +87,6 @@ pub async fn run_generate_image(
         .unwrap_or_else(|| model.primary_path.to_ascii_lowercase().ends_with(".gguf"));
 
     let hw_snap = create_hardware_probe().snapshot().await.ok();
-    let offload_to_cpu = should_offload_to_cpu(
-        comp.contains_key("llm"),
-        model.total_size_bytes,
-        hw_snap.as_ref(),
-    );
 
     let steps = req.steps.unwrap_or(profile.default_steps).max(1);
     let cfg_scale = req.cfg_scale.unwrap_or(profile.default_cfg);
@@ -108,6 +104,17 @@ pub async fn run_generate_image(
     } else {
         profile.default_height
     };
+    let accel = resolve_studio_acceleration(
+        hw_snap.as_ref(),
+        &model.family,
+        comp.contains_key("llm"),
+        comp.contains_key("llm_vision"),
+        model.total_size_bytes,
+        width,
+        height,
+        steps,
+    );
+    tracing::debug!(reason = %accel.reason, "Resolved Studio T2I acceleration plan");
     let batch_count = req.batch_count.unwrap_or(1).clamp(1, 4);
     let base_seed = req.seed.unwrap_or_else(|| {
         (Uuid::new_v4().as_u128() % 2_147_483_647) as i64
@@ -182,7 +189,10 @@ pub async fn run_generate_image(
             reference_images: vec![],
             output_path: tmp_out.clone(),
             flash_attention: true,
-            offload_to_cpu,
+            offload_to_cpu: accel.placement.offload_to_cpu(),
+            backend_override: accel.placement.backend_override().map(str::to_string),
+            cache_mode: accel.cache_mode.as_cli_value().map(str::to_string),
+            vae_tiling: accel.vae_tiling,
             threads,
             preview_path: Some(tmp_preview),
         };

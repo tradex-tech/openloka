@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::events::EventSink;
 use crate::studio::onnx_runtime::{
-    create_session, ensure_onnx_dylib, ensure_onnx_initialized, ensure_onnx_model,
+    acquire_cached_session, ensure_onnx_dylib, ensure_onnx_initialized, ensure_onnx_model,
 };
 
 pub const RMBG_REPO_ID: &str = "briaai/RMBG-1.4";
@@ -27,14 +27,13 @@ pub fn preprocess_rmbg(img: &RgbaImage) -> Vec<f32> {
 
     let hw = (RMBG_INPUT_SIZE * RMBG_INPUT_SIZE) as usize;
     let mut tensor = vec![0.0f32; 3 * hw];
-    for y in 0..RMBG_INPUT_SIZE {
-        for x in 0..RMBG_INPUT_SIZE {
-            let px = resized.get_pixel(x, y);
-            let idx = (y * RMBG_INPUT_SIZE + x) as usize;
-            tensor[idx] = (px[0] as f32 / 255.0) - 0.5;
-            tensor[hw + idx] = (px[1] as f32 / 255.0) - 0.5;
-            tensor[2 * hw + idx] = (px[2] as f32 / 255.0) - 0.5;
-        }
+    let (r_plane, rest) = tensor.split_at_mut(hw);
+    let (g_plane, b_plane) = rest.split_at_mut(hw);
+    const INV_255: f32 = 1.0 / 255.0;
+    for (idx, px) in resized.as_raw().as_chunks::<4>().0.iter().enumerate() {
+        r_plane[idx] = px[0] as f32 * INV_255 - 0.5;
+        g_plane[idx] = px[1] as f32 * INV_255 - 0.5;
+        b_plane[idx] = px[2] as f32 * INV_255 - 0.5;
     }
     tensor
 }
@@ -124,7 +123,7 @@ pub async fn run_remove_background(
     let src = source.clone();
     tokio::task::spawn_blocking(move || {
         ensure_onnx_initialized(&dylib_path)?;
-        let mut session = create_session(&model_path)?;
+        let (session_arc, cache_hit) = acquire_cached_session(&model_path, false)?;
         let input_data = preprocess_rmbg(&src);
         let input_tensor = Tensor::from_array((
             [1usize, 3, RMBG_INPUT_SIZE as usize, RMBG_INPUT_SIZE as usize],
@@ -132,6 +131,9 @@ pub async fn run_remove_background(
         ))
         .map_err(|e| AppError::Internal(format!("Failed building RMBG input tensor: {e}")))?;
 
+        let mut session = session_arc
+            .lock()
+            .map_err(|_| AppError::Internal("ONNX session mutex poisoned".to_string()))?;
         let outputs = session
             .run(ort::inputs![input_tensor])
             .map_err(|e| AppError::EngineStartFailed(format!("RMBG inference failed: {e}")))?;
@@ -147,6 +149,7 @@ pub async fn run_remove_background(
         } else {
             (RMBG_INPUT_SIZE, RMBG_INPUT_SIZE)
         };
+        tracing::debug!(cache_hit, "RMBG-1.4 inference completed");
 
         Ok(postprocess_rmbg(&src, data, mask_w, mask_h))
     })

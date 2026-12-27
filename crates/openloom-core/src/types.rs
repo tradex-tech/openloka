@@ -315,6 +315,8 @@ pub struct LaunchPlan {
     pub ubatch_size: u32,
     pub parallel_slots: u32,
     pub cache_reuse: u32,
+    #[serde(default)]
+    pub swa_full: bool,
     pub mmap: bool,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub estimated_kv_cache_bytes: u64,

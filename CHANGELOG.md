@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Universal Speed Engine (Phase S1)**:
+  - Pure-core `HardwareClass` planner (`crates/openloom-core/src/acceleration.rs`) classifying `DiscreteCudaHigh`, `DiscreteGpuMid`, `UnifiedMemoryIgpu`, and `CpuOnly` machines with tailored `-b`/`-ub` batch defaults and Studio acceleration plans.
+  - Sliding-Window Attention (`Gemma-2/3/4`, `Cohere2`, `SmolLM3`) auto-enables `--swa-full` so `llama.cpp` preserves `--cache-reuse` across multi-turn chats (with legacy flag-strip fallback); `fit.rs` prefers linear K-quants (`Q4_K_M`, `Q5_K_M`, `Q6_K`) over lookup-table `IQ4_*` on Vulkan/CPU when both fit with the same rating.
+  - Pooled `OnnxSessionPool` (LRU max 3, 5-minute idle reaper, evicted on Studio GPU unload) and zero-bounds-check `as_chunks::<4>()` preprocessing for `RMBG-1.4` and `LaMa`.
+  - Universal `sd.cpp` acceleration (`--cache-mode easycache|ucache` disabled on ≤6-step Turbo models to protect quality, `--backend te=cpu` for lightweight non-VL text encoders on UMA/mid-GPUs, `--vae-tiling` on ≥1MP or tight VRAM) and hot-resident `SdServerManager::edit_image` via `/v1/images/edits` with smooth `sd-cli` fallback.
+- **Offline ID Photo Studio (v0.2.4 P0)**: Added 100% local `RMBG-1.4` ID photo generation (`crates/openloom-core/src/id_photo.rs`, 5 300-DPI presets including Taiwan 2-inch/1-inch, US Visa, and Resume, 4×6 print sheet layout, and bottom-flush shoulder cropping) hosted inside the pluggable `StudioToolPanelHost` side panel.
 - **Normalized Bento Selection Controls**: Added reusable `SegmentedControl` and `field`-variant `SelectPopover` components, replacing all remaining native OS `<select>` dropdowns across Studio, Models, Chat, Hardware & Engines, and Settings (`0` raw `<select>` elements app-wide).
 - **Unified Studio Local Engines Card**: Added a **Studio Local Engines** status table on **Hardware & Engines** backed by `studio_list_engine_statuses` (`sd.cpp`, `ONNX Runtime`, and `Real-ESRGAN`).
 - **Declarative Studio Tool Registry**: Added `studioToolRegistry` so Studio canvas toolbar items are registered declaratively.

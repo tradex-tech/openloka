@@ -1,3 +1,4 @@
+pub mod acceleration;
 pub mod error;
 pub mod fit;
 pub mod gguf;
@@ -9,6 +10,7 @@ pub mod rankings;
 pub mod studio;
 pub mod types;
 
+pub use acceleration::*;
 pub use error::{AppError, AppErrorPayload};
 pub use id_photo::*;
 pub use rankings::*;

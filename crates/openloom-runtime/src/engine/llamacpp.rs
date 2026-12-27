@@ -61,6 +61,11 @@ pub fn strip_cache_reuse_flag(args: Vec<String>) -> Vec<String> {
     out
 }
 
+/// Pure helper stripping `--swa-full` when falling back on older `llama.cpp` builds.
+pub fn strip_swa_full_flag(args: Vec<String>) -> Vec<String> {
+    args.into_iter().filter(|arg| arg != "--swa-full").collect()
+}
+
 #[async_trait]
 impl InferenceEngine for LlamaCppEngine {
     fn kind(&self) -> EngineKind {
@@ -199,13 +204,15 @@ impl InferenceEngine for LlamaCppEngine {
 
     fn classify_failure(&self, stderr_tail: &str) -> FailureKind {
         let lower = stderr_tail.to_ascii_lowercase();
-        if lower.contains("--cache-reuse")
-            && (lower.contains("unknown")
-                || lower.contains("invalid")
-                || lower.contains("unrecognized")
-                || lower.contains("unsupported"))
-        {
+        let is_unsupported = lower.contains("unknown")
+            || lower.contains("invalid")
+            || lower.contains("unrecognized")
+            || lower.contains("unsupported");
+        if is_unsupported && lower.contains("--cache-reuse") {
             return FailureKind::UnsupportedFlag("--cache-reuse".to_string());
+        }
+        if is_unsupported && lower.contains("--swa-full") {
+            return FailureKind::UnsupportedFlag("--swa-full".to_string());
         }
         if classify_oom(stderr_tail) {
             return FailureKind::Oom;
@@ -261,15 +268,19 @@ pub async fn start_with_oom_fallback(
 ) -> Result<(RunningEngineProcess, LaunchPlan), AppError> {
     let mut current_plan = initial_plan.clone();
     let mut drop_cache_reuse = false;
+    let mut drop_swa_full = false;
 
     loop {
-        let args = engine.build_args(
+        let mut args = engine.build_args(
             &current_plan,
             model_path,
             bind_host,
             bind_port,
             drop_cache_reuse,
         );
+        if drop_swa_full {
+            args = strip_swa_full_flag(args);
+        }
         match engine
             .start(binary_path, &args, bind_port, Arc::clone(&sink))
             .await
@@ -289,6 +300,18 @@ pub async fn start_with_oom_fallback(
                             "runtime://log",
                             json!({
                                 "line": "Older llama.cpp build does not support --cache-reuse; retrying without it.",
+                                "level": "warn"
+                            }),
+                        );
+                        continue;
+                    }
+                    FailureKind::UnsupportedFlag(flag) if flag == "--swa-full" && !drop_swa_full => {
+                        drop_swa_full = true;
+                        current_plan.swa_full = false;
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Older llama.cpp build does not support --swa-full; retrying without it.",
                                 "level": "warn"
                             }),
                         );
@@ -397,6 +420,15 @@ mod tests {
         let stripped = engine.build_args(&plan, "m.gguf", "127.0.0.1", 11436, true);
         assert!(!stripped.contains(&"--cache-reuse".to_string()));
         assert!(!stripped.contains(&"256".to_string()) || stripped.windows(2).any(|w| w == ["-ub", "256"]));
+
+        // SWA architecture (Gemma-4) automatically emits --swa-full and strip removes it cleanly.
+        let mut gemma_meta = sample_meta_moe();
+        gemma_meta.architecture = "gemma4".to_string();
+        let gemma_plan = compute_launch_plan(&sample_hw(), &gemma_meta, None);
+        assert!(gemma_plan.swa_full);
+        let gemma_args = engine.build_args(&gemma_plan, "g.gguf", "127.0.0.1", 11436, false);
+        assert!(gemma_args.contains(&"--swa-full".to_string()));
+        assert!(!strip_swa_full_flag(gemma_args).contains(&"--swa-full".to_string()));
     }
 
     #[test]
@@ -409,6 +441,10 @@ mod tests {
         assert_eq!(
             engine.classify_failure("error: unknown argument: --cache-reuse"),
             FailureKind::UnsupportedFlag("--cache-reuse".to_string())
+        );
+        assert_eq!(
+            engine.classify_failure("error: unknown argument: --swa-full"),
+            FailureKind::UnsupportedFlag("--swa-full".to_string())
         );
         assert!(matches!(
             engine.classify_failure("corrupted gguf header"),

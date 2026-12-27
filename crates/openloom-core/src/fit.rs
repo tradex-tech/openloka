@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 
+use crate::acceleration::prefers_linear_quants;
 use crate::planner::{
     COMPUTE_BUFFER_OVERHEAD, DGPU_VRAM_RESERVE, GIB, HINT_INTEL_SHARED_MEM_OVERRIDE,
     IGPU_SHARED_RESERVE, OS_RAM_RESERVE, WARN_LOW_MEMORY,
@@ -254,6 +255,7 @@ pub fn pick_best_quant_for_repo(hw: &HardwareSnapshot, items: &mut [RemoteModelR
 
     let pool = resolve_budget_pool(hw);
     let safe_gpu_75 = (pool.safe_gpu as f64 * 0.75) as u64;
+    let prefer_linear = prefers_linear_quants(hw.recommended_backend);
 
     let mut best_idx: Option<usize> = None;
     for (idx, item) in items.iter().enumerate() {
@@ -265,7 +267,9 @@ pub fn pick_best_quant_for_repo(hw: &HardwareSnapshot, items: &mut [RemoteModelR
         match best_idx {
             None => best_idx = Some(idx),
             Some(cur) => {
-                if compare_candidates(item, &items[cur], safe_gpu_75) == Ordering::Greater {
+                if compare_candidates(item, &items[cur], safe_gpu_75, prefer_linear)
+                    == Ordering::Greater
+                {
                     best_idx = Some(idx);
                 }
             }
@@ -287,7 +291,14 @@ fn rating_rank(r: ExperienceRating) -> u8 {
     }
 }
 
-fn quant_quality_rank(item: &RemoteModelResult, safe_gpu_75: u64) -> u8 {
+fn is_lookup_table_iq_quant(label_upper: &str) -> bool {
+    label_upper.contains("IQ4_")
+        || label_upper.contains("IQ3_")
+        || label_upper.contains("IQ2_")
+        || label_upper.contains("IQ1_")
+}
+
+fn quant_quality_rank(item: &RemoteModelResult, safe_gpu_75: u64, prefer_linear: bool) -> u8 {
     let label = item.quant_label.to_ascii_uppercase();
     if label == "UNKNOWN" {
         return 0;
@@ -301,7 +312,14 @@ fn quant_quality_rank(item: &RemoteModelResult, safe_gpu_75: u64) -> u8 {
                 1 // Avoid squeezing context when headroom < 25%
             }
         }
-        QuantQualityTier::DynamicImatrix => 5,
+        QuantQualityTier::DynamicImatrix => {
+            // On Vulkan/CPU, lookup-table IQ quants lose ~40% effective bandwidth vs linear K-quants.
+            if prefer_linear && is_lookup_table_iq_quant(&label) {
+                1
+            } else {
+                5
+            }
+        }
         QuantQualityTier::BalancedRecommended => {
             if label.contains("Q6_K") {
                 4
@@ -315,10 +333,18 @@ fn quant_quality_rank(item: &RemoteModelResult, safe_gpu_75: u64) -> u8 {
     }
 }
 
-fn compare_candidates(a: &RemoteModelResult, b: &RemoteModelResult, safe_gpu_75: u64) -> Ordering {
+fn compare_candidates(
+    a: &RemoteModelResult,
+    b: &RemoteModelResult,
+    safe_gpu_75: u64,
+    prefer_linear: bool,
+) -> Ordering {
     rating_rank(a.fit.rating)
         .cmp(&rating_rank(b.fit.rating))
-        .then_with(|| quant_quality_rank(a, safe_gpu_75).cmp(&quant_quality_rank(b, safe_gpu_75)))
+        .then_with(|| {
+            quant_quality_rank(a, safe_gpu_75, prefer_linear)
+                .cmp(&quant_quality_rank(b, safe_gpu_75, prefer_linear))
+        })
         .then_with(|| a.fit.fit_score.cmp(&b.fit.fit_score))
         // On tie, prefer leaner file size (b.size_bytes vs a.size_bytes)
         .then_with(|| b.size_bytes.cmp(&a.size_bytes))
@@ -478,5 +504,26 @@ mod tests {
 
         let llama_70b = estimate_remote_fit(&hw, "Llama-3-70B-Q4_K_M.gguf", 42_000_000_000);
         assert_eq!(llama_70b.rating, ExperienceRating::NotRecommended);
+    }
+
+    #[test]
+    fn vulkan_prefers_linear_q4_k_m_over_lookup_iq4_xs_when_both_fit() {
+        let hw = hw_intel_arc_32gb();
+        let mut vulkan_both_fit = vec![
+            make_remote("Gemma-4-12B-UD-IQ4_XS.gguf", 6_500_000_000, &hw),
+            make_remote("Gemma-4-12B-Q4_K_M.gguf", 7_200_000_000, &hw),
+        ];
+        pick_best_quant_for_repo(&hw, &mut vulkan_both_fit);
+        assert!(!vulkan_both_fit[0].is_best_for_hardware);
+        assert!(vulkan_both_fit[1].is_best_for_hardware);
+
+        // When only IQ4_XS achieves Fast rating, IQ4_XS still wins via rating_rank.
+        let mut only_iq_fast = vec![
+            make_remote("Gemma-4-26B-UD-IQ4_XS.gguf", 12_600_000_000, &hw),
+            make_remote("Gemma-4-26B-Q4_K_M.gguf", 16_000_000_000, &hw),
+        ];
+        pick_best_quant_for_repo(&hw, &mut only_iq_fast);
+        assert!(only_iq_fast[0].is_best_for_hardware);
+        assert!(!only_iq_fast[1].is_best_for_hardware);
     }
 }

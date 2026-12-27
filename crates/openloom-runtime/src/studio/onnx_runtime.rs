@@ -1,8 +1,9 @@
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
@@ -18,6 +19,9 @@ use crate::events::EventSink;
 use crate::hub::build_remote_file_url;
 
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(200);
+const ONNX_POOL_MAX_SESSIONS: usize = 3;
+const ONNX_POOL_IDLE_TTL: Duration = Duration::from_secs(300); // 5 minutes
+const ONNX_POOL_REAP_INTERVAL: Duration = Duration::from_secs(30);
 const ORT_DIRECTML_NUGET_URL: &str =
     "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg";
 const DIRECTML_NUGET_URL: &str =
@@ -26,6 +30,154 @@ const ORT_CPU_WIN_URL: &str =
     "https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-win-x64-1.24.4.zip";
 
 static ORT_ENV: OnceLock<Environment> = OnceLock::new();
+static ONNX_SESSION_POOL: OnceLock<Mutex<OnnxSessionPool>> = OnceLock::new();
+static ONNX_REAPER_STARTED: AtomicBool = AtomicBool::new(false);
+
+type OnnxSessionKey = (PathBuf, bool); // (model_path, cpu_only)
+
+struct PooledOnnxSession {
+    session: Arc<Mutex<Session>>,
+    last_used: Instant,
+}
+
+#[derive(Default)]
+struct OnnxSessionPool {
+    entries: HashMap<OnnxSessionKey, PooledOnnxSession>,
+}
+
+impl OnnxSessionPool {
+    fn get_or_touch(&mut self, key: &OnnxSessionKey) -> Option<Arc<Mutex<Session>>> {
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = Instant::now();
+        Some(Arc::clone(&entry.session))
+    }
+
+    fn insert_lru(&mut self, key: OnnxSessionKey, session: Arc<Mutex<Session>>) {
+        if !self.entries.contains_key(&key) {
+            while self.entries.len() >= ONNX_POOL_MAX_SESSIONS {
+                let oldest = self
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, v)| v.last_used)
+                    .map(|(k, _)| k.clone());
+                let Some(evict_key) = oldest else {
+                    break;
+                };
+                tracing::debug!(
+                    model = %evict_key.0.display(),
+                    cpu_only = evict_key.1,
+                    "Evicting LRU ONNX session from pool"
+                );
+                self.entries.remove(&evict_key);
+            }
+        }
+        self.entries.insert(
+            key,
+            PooledOnnxSession {
+                session,
+                last_used: Instant::now(),
+            },
+        );
+    }
+
+    fn reap_idle(&mut self, ttl: Duration) -> usize {
+        let before = self.entries.len();
+        self.entries.retain(|key, entry| {
+            let keep = entry.last_used.elapsed() < ttl || Arc::strong_count(&entry.session) > 1;
+            if !keep {
+                tracing::info!(
+                    model = %key.0.display(),
+                    cpu_only = key.1,
+                    "Reaping idle ONNX session to release GPU/RAM"
+                );
+            }
+            keep
+        });
+        before.saturating_sub(self.entries.len())
+    }
+
+    fn clear(&mut self) -> usize {
+        let count = self.entries.len();
+        self.entries.clear();
+        count
+    }
+}
+
+fn onnx_pool() -> &'static Mutex<OnnxSessionPool> {
+    ONNX_SESSION_POOL.get_or_init(|| Mutex::new(OnnxSessionPool::default()))
+}
+
+fn ensure_onnx_reaper_started() {
+    if ONNX_REAPER_STARTED
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("openloom-onnx-reaper".to_string())
+        .spawn(|| loop {
+            std::thread::sleep(ONNX_POOL_REAP_INTERVAL);
+            if let Ok(mut pool) = onnx_pool().lock() {
+                pool.reap_idle(ONNX_POOL_IDLE_TTL);
+            }
+        });
+}
+
+/// Acquires a warm pooled ONNX `Session` (LRU max 3, 5-min idle reaper).
+/// Returns `(session_arc, cache_hit)`.
+pub fn acquire_cached_session(
+    model_path: &Path,
+    cpu_only: bool,
+) -> Result<(Arc<Mutex<Session>>, bool), AppError> {
+    ensure_onnx_reaper_started();
+    let key = (model_path.to_path_buf(), cpu_only);
+    if let Ok(mut pool) = onnx_pool().lock() {
+        if let Some(session) = pool.get_or_touch(&key) {
+            return Ok((session, true));
+        }
+    }
+
+    let created = if cpu_only {
+        create_cpu_session(model_path)?
+    } else {
+        create_session(model_path)?
+    };
+    let arc = Arc::new(Mutex::new(created));
+    if let Ok(mut pool) = onnx_pool().lock() {
+        if let Some(existing) = pool.get_or_touch(&key) {
+            return Ok((existing, true));
+        }
+        pool.insert_lru(key, Arc::clone(&arc));
+    }
+    Ok((arc, false))
+}
+
+/// Evicts a single cached ONNX session (e.g. after DirectML fallback).
+pub fn evict_onnx_session(model_path: &Path, cpu_only: bool) {
+    let key = (model_path.to_path_buf(), cpu_only);
+    if let Ok(mut pool) = onnx_pool().lock() {
+        pool.entries.remove(&key);
+    }
+}
+
+/// Evicts all pooled ONNX sessions immediately to free DirectML VRAM and RAM.
+pub fn evict_all_onnx_sessions() -> usize {
+    if let Ok(mut pool) = onnx_pool().lock() {
+        let count = pool.clear();
+        if count > 0 {
+            tracing::info!(evicted = count, "Evicted all pooled ONNX sessions");
+        }
+        count
+    } else {
+        0
+    }
+}
+
+/// Returns the current number of cached ONNX sessions (used by tests & diagnostics).
+pub fn cached_onnx_session_count() -> usize {
+    onnx_pool().lock().map(|p| p.entries.len()).unwrap_or(0)
+}
 
 /// Resolves `%LOCALAPPDATA%\OpenLoom\engines\onnx`.
 pub fn resolve_onnx_dir() -> PathBuf {
