@@ -5,9 +5,9 @@ All notable changes to OpenLoom are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.3] - 2026-12-26
+## [0.2.3] - 2026-12-27
 
-**Studio 2.0**: hot-resident `sd-server` acceleration with progressive live previews, unified bidirectional LLM/Studio GPU arbitration with automatic idle release, model capability labels & filters (`T2I` / `Edit` / `Hybrid`) with real `-r` reference image attachment, left-sidebar **Creation Sessions**, Canvas-native **Before vs After** edit decision controls, and custom Bento prompt-bar popovers.
+**Studio 2.0**: hot-resident `sd-server` acceleration with progressive live previews, unified bidirectional LLM/Studio GPU arbitration with automatic idle release, model capability labels & filters (`T2I` / `Edit` / `Hybrid`) with real `-r` reference image attachment, left-sidebar **Creation Sessions**, Canvas-native **Before vs After** edit decision controls, unified **Right Vertical Bento Side Panel (`228px`)**, redesigned **Local Annotate / LaMa Erase / Masked Inpaint** flow, and custom Bento prompt-bar popovers.
 
 ### Added
 - **Hot-Resident `sd-server` Engine & Progressive Live Preview**:
@@ -17,17 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Starting an LLM automatically unloads any resident `sd-server` (and starting a heavy Studio job unloads idle `llama-server`).
   - Configurable `studio_idle_unload_minutes` in Settings (`Immediate` / `2m` / `5m` [default] / `10m` / `Never`), System Tray unload, and clean process exit termination.
   - Upgraded topbar GPU status pill showing `LLM · <model>`, `Studio · <model>` (with remaining idle countdown and 1-click GPU release button), or `Idle`.
+- **Unified Right Vertical Side Panel (`228px`) & Single-Row Prompt Bar**:
+  - Keeps the top single-row `EditToolbar` always visible for 1-click switching while moving active controls for **Annotate**, **Outpaint**, **Upscale** (with live output resolution readout), and **Quick Edit** into one docked right vertical Bento panel — freeing vertical canvas height and utilizing side space.
+  - Isolated Studio canvas job events (`studio://job-progress` / `done` / `error`) by active `jobId` so background Model Hub downloads never overwrite Studio progress, and formatted download byte counters as `MB / GB`.
+- **Redesigned Local Annotate, LaMa Erase & Masked Inpaint Flow**:
+  - Exact 1:1 `ResizeObserver`-fitted `MaskOverlay` canvas with solid opaque drawing buffer (rendered at CSS `opacity: 0.55`), scale-normalized brush size with live circular cursor, clean `Clear Mask` reset, and automatic prompt stash/restore on enter/exit.
+  - Backend `decode_mask_base64` binarizes semi-transparent brush/box strokes to solid `255` (eliminating empty box masks and 45% ghosts), raises masked inpaint default denoise to `0.90`, and upscales small ROIs (`< 512px`) before `sd-cli` inference.
+  - Dedicated bottom Local Edit bar clearly separating **Erase Object (LaMa)** and **Inpaint Region**, plus **Retry with Mask** inside the Before/After decision bar.
 - **Model Capability Awareness & Honest Reference Images**:
   - Pure `classify_studio_capability` (`t2i` | `edit` | `hybrid`) exposed across `openloom-core`, Model Hub rankings/search/library, and Studio prompt bar.
   - Capability filter pills (`All | Text-to-Image | Instruction Edit | T2I + Edit`) inside `ImageRankingsBoard`.
-  - Prompt bar auto-switches to an installed Edit/Hybrid model when entering edit mode, labels pure T2I editing honestly as **Img2Img** with a base-image thumbnail strip + quick denoise presets (`40% / 70% / 85%`) + direct **Install an Edit Model** link, keeps **Import / Replace Base** always visible, and shows **Reference Image** only when the active model natively supports `-r`.
-  - **Annotate** and **Outpaint** display subtle engine-hint pills clarifying `LaMa-ONNX` vs active image model routing.
+  - Prompt bar stays single-row at `1280px`, auto-switches to an installed Edit/Hybrid model when entering edit mode, labels pure T2I editing honestly as **Img2Img** with a base-image thumbnail strip + quick denoise presets (`40% / 70% / 85%`) + direct **Install an Edit Model** link, keeps **Import / Replace Base** always visible, and shows **Reference Image** only when the active model natively supports `-r`.
 - **Custom Bento `SelectPopover` & Active Quality Presets**:
   - Replaced native OS `<select>` menus in the Studio prompt bar with reusable dark/light Bento `SelectPopover` controls (`placement="top"`, right-alignment support).
   - Wired **Fast Draft / Balanced / High Quality** presets to real width, height, and step calculations.
 - **Creation Sessions & Canvas Before/After Decision**:
   - New SQLite migration `0004_studio_sessions.sql` grouping creations and imported images into left-sidebar **Sessions** (aligned with Chat sidebar; empty sessions are automatically pruned, and deleting a session preserves its assets in Library).
-  - Editing an image opens **Before vs After** automatically on Canvas with explicit **Keep New** and **Discard & Revert** actions (plus an unobtrusive **Previous Version** shortcut after accepting).
+  - Fixed `CompareInspector` split-slider, side-by-side, and hold-space alignment across 1x/2x/4x upscaled resolutions with explicit **Keep New**, **Retry with Mask**, and **Discard & Revert** actions (plus an unobtrusive **Previous Version** shortcut after accepting).
 - **Developer Visual Verification Utilities**:
   - Added dev-only Vite browser preview fixture (`src/core/dev/previewFixture.ts`, stripped from production builds) and Windows desktop capture helper (`scripts/capture-window.ps1`).
 
