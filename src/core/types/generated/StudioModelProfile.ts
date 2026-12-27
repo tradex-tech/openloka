@@ -3,4 +3,4 @@ import type { StudioEngineKind } from "./StudioEngineKind";
 import type { StudioModelCapability } from "./StudioModelCapability";
 import type { StudioModelRole } from "./StudioModelRole";
 
-export type StudioModelProfile = { family: string, role: StudioModelRole, engineKind: StudioEngineKind, defaultSteps: number, defaultCfg: number, defaultWidth: number, defaultHeight: number, supportsNegativePrompt: boolean, defaultSampler: string, recommendedVramGb: number, capability: StudioModelCapability, };
+export type StudioModelProfile = { family: string, role: StudioModelRole, engineKind: StudioEngineKind, defaultSteps: number, defaultCfg: number, defaultWidth: number, defaultHeight: number, supportsNegativePrompt: boolean, defaultSampler: string, recommendedVramGb: number, capability: StudioModelCapability, defaultFrames: number | null, defaultFps: number | null, maxSafeFramesUma: number | null, defaultFlowShift: number | null, };

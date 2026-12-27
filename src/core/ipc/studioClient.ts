@@ -15,6 +15,7 @@ import type {
   StudioEditRequest,
   StudioEngineStatus,
   StudioGenerateRequest,
+  StudioGenerateVideoRequest,
   StudioJobDoneEvent,
   StudioJobErrorEvent,
   StudioJobPreviewEvent,
@@ -276,6 +277,20 @@ export const studioClient = {
   },
   studioRestoreFaces(request: FaceRestoreRequest): Promise<string> {
     return callIpc<string>("studio_restore_faces", { request });
+  },
+  studioGenerateVideo(req: StudioGenerateVideoRequest): Promise<string> {
+    return callIpc<string>("studio_generate_video", { req });
+  },
+  studioExtractVideoFrame(params: {
+    videoAssetId: string;
+    pngBase64: string;
+    timestampMs: number;
+  }): Promise<StudioAsset> {
+    return callIpc<StudioAsset>("studio_extract_video_frame", {
+      videoAssetId: params.videoAssetId,
+      pngBase64: params.pngBase64,
+      timestampMs: params.timestampMs,
+    });
   },
 
   // Studio events

@@ -34,7 +34,7 @@ import { useAppStore } from "@/features/settings/useAppStore";
 import { formatBytesCompact, isTauriRuntime } from "@/features/studio/studioUtils";
 import { ActiveDownloadButton, findActiveStudioTask } from "./downloadMatch";
 import { EngineStatusToolbar } from "./EngineStatusToolbar";
-import { ImageRankingsBoard } from "./ModelRankingsBoard";
+import { ImageRankingsBoard, VideoRankingsBoard } from "./ModelRankingsBoard";
 import { basenameOf, formatDownloads } from "./groupResults";
 import {
   getStudioModelCapability,
@@ -43,6 +43,7 @@ import {
 
 interface StudioModelCatalogProps {
   mode: "local" | "discover";
+  domain?: "image" | "video";
   activeStudioDownloads?: StudioDownloadTask[];
   onGoToDownloads?: () => void;
   onDownloadStarted?: () => void;
@@ -50,6 +51,7 @@ interface StudioModelCatalogProps {
 
 export function StudioModelCatalog({
   mode,
+  domain = "image",
   activeStudioDownloads = [],
   onGoToDownloads,
   onDownloadStarted,
@@ -322,6 +324,21 @@ export function StudioModelCatalog({
     );
   };
 
+  const domainInstalled = useMemo(
+    () =>
+      installed.filter((m) =>
+        domain === "video" ? m.role === "video" : m.role !== "video",
+      ),
+    [installed, domain],
+  );
+  const domainCatalog = useMemo(
+    () =>
+      catalog.filter((c) =>
+        domain === "video" ? c.role === "video" : c.role !== "video",
+      ),
+    [catalog, domain],
+  );
+
   return (
     <div className="space-y-4">
       {errorMsg && (
@@ -385,18 +402,22 @@ export function StudioModelCatalog({
           <Card className="overflow-hidden p-0!">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                {t("studio.models.installedTitle")}
+                {domain === "video"
+                  ? t("studio.models.installedVideoTitle")
+                  : t("studio.models.installedTitle")}
               </h2>
-              <Badge>{installed.length}</Badge>
+              <Badge>{domainInstalled.length}</Badge>
             </div>
 
-            {installed.length === 0 ? (
+            {domainInstalled.length === 0 ? (
               <p className="px-5 py-12 text-center text-xs text-[var(--text-muted)]">
-                {t("studio.models.installedEmpty")}
+                {domain === "video"
+                  ? t("studio.models.installedVideoEmpty")
+                  : t("studio.models.installedEmpty")}
               </p>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)]">
-                {installed.map((m) => (
+                {domainInstalled.map((m) => (
                   <div
                     key={m.id}
                     className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs transition hover:bg-[var(--bg-muted)]/45"
@@ -460,7 +481,11 @@ export function StudioModelCatalog({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void runSearch();
                 }}
-                placeholder={t("studio.models.searchPlaceholder")}
+                placeholder={
+                  domain === "video"
+                    ? t("studio.models.searchVideoPlaceholder")
+                    : t("studio.models.searchPlaceholder")
+                }
                 className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
               />
               <Button variant="primary" disabled={searching} onClick={() => void runSearch()}>
@@ -506,15 +531,24 @@ export function StudioModelCatalog({
             )}
           </Card>
 
-          {!hasSearched && (
-            <ImageRankingsBoard
-              mirror={mirror}
-              catalog={catalog}
-              activeStudioDownloads={activeStudioDownloads}
-              onGoToDownloads={onGoToDownloads}
-              onDownloadCatalog={(item) => void handleDownloadCatalog(item)}
-            />
-          )}
+          {!hasSearched &&
+            (domain === "video" ? (
+              <VideoRankingsBoard
+                mirror={mirror}
+                catalog={domainCatalog}
+                activeStudioDownloads={activeStudioDownloads}
+                onGoToDownloads={onGoToDownloads}
+                onDownloadCatalog={(item) => void handleDownloadCatalog(item)}
+              />
+            ) : (
+              <ImageRankingsBoard
+                mirror={mirror}
+                catalog={domainCatalog}
+                activeStudioDownloads={activeStudioDownloads}
+                onGoToDownloads={onGoToDownloads}
+                onDownloadCatalog={(item) => void handleDownloadCatalog(item)}
+              />
+            ))}
 
           {/* Author-Grouped Collapsible Search Results matching LLM RemoteSearch UX */}
           {hasSearched && (

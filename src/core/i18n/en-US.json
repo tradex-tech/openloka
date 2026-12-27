@@ -886,6 +886,22 @@
       "undoShort": "Previous"
     },
     "backToCanvas": "Back to Canvas",
+    "video": {
+      "play": "Play",
+      "pause": "Pause",
+      "loop": "Loop",
+      "extractFrame": "Extract Frame",
+      "resolution": "Resolution",
+      "duration": "Duration",
+      "modeT2v": "Text-to-Video (T2V)",
+      "modeI2v": "Image-to-Video (I2V)",
+      "modelHint": "Offline local video generation (Wan 2.2 / Wan 2.1)",
+      "compactBadge": "Curated Kit",
+      "noModelInstalled": "No video generation model installed yet. Open Models -> Video to download one.",
+      "warnTitle": "Hardware Risk Notice",
+      "warnBody": "This PC is below recommended video generation specs. Running may take very long or exhaust memory. Continue anyway?",
+      "warnProceed": "Continue Anyway"
+    },
     "openInCanvas": "Open in Canvas",
     "deleteAssetTitle": "Delete Image",
     "deleteAssetDesc": "This permanently removes the image version from your library and disk. This action cannot be undone.",
@@ -903,6 +919,9 @@
       "catalogTitle": "Curated Ready-to-Use Bundles (Auto-Paired)",
       "domainLlmShort": "LLM",
       "domainImageShort": "Image & Edit",
+      "domainVideoShort": "Video",
+      "installedVideoTitle": "Installed Video Generation Models",
+      "installedVideoEmpty": "No video models indexed yet. Visit Discover -> Video to install Wan 2.2 / Wan 2.1 bundles.",
       "autoPairSelfContained": "Single File",
       "autoPairReady": "Companions Ready",
       "autoPairMissing": "Auto-pairs (+{{size}})",
@@ -919,6 +938,7 @@
       },
       "searchHint": "Supports natural keywords (e.g. FLUX, Qwen-Image-Edit, SDXL)",
       "searchPlaceholder": "Search image or edit models (e.g. FLUX, Qwen-Image-Edit, SDXL)...",
+      "searchVideoPlaceholder": "Search video generation models (e.g. Wan 2.2, Wan 2.1, LTX)...",
       "searchResultsTitle": "Online Search Results",
       "noSearchResults": "No matching image or edit models found. Try another keyword or disable the fit filter.",
       "badgeLlm": "LLM",
@@ -953,7 +973,10 @@
       "qwenImageEdit": "Primary instruction-based image editing model with VL vision encoder.",
       "zImageTurbo": "Compact 8-step generator ideal for 32GB integrated GPUs.",
       "sdxlTurbo": "Single-file 4-step draft generator for fastest setup.",
-      "sdxlBase": "Classic SDXL 1.0 base checkpoint with negative prompt support."
+      "sdxlBase": "Classic SDXL 1.0 base checkpoint with negative prompt support.",
+      "wan22Ti2v5b": "Compact 5B text/image-to-video kit (480p clips) suited for 32GB laptops.",
+      "wan22A14b": "Wan 2.2 A14B MoE dual-stage T2V (LowNoise + HighNoise); 16GB+ dGPU recommended.",
+      "wan21I2v14b": "Wan 2.1 14B 480P I2V kit with CLIP Vision; 16GB+ dGPU or high RAM recommended."
     },
     "notice": {
       "genComingInD3": "Text-to-image, LLM prompt enhancement, and Qwen-Image-Edit arrive with sd.cpp in Sprint D3/D4.",
@@ -967,6 +990,7 @@
   "rankings": {
     "llmTitle": "Best LLMs for Your PC",
     "imageTitle": "Best Image & Edit Models for Your PC",
+    "videoTitle": "Best Video Generation Models for Your PC",
     "scope": {
       "fast_smooth": "Fast / Smooth",
       "include_slow": "Include Slow",
@@ -983,6 +1007,11 @@
       "t2i": "Text-to-Image",
       "edit": "Edit"
     },
+    "videoSort": {
+      "overall": "Overall",
+      "t2v": "Text-to-Video",
+      "i2v": "Image-to-Video"
+    },
     "showClosed": "Show closed-source baselines",
     "closedBadge": "Baseline",
     "cloudOnly": "Cloud only",
@@ -992,6 +1021,8 @@
     "colReasoning": "Reasoning",
     "colT2i": "T2I",
     "colEdit": "Edit",
+    "colT2v": "T2V",
+    "colI2v": "I2V",
     "colRecommendedQuant": "Recommended Quant",
     "emptyScope": "No models match this hardware tier. Switch to Include Slow to see more options.",
     "sourcesLabel": "Reference sources",
@@ -1003,7 +1034,8 @@
     "scoreHelp": {
       "title": "LMArena Arena Score (Elo)",
       "llmBody": "Synced directly from the official LMArena dataset (Text Arena Elo, higher is better). Overall uses overall, Coding uses coding, and Reasoning uses hard_prompts. A dash means the model is unranked in that sub-arena.",
-      "imageBody": "Synced directly from the official LMArena dataset (Text-to-Image and Image Edit Arena Elo, higher is better). Overall averages both arenas when available. A dash means the model is unranked in that sub-arena."
+      "imageBody": "Synced directly from the official LMArena dataset (Text-to-Image and Image Edit Arena Elo, higher is better). Overall averages both arenas when available. A dash means the model is unranked in that sub-arena.",
+      "videoBody": "Synced directly from the official LMArena dataset (Text-to-Video, Image-to-Video, and Video Edit Arena Elo, higher is better). A dash means the model is unranked in that sub-arena."
     }
   }
 }

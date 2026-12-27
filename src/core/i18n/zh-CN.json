@@ -886,6 +886,22 @@
       "undoShort": "回到上一版"
     },
     "backToCanvas": "返回创作画布",
+    "video": {
+      "play": "播放",
+      "pause": "暂停",
+      "loop": "循环播放",
+      "extractFrame": "提取帧去修图",
+      "resolution": "分辨率",
+      "duration": "时长",
+      "modeT2v": "文生视频 (T2V)",
+      "modeI2v": "图生视频 (I2V)",
+      "modelHint": "本地离线视频生成（Wan 2.2 / Wan 2.1）",
+      "compactBadge": "精选套装",
+      "noModelInstalled": "尚未安装视频生成模型，请先前往「模型库 → 视频」下载。",
+      "warnTitle": "本机硬件风险提醒",
+      "warnBody": "当前硬件低于视频生成建议配置，执行可能需要很长时间或内存不足，确定仍要继续尝试吗？",
+      "warnProceed": "仍要执行"
+    },
     "openInCanvas": "在画布打开",
     "deleteAssetTitle": "删除图片",
     "deleteAssetDesc": "将从素材库与硬盘永久删除此图片版本，无法恢复。",
@@ -903,6 +919,9 @@
       "catalogTitle": "精选开箱即用套装（自动配齐必备组件）",
       "domainLlmShort": "语言 LLM",
       "domainImageShort": "图像与编图",
+      "domainVideoShort": "视频",
+      "installedVideoTitle": "已安装视频生成模型",
+      "installedVideoEmpty": "尚未索引视频模型，可前往「探索与下载前预演 → 视频」下载 Wan 2.2 / Wan 2.1 套装。",
       "autoPairSelfContained": "单文件直用",
       "autoPairReady": "必备组件已就绪",
       "autoPairMissing": "自动补齐必备组件 (+{{size}})",
@@ -919,6 +938,7 @@
       },
       "searchHint": "支持中文搜索（例如：千问改图、极速文生图、轻量核显）",
       "searchPlaceholder": "搜索图像或改图模型（例如：千问改图、FLUX、SDXL）...",
+      "searchVideoPlaceholder": "搜索视频生成模型（例如：Wan 2.2、Wan 2.1、LTX）...",
       "searchResultsTitle": "在线搜索结果",
       "noSearchResults": "未找到符合条件的图像或改图模型，请尝试其他关键词或关闭适配筛选。",
       "badgeLlm": "LLM",
@@ -953,7 +973,10 @@
       "qwenImageEdit": "一句话指令修图与局部零走样改图主力模型（含 VL 视觉编码器）。",
       "zImageTurbo": "轻量高速 8 步通用文生图，适合 32GB 核显日常出图。",
       "sdxlTurbo": "单文件轻量 4 步极速草图模型，下载与启动最快。",
-      "sdxlBase": "经典 SDXL 1.0 基础模型，支持负面提示词与社区生态。"
+      "sdxlBase": "经典 SDXL 1.0 基础模型，支持负面提示词与社区生态。",
+      "wan22Ti2v5b": "轻量 5B 文生视频／图生视频套装（480p 短片），适合 32GB 笔记本体验。",
+      "wan22A14b": "Wan 2.2 A14B MoE 双阶段高画质文生视频（LowNoise + HighNoise），建议 16GB+ 独显。",
+      "wan21I2v14b": "Wan 2.1 14B 480P 图生视频套装（含 CLIP Vision），建议 16GB+ 独显或大内存。"
     },
     "notice": {
       "genComingInD3": "文生图、LLM 提示词优化与 Qwen-Image-Edit 指令修图将在 Sprint D3 / D4 接入 sd.cpp 后启用。",
@@ -967,6 +990,7 @@
   "rankings": {
     "llmTitle": "本机最强语言模型榜",
     "imageTitle": "本机最强图像与编图模型榜",
+    "videoTitle": "本机最强视频生成模型榜",
     "scope": {
       "fast_smooth": "极速／流畅",
       "include_slow": "含可用（较慢）",
@@ -983,6 +1007,11 @@
       "t2i": "文生图",
       "edit": "指令改图"
     },
+    "videoSort": {
+      "overall": "综合最强",
+      "t2v": "文生视频",
+      "i2v": "图生视频"
+    },
     "showClosed": "显示闭源模型作为实力基准",
     "closedBadge": "闭源基准",
     "cloudOnly": "云端闭源",
@@ -992,6 +1021,8 @@
     "colReasoning": "推理",
     "colT2i": "文生图",
     "colEdit": "指令改图",
+    "colT2v": "文生视频",
+    "colI2v": "图生视频",
     "colRecommendedQuant": "推荐量化与大小",
     "emptyScope": "此硬件范围下暂无模型，试着切换至“含可用（较慢）”查看更多选择。",
     "sourcesLabel": "评测参考来源",
@@ -1003,7 +1034,8 @@
     "scoreHelp": {
       "title": "LMArena Arena Score (Elo)",
       "llmBody": "分数直接同步自 LMArena 官方数据集（Text Arena Elo，越高越强）。综合对应 overall、编程对应 coding、推理对应 hard_prompts。显示“—”表示该模型尚未在该子榜单获得评分。",
-      "imageBody": "分数直接同步自 LMArena 官方数据集（Text-to-Image 与 Image Edit Arena Elo，越高越强）。若同时具备两项分数则取平均作为综合分；显示“—”表示未参与该子榜单评测。"
+      "imageBody": "分数直接同步自 LMArena 官方数据集（Text-to-Image 与 Image Edit Arena Elo，越高越强）。若同时具备两项分数则取平均作为综合分；显示“—”表示未参与该子榜单评测。",
+      "videoBody": "分数直接同步自 LMArena 官方数据集（Text-to-Video、Image-to-Video 与 Video Edit Arena Elo，越高越强）。显示“—”表示未参与该子榜单评测。"
     }
   }
 }

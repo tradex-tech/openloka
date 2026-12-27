@@ -30,7 +30,7 @@ const SettingsPage = lazy(() =>
 export function App() {
   const { t } = useTranslation();
   const [activeNav, setActiveNav] = useState<NavId>("chat");
-  const [modelsDomain, setModelsDomain] = useState<"llm" | "image">("llm");
+  const [modelsDomain, setModelsDomain] = useState<"llm" | "image" | "video">("llm");
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [chatSidebarOpen, setChatSidebarOpen] = useState(true);
   const [studioSidebarOpen, setStudioSidebarOpen] = useState(true);

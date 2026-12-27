@@ -66,7 +66,7 @@ function buildPortraitSvg(width: number, height: number, isUpscaled: boolean): s
  */
 export function applyDevPreviewIfRequested(
   setActiveNav: (nav: NavId) => void,
-  setModelsDomain: (domain: "llm" | "image") => void,
+  setModelsDomain: (domain: "llm" | "image" | "video") => void,
 ): void {
   if (!import.meta.env.DEV || isTauriRuntime() || typeof window === "undefined") {
     return;
@@ -85,7 +85,8 @@ export function applyDevPreviewIfRequested(
   }
 
   if (tab === "models") {
-    setModelsDomain(params.get("domain") === "llm" ? "llm" : "image");
+    const dom = params.get("domain");
+    setModelsDomain(dom === "llm" ? "llm" : dom === "video" ? "video" : "image");
     setActiveNav("models");
   } else if (tab === "chat" || tab === "hardware" || tab === "gateway" || tab === "settings" || tab === "studio") {
     setActiveNav(tab);
@@ -146,7 +147,64 @@ export function applyDevPreviewIfRequested(
   const isEmpty = state === "empty";
   const isCompare = state === "compare";
   const isIdPhoto = state === "id_photo";
+  const isVideo = tab === "studio" && state === "video";
   const isVlmMcp = tab === "chat" && state === "vlm_mcp";
+
+  if (isVideo) {
+    const videoModel: StudioModelRecord = {
+      id: "preview-wan22-5b",
+      displayName: "Wan 2.2 TI2V 5B (GGUF Q4_K_M)",
+      family: "wan2.2-ti2v-5b",
+      role: "video",
+      engineKind: "sd.cpp",
+      sourceType: "downloaded",
+      primaryPath: "C:\\preview\\Wan2.2-TI2V-5B-Q4_K_M.gguf",
+      componentsJson: "{}",
+      totalSizeBytes: BigInt(8_497_662_272),
+      quantLabel: "Q4_K_M",
+      createdAtMs: now,
+    };
+    const videoAsset: StudioAsset = {
+      ...sampleAsset,
+      id: "preview-video-1",
+      mediaType: "video",
+      operation: "video",
+      filePath: "",
+      thumbPath: SAMPLE_DATA_URL,
+      mimeType: "video/webm",
+      width: 832,
+      height: 480,
+      durationMs: BigInt(2062),
+      fileSizeBytes: BigInt(1_840_000),
+      modelId: videoModel.id,
+      prompt: "slow drone pan over glowing misty mountains at sunrise",
+    };
+    const videoSession: StudioSession = {
+      ...sampleSession,
+      id: "preview-session-vid",
+      title: "Sunrise Mountains Video",
+      assetCount: BigInt(1),
+      coverPath: SAMPLE_DATA_URL,
+    };
+    useStudioStore.setState({
+      installedModels: [videoModel, sampleModel],
+      selectedModelFamily: videoModel.family,
+      sessions: [videoSession],
+      activeSessionId: videoSession.id,
+      sessionAssets: [videoAsset],
+      activeAsset: videoAsset,
+      lineage: [videoAsset],
+      allAssetsCount: 1,
+      inboxCount: 1,
+      favoritesCount: 0,
+      assets: [videoAsset],
+      activeTool: "none",
+      promptMode: "generate",
+      lastError: null,
+      noticeKey: null,
+    });
+    return;
+  }
 
   if (tab === "settings" || isVlmMcp) {
     useMcpStore.setState({

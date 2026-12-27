@@ -682,6 +682,75 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
     }
   },
 
+  generateVideo: async ({ modelId, sourceAssetId, width, height, frames, fps }) => {
+    const s = get();
+    const trimmed = s.prompt.trim();
+    if (!trimmed) {
+      set({ noticeKey: "studio.notice.enterPromptFirst" });
+      return;
+    }
+    const matched =
+      s.installedModels.find((m) => m.id === modelId || m.family === modelId) ??
+      s.installedModels.find((m) => m.role === "video");
+    if (!matched) {
+      set({ noticeKey: "studio.video.noModelInstalled" });
+      return;
+    }
+    const colId =
+      s.viewMode === "library" && !["all", "inbox", "favorites"].includes(s.libraryScope)
+        ? s.libraryScope
+        : null;
+    try {
+      set({ lastError: null, noticeKey: null });
+      const jobId = await tauriClient.studioGenerateVideo({
+        modelId: matched.id,
+        prompt: trimmed,
+        negativePrompt: s.negativePrompt.trim() || null,
+        sourceAssetId: sourceAssetId ?? null,
+        width,
+        height,
+        frames,
+        fps,
+        steps: s.steps,
+        cfgScale: s.cfgScale,
+        seed: s.seedLocked && s.seed !== null ? BigInt(Math.round(s.seed)) : null,
+        collectionId: colId,
+        sessionId: s.activeSessionId,
+      });
+      set({
+        activeJob: {
+          jobId,
+          phase: "loading_model",
+          percent: 5,
+          currentStep: 0,
+          totalSteps: s.steps,
+          startedAtMs: Date.now(),
+          modelLabel: matched.displayName,
+          promptPreview: trimmed,
+          width,
+          height,
+        },
+      });
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
+  extractVideoFrame: async (videoAssetId, pngDataUrl, timestampMs) => {
+    try {
+      set({ lastError: null });
+      const frameAsset = await tauriClient.studioExtractVideoFrame({
+        videoAssetId,
+        pngBase64: pngDataUrl,
+        timestampMs,
+      });
+      await get().openAssetInCanvas(frameAsset);
+      await get().refreshCounts();
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
   runEditImage: async (opts) => {
     const s = get();
     const current = s.activeAsset;

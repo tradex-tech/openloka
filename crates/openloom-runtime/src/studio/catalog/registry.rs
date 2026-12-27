@@ -462,6 +462,113 @@ pub(super) fn catalog_blueprints() -> Vec<CatalogBlueprint> {
                 size_bytes: 6_940 * MIB,
             }],
         },
+        CatalogBlueprint {
+            id: "wan2.2-ti2v-5b-q4",
+            display_name: "Wan 2.2 TI2V 5B (GGUF Q4_K_M)",
+            family: "wan2.2-ti2v-5b",
+            role: StudioModelRole::Video,
+            description_key: "studio.catalog.wan22Ti2v5b",
+            quant_label: "Q4_K_M",
+            components: vec![
+                StudioCatalogComponent {
+                    role: "diffusion".to_string(),
+                    repo_id: "QuantStack/Wan2.2-TI2V-5B-GGUF".to_string(),
+                    remote_path: "Wan2.2-TI2V-5B-Q4_K_M.gguf".to_string(),
+                    local_filename: "Wan2.2-TI2V-5B-Q4_K_M.gguf".to_string(),
+                    size_bytes: 3_433_116_000,
+                },
+                StudioCatalogComponent {
+                    role: "t5xxl".to_string(),
+                    repo_id: "city96/umt5-xxl-encoder-gguf".to_string(),
+                    remote_path: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                    local_filename: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                    size_bytes: 3_655_145_312,
+                },
+                StudioCatalogComponent {
+                    role: "vae".to_string(),
+                    repo_id: "QuantStack/Wan2.2-TI2V-5B-GGUF".to_string(),
+                    remote_path: "VAE/Wan2.2_VAE.safetensors".to_string(),
+                    local_filename: "wan2.2_vae.safetensors".to_string(),
+                    size_bytes: 1_409_400_960,
+                },
+            ],
+        },
+        CatalogBlueprint {
+            id: "wan2.2-t2v-a14b-q4",
+            display_name: "Wan 2.2 A14B MoE (GGUF Q4_K_M)",
+            family: "wan2.2-t2v-a14b",
+            role: StudioModelRole::Video,
+            description_key: "studio.catalog.wan22A14b",
+            quant_label: "Q4_K_M",
+            components: vec![
+                StudioCatalogComponent {
+                    role: "diffusion".to_string(),
+                    repo_id: "QuantStack/Wan2.2-T2V-A14B-GGUF".to_string(),
+                    remote_path: "LowNoise/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf".to_string(),
+                    local_filename: "Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf".to_string(),
+                    size_bytes: 9_650_090_496,
+                },
+                StudioCatalogComponent {
+                    role: "high_noise_diffusion".to_string(),
+                    repo_id: "QuantStack/Wan2.2-T2V-A14B-GGUF".to_string(),
+                    remote_path: "HighNoise/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf".to_string(),
+                    local_filename: "Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf".to_string(),
+                    size_bytes: 9_650_090_496,
+                },
+                StudioCatalogComponent {
+                    role: "t5xxl".to_string(),
+                    repo_id: "city96/umt5-xxl-encoder-gguf".to_string(),
+                    remote_path: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                    local_filename: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                    size_bytes: 3_655_145_312,
+                },
+                StudioCatalogComponent {
+                    role: "vae".to_string(),
+                    repo_id: "Comfy-Org/Wan_2.1_ComfyUI_repackaged".to_string(),
+                    remote_path: "split_files/vae/wan_2.1_vae.safetensors".to_string(),
+                    local_filename: "wan_2.1_vae.safetensors".to_string(),
+                    size_bytes: 253_815_318,
+                },
+            ],
+        },
+        CatalogBlueprint {
+            id: "wan2.1-i2v-14b-q4",
+            display_name: "Wan 2.1 I2V 14B 480P (GGUF Q4_K_M)",
+            family: "wan2.1-i2v-14b",
+            role: StudioModelRole::Video,
+            description_key: "studio.catalog.wan21I2v14b",
+            quant_label: "Q4_K_M",
+            components: vec![
+                StudioCatalogComponent {
+                    role: "diffusion".to_string(),
+                    repo_id: "city96/Wan2.1-I2V-14B-480P-gguf".to_string(),
+                    remote_path: "wan2.1-i2v-14b-480p-Q4_K_M.gguf".to_string(),
+                    local_filename: "wan2.1-i2v-14b-480p-Q4_K_M.gguf".to_string(),
+                    size_bytes: 11_341_184_384,
+                },
+                StudioCatalogComponent {
+                    role: "t5xxl".to_string(),
+                    repo_id: "city96/umt5-xxl-encoder-gguf".to_string(),
+                    remote_path: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                    local_filename: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                    size_bytes: 3_655_145_312,
+                },
+                StudioCatalogComponent {
+                    role: "clip_vision".to_string(),
+                    repo_id: "Comfy-Org/Wan_2.1_ComfyUI_repackaged".to_string(),
+                    remote_path: "split_files/clip_vision/clip_vision_h.safetensors".to_string(),
+                    local_filename: "clip_vision_h.safetensors".to_string(),
+                    size_bytes: 1_264_219_396,
+                },
+                StudioCatalogComponent {
+                    role: "vae".to_string(),
+                    repo_id: "Comfy-Org/Wan_2.1_ComfyUI_repackaged".to_string(),
+                    remote_path: "split_files/vae/wan_2.1_vae.safetensors".to_string(),
+                    local_filename: "wan_2.1_vae.safetensors".to_string(),
+                    size_bytes: 253_815_318,
+                },
+            ],
+        },
     ]
 }
 
@@ -693,6 +800,64 @@ pub fn shared_companions_for_family(family: &str) -> Vec<StudioCatalogComponent>
                 remote_path: "t5xxl_fp8_e4m3fn.safetensors".to_string(),
                 local_filename: "t5xxl_fp8_e4m3fn.safetensors".to_string(),
                 size_bytes: 4_890 * MIB,
+            },
+        ]
+    } else if key.contains("wan2.2-ti2v-5b") || key.contains("wan2.2_ti2v_5b") {
+        vec![
+            StudioCatalogComponent {
+                role: "t5xxl".to_string(),
+                repo_id: "city96/umt5-xxl-encoder-gguf".to_string(),
+                remote_path: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                local_filename: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                size_bytes: 3_655_145_312,
+            },
+            StudioCatalogComponent {
+                role: "vae".to_string(),
+                repo_id: "QuantStack/Wan2.2-TI2V-5B-GGUF".to_string(),
+                remote_path: "VAE/Wan2.2_VAE.safetensors".to_string(),
+                local_filename: "wan2.2_vae.safetensors".to_string(),
+                size_bytes: 1_409_400_960,
+            },
+        ]
+    } else if key.contains("wan2.2-t2v-a14b") || key.contains("wan2.2_t2v_a14b") {
+        vec![
+            StudioCatalogComponent {
+                role: "t5xxl".to_string(),
+                repo_id: "city96/umt5-xxl-encoder-gguf".to_string(),
+                remote_path: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                local_filename: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                size_bytes: 3_655_145_312,
+            },
+            StudioCatalogComponent {
+                role: "vae".to_string(),
+                repo_id: "Comfy-Org/Wan_2.1_ComfyUI_repackaged".to_string(),
+                remote_path: "split_files/vae/wan_2.1_vae.safetensors".to_string(),
+                local_filename: "wan_2.1_vae.safetensors".to_string(),
+                size_bytes: 253_815_318,
+            },
+        ]
+    } else if key.contains("wan2.1-i2v") || key.contains("wan2.1_i2v") {
+        vec![
+            StudioCatalogComponent {
+                role: "t5xxl".to_string(),
+                repo_id: "city96/umt5-xxl-encoder-gguf".to_string(),
+                remote_path: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                local_filename: "umt5-xxl-encoder-Q4_K_M.gguf".to_string(),
+                size_bytes: 3_655_145_312,
+            },
+            StudioCatalogComponent {
+                role: "clip_vision".to_string(),
+                repo_id: "Comfy-Org/Wan_2.1_ComfyUI_repackaged".to_string(),
+                remote_path: "split_files/clip_vision/clip_vision_h.safetensors".to_string(),
+                local_filename: "clip_vision_h.safetensors".to_string(),
+                size_bytes: 1_264_219_396,
+            },
+            StudioCatalogComponent {
+                role: "vae".to_string(),
+                repo_id: "Comfy-Org/Wan_2.1_ComfyUI_repackaged".to_string(),
+                remote_path: "split_files/vae/wan_2.1_vae.safetensors".to_string(),
+                local_filename: "wan_2.1_vae.safetensors".to_string(),
+                size_bytes: 253_815_318,
             },
         ]
     } else {

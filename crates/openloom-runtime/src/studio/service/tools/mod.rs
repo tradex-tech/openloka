@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use image::{ImageReader, RgbaImage};
 use openloom_core::{
-    AppError, StudioAsset, StudioEditRequest, StudioGenerateRequest, StudioPromptMode,
+    AppError, StudioAsset, StudioEditRequest, StudioGenerateRequest, StudioGenerateVideoRequest,
+    StudioPromptMode,
 };
 use serde_json::json;
 
@@ -20,6 +21,7 @@ use crate::store::Store;
 use crate::studio::edit::run_edit_image;
 use crate::studio::generate::run_generate_image;
 use crate::studio::prompt_enhance::enhance_studio_prompt;
+use crate::studio::video::{extract_video_frame_asset, run_generate_video};
 
 use super::StudioService;
 
@@ -149,5 +151,38 @@ impl StudioService {
             run_edit_image(&svc, &store, &runtime, &req, &cancel, &jid, &s).await
         })
         .await
+    }
+
+    pub async fn start_generate_video(
+        &self,
+        store: Store,
+        runtime: RuntimeController,
+        req: StudioGenerateVideoRequest,
+        sink: Arc<dyn EventSink>,
+    ) -> String {
+        spawn_single_asset_job(self, sink, move |svc, jid, cancel, s| async move {
+            run_generate_video(&svc, &store, &runtime, &req, &cancel, &jid, &s).await
+        })
+        .await
+    }
+
+    pub fn extract_video_frame(
+        &self,
+        store: &Store,
+        video_asset_id: &str,
+        png_base64: &str,
+        timestamp_ms: i64,
+        sink: &Arc<dyn EventSink>,
+    ) -> Result<StudioAsset, AppError> {
+        let root = self.studio_root(store);
+        let asset = extract_video_frame_asset(store, &root, video_asset_id, png_base64, timestamp_ms)?;
+        sink.emit_json(
+            "studio://assets-updated",
+            json!({
+                "collectionId": asset.collection_id,
+                "rootAssetId": asset.root_asset_id,
+            }),
+        );
+        Ok(asset)
     }
 }

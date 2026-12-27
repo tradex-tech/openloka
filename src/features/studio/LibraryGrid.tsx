@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, FolderOpen, ImagePlus, Maximize2, Search, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, Film, FolderOpen, ImagePlus, Maximize2, Search, Star, Trash2 } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Modal } from "@/core/components/Modal";
@@ -253,6 +253,14 @@ export function LibraryGrid({
                         <Star className={`h-3.5 w-3.5 ${latest.isFavorite ? "fill-current" : ""}`} />
                       </button>
                     </div>
+                    {latest.mediaType === "video" && (
+                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums text-white backdrop-blur-xs">
+                        <Film className="h-3 w-3" />
+                        {latest.durationMs
+                          ? `${(Number(latest.durationMs) / 1000).toFixed(1)}s`
+                          : "VIDEO"}
+                      </span>
+                    )}
                     {count > 1 && (
                       <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium tabular-nums text-white">
                         V{count}

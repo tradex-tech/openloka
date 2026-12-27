@@ -15,6 +15,7 @@ pub mod sdcpp;
 pub mod service;
 pub mod storage;
 pub mod upscale;
+pub mod video;
 
 pub use service::StudioService;
 pub use storage::{SavedImageFile, StudioStorage};

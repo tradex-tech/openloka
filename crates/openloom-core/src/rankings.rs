@@ -76,12 +76,42 @@ pub struct RankedImageRaw {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RankedVideoRaw {
+    pub id: String,
+    pub name: String,
+    pub provider: String,
+    pub is_open_weight: bool,
+    #[serde(default)]
+    pub is_new: bool,
+    pub overall_score: f32,
+    #[serde(default)]
+    pub t2v_score: Option<f32>,
+    #[serde(default)]
+    pub i2v_score: Option<f32>,
+    #[serde(default)]
+    pub edit_score: Option<f32>,
+    pub source_note: String,
+    #[serde(default)]
+    pub catalog_id: Option<String>,
+    #[serde(default)]
+    pub repo_id: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub size_bytes: u64,
+    pub role: StudioModelRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RankingsDatasetRaw {
     pub version: u32,
     pub updated_at: String,
     pub sources: Vec<RankingSource>,
     pub llm: Vec<RankedLlmRaw>,
     pub image: Vec<RankedImageRaw>,
+    #[serde(default)]
+    pub video: Vec<RankedVideoRaw>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -133,10 +163,37 @@ pub struct RankedImageItem {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
 #[serde(rename_all = "camelCase")]
+pub struct RankedVideoItem {
+    pub id: String,
+    pub name: String,
+    pub provider: String,
+    pub is_open_weight: bool,
+    pub is_new: bool,
+    pub overall_score: f32,
+    pub t2v_score: Option<f32>,
+    pub i2v_score: Option<f32>,
+    pub edit_score: Option<f32>,
+    pub source_note: String,
+    pub catalog_id: Option<String>,
+    pub repo_id: Option<String>,
+    pub filename: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub size_bytes: u64,
+    pub role: StudioModelRole,
+    pub fit: Option<StudioHardwareFit>,
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "camelCase")]
 pub struct RankingsSnapshot {
     pub updated_at: String,
     pub source_mode: String,
     pub sources: Vec<RankingSource>,
     pub llm: Vec<RankedLlmItem>,
     pub image: Vec<RankedImageItem>,
+    #[serde(default)]
+    pub video: Vec<RankedVideoItem>,
 }

@@ -218,6 +218,15 @@ export interface StudioWorkspaceSlice {
   setOnOpenImageModelsCallback: (cb: (() => void) | null) => void;
   runRetouchPreset: (prompt: string, denoiseStrength: number) => Promise<void>;
   generateImage: () => Promise<void>;
+  generateVideo: (params: {
+    modelId: string;
+    sourceAssetId?: string | null;
+    width: number;
+    height: number;
+    frames: number;
+    fps: number;
+  }) => Promise<void>;
+  extractVideoFrame: (videoAssetId: string, pngDataUrl: string, timestampMs: number) => Promise<void>;
   runEditImage: (opts?: {
     maskBase64?: string | null;
     outpaint?: OutpaintSpec | null;

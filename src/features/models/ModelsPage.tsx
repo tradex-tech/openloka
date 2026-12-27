@@ -26,13 +26,13 @@ interface DownloadProgressEvent {
 
 interface ModelsPageProps {
   onLaunchModel: (modelId: string) => void;
-  initialDomain?: "llm" | "image";
+  initialDomain?: "llm" | "image" | "video";
 }
 
 export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<"local" | "discover" | "downloads">("local");
-  const [domain, setDomain] = useState<"llm" | "image">(initialDomain);
+  const [domain, setDomain] = useState<"llm" | "image" | "video">(initialDomain);
   const [previewItem, setPreviewItem] = useState<RemoteModelResult | null>(null);
   const [downloads, setDownloads] = useState<DownloadTask[]>([]);
   const [studioDownloads, setStudioDownloads] = useState<StudioDownloadTask[]>([]);
@@ -152,6 +152,7 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
             options={[
               { value: "llm", label: t("studio.models.domainLlmShort") },
               { value: "image", label: t("studio.models.domainImageShort") },
+              { value: "video", label: t("studio.models.domainVideoShort") },
             ]}
           />
         )}
@@ -201,9 +202,10 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
             ]).finally(() => void syncDownloads());
           }}
         />
-      ) : domain === "image" ? (
+      ) : domain === "image" || domain === "video" ? (
         <StudioModelCatalog
           mode={tab}
+          domain={domain}
           activeStudioDownloads={studioDownloads}
           onGoToDownloads={() => setTab("downloads")}
           onDownloadStarted={() => {

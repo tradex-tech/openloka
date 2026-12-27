@@ -33,6 +33,7 @@ import { MaskOverlay } from "./MaskOverlay";
 import { OutpaintOverlay } from "./OutpaintOverlay";
 import { StudioToolPanelHost } from "./StudioToolPanelHost";
 import { isSidePanelTool } from "./studioToolRegistry";
+import { VideoPlayerStage } from "./VideoPlayerStage";
 import {
   CHECKERBOARD_STYLE,
   copyImageUrlToClipboard,
@@ -82,6 +83,7 @@ interface StudioCanvasProps {
   onRevealAsset: (assetId: string) => void;
   onExportAsset: (assetId: string, targetPath: string) => Promise<void>;
   onDeleteAsset: (assetId: string) => Promise<void>;
+  onExtractVideoFrame?: (videoAssetId: string, pngDataUrl: string, timestampMs: number) => Promise<void>;
   onCancelJob: () => void;
   onClearError: () => void;
   onClearNotice: () => void;
@@ -282,6 +284,20 @@ export function StudioCanvas(props: StudioCanvasProps) {
               </Button>
             </div>
           </div>
+        </div>
+      ) : props.activeAsset.mediaType === "video" ? (
+        <div className="relative flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-hidden">
+          <VideoPlayerStage
+            asset={props.activeAsset}
+            busy={busy}
+            onExtractFrame={(dataUrl, ts) =>
+              props.onExtractVideoFrame
+                ? props.onExtractVideoFrame(props.activeAsset!.id, dataUrl, ts)
+                : Promise.resolve()
+            }
+            onRevealAsset={props.onRevealAsset}
+            onExportAsset={props.onExportAsset}
+          />
         </div>
       ) : (
         /* Active asset editing surface */

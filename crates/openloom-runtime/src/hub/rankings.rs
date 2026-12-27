@@ -7,7 +7,7 @@ use openloom_core::quant::extract_quant_label;
 use openloom_core::studio::estimate_studio_model_fit;
 use openloom_core::{
     AppError, HardwareSnapshot, MirrorId, ModelRecord, RankedImageItem, RankedLlmItem,
-    RankingsDatasetRaw, RankingsSnapshot, RemoteModelResult, StudioModelRecord,
+    RankedVideoItem, RankingsDatasetRaw, RankingsSnapshot, RemoteModelResult, StudioModelRecord,
 };
 
 use crate::store::resolve_managed_models_dir;
@@ -82,7 +82,7 @@ fn match_installed_llm(model_id: &str, variants: &[RemoteModelResult], installed
     None
 }
 
-fn match_installed_image(
+fn match_installed_studio_model(
     catalog_id: Option<&str>,
     item_id: &str,
     installed: &[StudioModelRecord],
@@ -203,7 +203,7 @@ pub fn evaluate_rankings(
                 None
             };
             let installed = entry.is_open_weight
-                && match_installed_image(entry.catalog_id.as_deref(), &entry.id, installed_studio);
+                && match_installed_studio_model(entry.catalog_id.as_deref(), &entry.id, installed_studio);
             RankedImageItem {
                 id: entry.id,
                 name: entry.name,
@@ -225,12 +225,46 @@ pub fn evaluate_rankings(
         })
         .collect();
 
+    let video = raw
+        .video
+        .into_iter()
+        .map(|entry| {
+            let fit = if entry.is_open_weight {
+                Some(estimate_studio_model_fit(hw, entry.size_bytes, entry.role))
+            } else {
+                None
+            };
+            let installed = entry.is_open_weight
+                && match_installed_studio_model(entry.catalog_id.as_deref(), &entry.id, installed_studio);
+            RankedVideoItem {
+                id: entry.id,
+                name: entry.name,
+                provider: entry.provider,
+                is_open_weight: entry.is_open_weight,
+                is_new: entry.is_new,
+                overall_score: entry.overall_score,
+                t2v_score: entry.t2v_score,
+                i2v_score: entry.i2v_score,
+                edit_score: entry.edit_score,
+                source_note: entry.source_note,
+                catalog_id: entry.catalog_id,
+                repo_id: entry.repo_id,
+                filename: entry.filename,
+                size_bytes: entry.size_bytes,
+                role: entry.role,
+                fit,
+                installed,
+            }
+        })
+        .collect();
+
     RankingsSnapshot {
         updated_at: raw.updated_at,
         source_mode: source_mode.to_string(),
         sources: raw.sources,
         llm,
         image,
+        video,
     }
 }
 
@@ -431,6 +465,15 @@ mod tests {
         assert!(open_images.len() >= 10, "expected >= 10 open-weight image models, got {}", open_images.len());
         for img in &open_images {
             assert!(img.fit.is_some(), "missing hardware fit for {}", img.name);
+        }
+
+        // Video models: >= 3 closed baselines and >= 1 open-weight with hardware fit
+        let closed_videos: Vec<_> = snap.video.iter().filter(|i| !i.is_open_weight).collect();
+        let open_videos: Vec<_> = snap.video.iter().filter(|i| i.is_open_weight).collect();
+        assert!(closed_videos.len() >= 3, "expected >= 3 closed video baselines");
+        assert!(!open_videos.is_empty(), "expected >= 1 open-weight video model");
+        for vid in &open_videos {
+            assert!(vid.fit.is_some(), "missing hardware fit for {}", vid.name);
         }
     }
 }

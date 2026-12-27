@@ -317,6 +317,8 @@ pub fn run() {
             commands::studio::studio_export_id_photo_sheet,
             commands::studio::studio_run_ocr,
             commands::studio::studio_restore_faces,
+            commands::studio::studio_generate_video,
+            commands::studio::studio_extract_video_frame,
             // MCP
             commands::mcp::mcp_list_servers,
             commands::mcp::mcp_upsert_server,

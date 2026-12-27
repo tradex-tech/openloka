@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square, Upload, Wand2, X } from "lucide-react";
+import { Film, Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square, Upload, Wand2, X } from "lucide-react";
+import { Modal } from "@/core/components/Modal";
 import { SegmentedControl } from "@/core/components/SegmentedControl";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import type { StudioAsset, StudioModelRecord, StudioQualityPreset } from "@/core/types/ipc";
@@ -63,6 +64,14 @@ interface StudioPromptBarProps {
   onEnhancePrompt: () => void;
   onEraseObject: () => void;
   onSubmit: (promptOverride?: string) => void;
+  onSubmitVideo?: (params: {
+    modelId: string;
+    sourceAssetId?: string | null;
+    width: number;
+    height: number;
+    frames: number;
+    fps: number;
+  }) => void;
   onCancel: () => void;
 }
 
@@ -74,6 +83,10 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
   const [annotateMode, setAnnotateMode] = useState<"inpaint" | "text_replace">("inpaint");
   const [replacementText, setReplacementText] = useState("");
   const [preserveTextStyle, setPreserveTextStyle] = useState(true);
+  const [videoRes, setVideoRes] = useState<"480p" | "720p">("480p");
+  const [videoDurationSec, setVideoDurationSec] = useState<2 | 4 | 5>(2);
+  const [videoFps, setVideoFps] = useState<16 | 24>(16);
+  const [confirmVideoWarn, setConfirmVideoWarn] = useState(false);
 
   useEffect(() => {
     if (props.busy) setParamsOpen(false);
@@ -87,12 +100,13 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
   }, [props.isAnnotating]);
 
   const usableModels = props.installedModels.filter(
-    (m) => m.role === "t2i" || m.role === "edit" || m.role === "inpaint",
+    (m) => m.role === "t2i" || m.role === "edit" || m.role === "inpaint" || m.role === "video",
   );
   const modelOptions = usableModels.length > 0 ? usableModels : props.installedModels;
   const matchedModel = modelOptions.find(
     (m) => m.family === props.selectedModelFamily || m.id === props.selectedModelFamily,
   );
+  const isVideoModel = matchedModel?.role === "video";
   const selectedValue = matchedModel?.family ?? modelOptions[0]?.family ?? "";
   const activeCap = matchedModel
     ? getStudioModelCapability(matchedModel.family, matchedModel.role)
@@ -119,6 +133,14 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
 
   const modelPopoverOptions = [
     ...modelOptions.map((m) => {
+      if (m.role === "video") {
+        return {
+          value: m.family,
+          label: m.displayName,
+          badge: t("studio.ops.video"),
+          description: t("studio.video.modelHint"),
+        };
+      }
       const cap = getStudioModelCapability(m.family, m.role);
       return {
         value: m.family,
@@ -157,6 +179,38 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
   ).value;
 
   const isTextReplaceMode = props.isAnnotating && annotateMode === "text_replace";
+  const triggerVideoSubmit = () => {
+    if (!matchedModel || !props.onSubmitVideo) {
+      props.onSubmit();
+      return;
+    }
+    const width = videoRes === "720p" ? 1280 : 832;
+    const height = videoRes === "720p" ? 720 : 480;
+    const rawFrames = videoDurationSec * videoFps + 1;
+    // Wan/LTX expect 4k+1 frames.
+    const frames = Math.max(5, Math.round((rawFrames - 1) / 4) * 4 + 1);
+    const sourceAssetId =
+      props.activeAsset && props.activeAsset.mediaType === "image"
+        ? props.activeAsset.id
+        : null;
+    props.onSubmitVideo({
+      modelId: matchedModel.id,
+      sourceAssetId,
+      width,
+      height,
+      frames,
+      fps: videoFps,
+    });
+  };
+
+  const handlePrimarySubmit = () => {
+    if (isVideoModel) {
+      triggerVideoSubmit();
+      return;
+    }
+    props.onSubmit();
+  };
+
   const builtTextReplacePrompt = buildSeamlessTextReplacePrompt(
     replacementText,
     preserveTextStyle,
@@ -420,6 +474,53 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
           </div>
         ) : (
         <div className="bento-card rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+          {/* Compact video controls when a video model is active */}
+          {isVideoModel && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 px-2.5 py-1.5 text-[11px]">
+              <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                <Film className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span className="font-medium text-[var(--text-primary)]">
+                  {props.activeAsset?.mediaType === "image"
+                    ? t("studio.video.modeI2v")
+                    : t("studio.video.modeT2v")}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <SegmentedControl<"480p" | "720p">
+                  size="xs"
+                  value={videoRes}
+                  onChange={setVideoRes}
+                  ariaLabel={t("studio.video.resolution")}
+                  options={[
+                    { value: "480p", label: "480p" },
+                    { value: "720p", label: "720p" },
+                  ]}
+                />
+                <SegmentedControl<string>
+                  size="xs"
+                  value={String(videoDurationSec)}
+                  onChange={(v) => setVideoDurationSec(Number(v) as 2 | 4 | 5)}
+                  ariaLabel={t("studio.video.duration")}
+                  options={[
+                    { value: "2", label: "2s" },
+                    { value: "4", label: "4s" },
+                    { value: "5", label: "5s" },
+                  ]}
+                />
+                <SegmentedControl<string>
+                  size="xs"
+                  value={String(videoFps)}
+                  onChange={(v) => setVideoFps(Number(v) as 16 | 24)}
+                  ariaLabel="FPS"
+                  options={[
+                    { value: "16", label: "16 fps" },
+                    { value: "24", label: "24 fps" },
+                  ]}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Compact Img2Img base indicator & quick denoise selector when restyling with pure T2I */}
           {isT2iImg2ImgMode && props.activeAsset && (
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/70 px-2 py-1.5">
@@ -545,7 +646,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
               )}
 
               {/* Explicit Generate vs Edit / Img2Img toggle when an image is open on canvas */}
-              {props.hasActiveAsset && (
+              {props.hasActiveAsset && !isVideoModel && (
                 <SegmentedControl
                   variant="primary"
                   size="xs"
@@ -567,7 +668,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                 />
               )}
 
-              {isGenerateMode && (
+              {isGenerateMode && !isVideoModel && (
                 <SelectPopover
                   value={props.aspectRatio}
                   options={aspectPopoverOptions}
@@ -580,19 +681,21 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                 />
               )}
 
-              <SelectPopover
-                value={props.qualityPreset}
-                options={qualityPopoverOptions}
-                placement="top"
-                align="right"
-                disabled={props.busy}
-                ariaLabel={t("studio.quality.balanced")}
-                triggerClassName="text-[var(--text-secondary)]"
-                menuWidthClass="w-60"
-                onChange={(val) => props.onChangeQualityPreset(val as StudioQualityPreset)}
-              />
+              {!isVideoModel && (
+                <SelectPopover
+                  value={props.qualityPreset}
+                  options={qualityPopoverOptions}
+                  placement="top"
+                  align="right"
+                  disabled={props.busy}
+                  ariaLabel={t("studio.quality.balanced")}
+                  triggerClassName="text-[var(--text-secondary)]"
+                  menuWidthClass="w-60"
+                  onChange={(val) => props.onChangeQualityPreset(val as StudioQualityPreset)}
+                />
+              )}
 
-              {isGenerateMode && (
+              {isGenerateMode && !isVideoModel && (
                 <SelectPopover
                   value={String(props.batchCount)}
                   options={batchPopoverOptions}
@@ -650,11 +753,13 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                 <button
                   type="button"
                   disabled={!canSubmit}
-                  onClick={() => props.onSubmit()}
+                  onClick={handlePrimarySubmit}
                   title={
-                    props.isAnnotating && props.hasMask && !props.prompt.trim()
-                      ? t("studio.mask.quickErase")
-                      : t("studio.generate")
+                    isVideoModel
+                      ? t("studio.ops.video")
+                      : props.isAnnotating && props.hasMask && !props.prompt.trim()
+                        ? t("studio.mask.quickErase")
+                        : t("studio.generate")
                   }
                   aria-label={t("studio.generate")}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--cta)] text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
@@ -671,7 +776,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
               {t("studio.capabilityHint.editNeedsBase")}
             </p>
           )}
-          {isT2iImg2ImgMode && (
+          {isT2iImg2ImgMode && !isVideoModel && (
             <p className="mt-2 px-1 text-[11px] text-[var(--text-muted)]">
               {t("studio.capabilityHint.t2iImg2ImgNote")}{" "}
               <button
@@ -686,6 +791,38 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
         </div>
         )}
       </div>
+
+      <Modal
+        open={confirmVideoWarn}
+        title={t("studio.video.warnTitle")}
+        onClose={() => setConfirmVideoWarn(false)}
+        closeLabel={t("common.close")}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--text-secondary)]">
+            {t("studio.video.warnBody")}
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmVideoWarn(false)}
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+            >
+              {t("common.cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmVideoWarn(false);
+                triggerVideoSubmit();
+              }}
+              className="rounded-lg bg-[var(--cta)] px-3 py-1.5 text-xs font-medium text-[var(--on-cta)] cursor-pointer"
+            >
+              {t("studio.video.warnProceed")}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

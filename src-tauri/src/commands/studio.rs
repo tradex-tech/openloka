@@ -5,8 +5,8 @@ use openloom_core::{
     list_id_photo_presets, AppError, BackendKind, FaceRestoreRequest, IdPhotoPresetSpec,
     IdPhotoRequest, MirrorId, OcrResult, QuickEditOps, StudioAsset, StudioCatalogItem,
     StudioCollection, StudioDownloadTask, StudioEditRequest, StudioEngineStatus,
-    StudioGenerateRequest, StudioMediaType, StudioModelRecord, StudioModelRole, StudioPromptMode,
-    StudioRemoteModelResult,
+    StudioGenerateRequest, StudioGenerateVideoRequest, StudioMediaType, StudioModelRecord,
+    StudioModelRole, StudioPromptMode, StudioRemoteModelResult,
 };
 use openloom_runtime::hardware::create_hardware_probe;
 use openloom_runtime::store::studio::StudioAssetFilter;
@@ -607,4 +607,31 @@ pub async fn studio_restore_faces(
         .studio
         .start_face_restore(state.store.clone(), request, sink)
         .await)
+}
+
+#[tauri::command]
+pub async fn studio_generate_video(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    req: StudioGenerateVideoRequest,
+) -> Result<String, AppError> {
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    Ok(state
+        .studio
+        .start_generate_video(state.store.clone(), state.runtime.clone(), req, sink)
+        .await)
+}
+
+#[tauri::command]
+pub fn studio_extract_video_frame(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    video_asset_id: String,
+    png_base64: String,
+    timestamp_ms: i64,
+) -> Result<StudioAsset, AppError> {
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    state
+        .studio
+        .extract_video_frame(&state.store, &video_asset_id, &png_base64, timestamp_ms, &sink)
 }

@@ -247,6 +247,10 @@ impl StudioService {
         if let Some(parent) = target_path.parent() {
             fs::create_dir_all(parent)?;
         }
+        if asset.media_type == openloom_core::StudioMediaType::Video {
+            fs::copy(&asset.file_path, target_path)?;
+            return Ok(());
+        }
         let fmt = format
             .or_else(|| target_path.extension().and_then(|s| s.to_str()))
             .unwrap_or("png")

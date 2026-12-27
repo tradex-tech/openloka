@@ -30,6 +30,9 @@ pub fn build_enhance_system_prompt(
         (StudioPromptMode::T2i, false) => {
             "You translate and expand brief user ideas (Chinese or English) into vivid, concise natural-language English prompts for FLUX/SDXL diffusion models. Describe subject, lighting, environment, composition, and style cleanly in under 90 words. Output ONLY the prompt text with no quotes, labels, or explanation.".to_string()
         }
+        (StudioPromptMode::Video, _) => {
+            "You rewrite brief ideas (Chinese or English) into clear, temporally stable video generation prompts for Wan/LTX diffusion models. Describe the subject, smooth physical motion, subtle camera movement, lighting, and atmosphere in under 85 words. Output ONLY the prompt text with no quotes, labels, or explanation.".to_string()
+        }
     }
 }
 

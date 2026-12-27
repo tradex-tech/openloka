@@ -323,6 +323,57 @@ const STUDIO_IMAGE_CURATION = [
   },
 ];
 
+const STUDIO_VIDEO_CURATION = [
+  {
+    id: "wan2.2-t2v-a14b-q4",
+    catalogId: "wan2.2-t2v-a14b-q4",
+    name: "Wan 2.2 A14B MoE",
+    provider: "Alibaba / QuantStack",
+    matches: ["Wan 2.2 A14B"],
+    repoId: null,
+    filename: null,
+    sizeBytes: 9_650_090_496 + 9_650_090_496 + 3_655_145_312 + 253_815_318,
+    role: "video",
+    isNew: true,
+  },
+  {
+    id: "ltx-2-19b-q4",
+    catalogId: null,
+    name: "LTX-2 19B",
+    provider: "Lightricks / Unsloth",
+    matches: ["LTX-2 19B"],
+    repoId: "unsloth/LTX-2-GGUF",
+    filename: "ltx-2-19b-dev-Q4_K_M.gguf",
+    sizeBytes: 12_840_118_752,
+    role: "video",
+    isNew: true,
+  },
+  {
+    id: "hunyuanvideo-1.5",
+    catalogId: null,
+    name: "HunyuanVideo 1.5",
+    provider: "Tencent",
+    matches: ["HunyuanVideo 1.5"],
+    repoId: null,
+    filename: null,
+    sizeBytes: 0,
+    role: "video",
+    isNew: true,
+  },
+  {
+    id: "minimax-h3",
+    catalogId: null,
+    name: "MiniMax H3",
+    provider: "MiniMax",
+    matches: ["MiniMax H3"],
+    repoId: null,
+    filename: null,
+    sizeBytes: 0,
+    role: "video",
+    isNew: true,
+  },
+];
+
 // Variant priority buckets (up to 4 distinct quants per model)
 const QUANT_BUCKETS = [
   { key: "UD-Q4_K_XL", regex: /(?:^|[-_/])UD-Q4_K_XL(?=[-_/.\s]|$)/i },
@@ -539,14 +590,17 @@ function extractGgufVariants(repoId, tree) {
 
 async function main() {
   console.log("Fetching official LMArena parquet snapshots from Hugging Face...");
-  const [textRows, t2iRows, editRows] = await Promise.all([
+  const [textRows, t2iRows, editRows, t2vRows, i2vRows, vedRows] = await Promise.all([
     fetchParquetRows("text/latest-00000-of-00001.parquet"),
     fetchParquetRows("text_to_image/latest-00000-of-00001.parquet"),
     fetchParquetRows("image_edit/latest-00000-of-00001.parquet"),
+    fetchParquetRows("text_to_video/latest-00000-of-00001.parquet"),
+    fetchParquetRows("image_to_video/latest-00000-of-00001.parquet"),
+    fetchParquetRows("video_edit/latest-00000-of-00001.parquet"),
   ]);
 
   console.log(
-    `Loaded rows -> text: ${textRows.length}, text_to_image: ${t2iRows.length}, image_edit: ${editRows.length}`,
+    `Loaded rows -> text: ${textRows.length}, text_to_image: ${t2iRows.length}, image_edit: ${editRows.length}, text_to_video: ${t2vRows.length}, image_to_video: ${i2vRows.length}, video_edit: ${vedRows.length}`,
   );
 
   // 1. Index LMArena text categories
@@ -809,6 +863,114 @@ async function main() {
 
   const image = [...imageClosed, ...imageOpen].sort((a, b) => b.overallScore - a.overallScore);
 
+  // 4b. Join Video leaderboards (text_to_video / image_to_video / video_edit)
+  const t2vOverall = indexByCategoryBest(t2vRows, "overall");
+  const i2vOverall = indexByCategoryBest(i2vRows, "overall");
+  const vedOverall = indexByCategoryBest(vedRows, "overall");
+
+  const videoModelNames = new Set([
+    ...t2vOverall.keys(),
+    ...i2vOverall.keys(),
+    ...vedOverall.keys(),
+  ]);
+  const videoClosedCandidates = [];
+  for (const name of videoModelNames) {
+    const tRow = t2vOverall.get(name);
+    const iRow = i2vOverall.get(name);
+    const eRow = vedOverall.get(name);
+    const ref = tRow ?? iRow ?? eRow;
+    if (String(ref.license ?? "").trim() !== "Proprietary") continue;
+    const tScore = tRow ? round1(tRow.rating) : null;
+    const iScore = iRow ? round1(iRow.rating) : null;
+    const eScore = eRow ? round1(eRow.rating) : null;
+    const present = [tScore, iScore, eScore].filter((v) => v !== null);
+    if (present.length === 0) continue;
+    const overallScore = round1(present.reduce((a, b) => a + b, 0) / present.length);
+    const dateParts = [];
+    if (tRow) dateParts.push(`T2V #${tRow.rank} (${tRow.leaderboard_publish_date})`);
+    if (iRow) dateParts.push(`I2V #${iRow.rank} (${iRow.leaderboard_publish_date})`);
+    if (eRow) dateParts.push(`Edit #${eRow.rank} (${eRow.leaderboard_publish_date})`);
+    videoClosedCandidates.push({
+      id: slugify(name),
+      name,
+      organization: String(ref.organization ?? "").toLowerCase(),
+      provider: formatProvider(ref.organization),
+      isOpenWeight: false,
+      isNew: true,
+      overallScore,
+      t2vScore: tScore,
+      i2vScore: iScore,
+      editScore: eScore,
+      sourceNote: `LMArena Video Elo (${dateParts.join(", ")}). Closed-source cloud baseline.`,
+      catalogId: null,
+      repoId: null,
+      filename: null,
+      sizeBytes: 0,
+      role: "video",
+    });
+  }
+
+  const selectedVidNames = new Set();
+  for (const sortKey of ["overallScore", "t2vScore", "i2vScore", "editScore"]) {
+    const ranked = videoClosedCandidates
+      .filter((c) => c[sortKey] !== null)
+      .sort((a, b) => b[sortKey] - a[sortKey]);
+    const seenOrgs = new Set();
+    for (const cand of ranked) {
+      if (!cand.organization || seenOrgs.has(cand.organization)) continue;
+      seenOrgs.add(cand.organization);
+      selectedVidNames.add(cand.name);
+      if (seenOrgs.size >= 5) break;
+    }
+  }
+
+  const videoClosed = videoClosedCandidates
+    .filter((c) => selectedVidNames.has(c.name))
+    .sort((a, b) => b.overallScore - a.overallScore)
+    .slice(0, 6)
+    .map(({ organization: _org, ...item }) => item);
+
+  const videoOpen = [];
+  for (const spec of STUDIO_VIDEO_CURATION) {
+    const tRow = findMatchingRow(t2vOverall, spec.matches);
+    const iRow = findMatchingRow(i2vOverall, spec.matches);
+    const eRow = findMatchingRow(vedOverall, spec.matches);
+    if (!tRow && !iRow && !eRow) {
+      console.log(`Skipping Video model "${spec.id}" (no genuine LMArena entry found).`);
+      continue;
+    }
+    const tScore = tRow ? round1(tRow.rating) : null;
+    const iScore = iRow ? round1(iRow.rating) : null;
+    const eScore = eRow ? round1(eRow.rating) : null;
+    const present = [tScore, iScore, eScore].filter((v) => v !== null);
+    const overallScore = round1(present.reduce((a, b) => a + b, 0) / present.length);
+    const dateParts = [];
+    if (tRow) dateParts.push(`T2V #${tRow.rank} (${tRow.leaderboard_publish_date})`);
+    if (iRow) dateParts.push(`I2V #${iRow.rank} (${iRow.leaderboard_publish_date})`);
+    if (eRow) dateParts.push(`Edit #${eRow.rank} (${eRow.leaderboard_publish_date})`);
+    videoOpen.push({
+      id: spec.id,
+      name: spec.name,
+      provider: spec.provider,
+      isOpenWeight: true,
+      isNew: spec.isNew,
+      overallScore,
+      t2vScore: tScore,
+      i2vScore: iScore,
+      editScore: eScore,
+      sourceNote: spec.catalogId
+        ? `LMArena Video Elo (${dateParts.join(", ")}). Ready in OpenLoom Studio catalog.`
+        : `LMArena Video Elo (${dateParts.join(", ")}).`,
+      catalogId: spec.catalogId,
+      repoId: spec.repoId,
+      filename: spec.filename,
+      sizeBytes: spec.sizeBytes,
+      role: spec.role,
+    });
+  }
+
+  const video = [...videoClosed, ...videoOpen].sort((a, b) => b.overallScore - a.overallScore);
+
   // 5. Safety guard assertions before writing rankings.json
   if (llmClosed.length < 3) {
     throw new Error(`Safety guard failed: expected >= 3 LLM closed baselines, got ${llmClosed.length}`);
@@ -822,8 +984,14 @@ async function main() {
   if (imageOpen.length < 10) {
     throw new Error(`Safety guard failed: expected >= 10 open-weight image models, got ${imageOpen.length}`);
   }
+  if (videoClosed.length < 3) {
+    throw new Error(`Safety guard failed: expected >= 3 video closed baselines, got ${videoClosed.length}`);
+  }
+  if (videoOpen.length < 1) {
+    throw new Error(`Safety guard failed: expected >= 1 open-weight video model, got ${videoOpen.length}`);
+  }
 
-  for (const item of [...llm, ...image]) {
+  for (const item of [...llm, ...image, ...video]) {
     if (!Number.isFinite(item.overallScore) || item.overallScore < 500) {
       throw new Error(`Safety guard failed: invalid overallScore ${item.overallScore} for ${item.id}`);
     }
@@ -851,6 +1019,7 @@ async function main() {
     ],
     llm,
     image,
+    video,
   };
 
   const outPath = resolve(process.cwd(), "data/rankings.json");
@@ -872,6 +1041,14 @@ async function main() {
   console.log(`Image open-weight catalog (${imageOpen.length}):`);
   for (const m of imageOpen) {
     console.log(`  - ${m.name}: overall=${m.overallScore}, t2i=${m.t2iScore ?? "—"}, edit=${m.editScore ?? "—"}`);
+  }
+  console.log(`Video closed baselines (${videoClosed.length}):`);
+  for (const m of videoClosed) {
+    console.log(`  - ${m.name} [${m.provider}]: overall=${m.overallScore}, t2v=${m.t2vScore ?? "—"}, i2v=${m.i2vScore ?? "—"}, edit=${m.editScore ?? "—"}`);
+  }
+  console.log(`Video open-weight (${videoOpen.length}):`);
+  for (const m of videoOpen) {
+    console.log(`  - ${m.name}: overall=${m.overallScore}, t2v=${m.t2vScore ?? "—"}, i2v=${m.i2vScore ?? "—"}, edit=${m.editScore ?? "—"}`);
   }
 }
 

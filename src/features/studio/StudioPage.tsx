@@ -192,6 +192,9 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             onRevealAsset={(id) => void s.revealInExplorer({ assetId: id })}
             onExportAsset={(id, path) => s.exportAsset(id, path)}
             onDeleteAsset={(id) => s.deleteAsset(id, true)}
+            onExtractVideoFrame={(vidId, dataUrl, ts) =>
+              s.extractVideoFrame(vidId, dataUrl, ts)
+            }
             onCancelJob={() => void s.cancelActiveJob()}
             onClearError={s.clearError}
             onClearNotice={() => s.showNotice(null)}
@@ -251,15 +254,23 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
               void s.enhancePrompt(
                 s.activeTool === "outpaint"
                   ? "outpaint"
-                  : s.activeAsset
-                    ? "edit"
-                    : "t2i",
+                  : s.installedModels.some(
+                        (m) =>
+                          (m.family === s.selectedModelFamily ||
+                            m.id === s.selectedModelFamily) &&
+                          m.role === "video",
+                      )
+                    ? "video"
+                    : s.activeAsset
+                      ? "edit"
+                      : "t2i",
               )
             }
             onEraseObject={() => {
               if (s.pendingMaskBase64) void s.runEraseObject(s.pendingMaskBase64);
             }}
             onSubmit={handlePromptSubmit}
+            onSubmitVideo={(params) => void s.generateVideo(params)}
             onCancel={() => void s.cancelActiveJob()}
           />
         </div>
