@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SegmentedControl } from "@/core/components/SegmentedControl";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type {
   DownloadStatus,
@@ -119,58 +120,40 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
 
       {/* Scheme A: Single-row action tabs + right-side model domain switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1">
-          {(["local", "discover", "downloads"] as const).map((k) => {
+        <SegmentedControl
+          variant="primary"
+          size="sm"
+          value={tab}
+          onChange={setTab}
+          ariaLabel={t("nav.models")}
+          options={(["local", "discover", "downloads"] as const).map((k) => {
             const labelKey =
               k === "local"
                 ? "models.tabLocal"
                 : k === "discover"
                   ? "models.tabDiscover"
                   : "models.tabDownloads";
-            const count = k === "downloads" && totalDownloadCount > 0 ? ` (${totalDownloadCount})` : "";
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setTab(k)}
-                className={`rounded-full px-4 py-1.5 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                  tab === k
-                    ? "bg-[var(--cta)] text-[var(--on-cta)] shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t(labelKey)}
-                {count}
-              </button>
-            );
+            const count =
+              k === "downloads" && totalDownloadCount > 0 ? ` (${totalDownloadCount})` : "";
+            return {
+              value: k,
+              label: `${t(labelKey)}${count}`,
+            };
           })}
-        </div>
+        />
 
         {tab !== "downloads" && (
-          <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1">
-            <button
-              type="button"
-              onClick={() => setDomain("llm")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                domain === "llm"
-                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {t("studio.models.domainLlmShort")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDomain("image")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                domain === "image"
-                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {t("studio.models.domainImageShort")}
-            </button>
-          </div>
+          <SegmentedControl
+            variant="subtle"
+            size="sm"
+            value={domain}
+            onChange={setDomain}
+            ariaLabel={t("studio.models.domainImageShort")}
+            options={[
+              { value: "llm", label: t("studio.models.domainLlmShort") },
+              { value: "image", label: t("studio.models.domainImageShort") },
+            ]}
+          />
         )}
       </div>
 
@@ -178,6 +161,7 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
         <DownloadQueue
           tasks={downloads}
           studioTasks={studioDownloads}
+          onGoToDiscover={() => setTab("discover")}
           onPause={(id) => void tauriClient.pauseDownload(id)}
           onResume={(id) => void tauriClient.resumeDownload(id)}
           onCancel={(id) => void tauriClient.cancelDownload(id)}

@@ -34,6 +34,7 @@ interface DownloadQueueProps {
   onCancelStudio?: (jobId: string) => void;
   onRemoveStudio?: (jobId: string) => void;
   onClearFinished?: () => void;
+  onGoToDiscover?: () => void;
 }
 
 function statusBadgeClass(status: DownloadStatus): string | undefined {
@@ -62,6 +63,7 @@ export function DownloadQueue({
   onCancelStudio,
   onRemoveStudio,
   onClearFinished,
+  onGoToDiscover,
 }: DownloadQueueProps) {
   const { t } = useTranslation();
 
@@ -125,9 +127,14 @@ export function DownloadQueue({
       </div>
 
       {rows.length === 0 ? (
-        <p className="px-5 py-12 text-center text-sm text-[var(--text-muted)]">
-          {t("models.noDownloads")}
-        </p>
+        <div className="flex flex-col items-center justify-center gap-3 px-5 py-12 text-center">
+          <p className="text-sm text-[var(--text-muted)]">{t("models.noDownloads")}</p>
+          {onGoToDiscover && (
+            <Button size="sm" variant="primary" onClick={onGoToDiscover}>
+              {t("models.goToDiscover")}
+            </Button>
+          )}
+        </div>
       ) : (
         <div className="divide-y divide-[var(--border-subtle)]">
           {rows.map((row) => {

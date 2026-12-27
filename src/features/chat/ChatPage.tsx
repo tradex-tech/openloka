@@ -121,8 +121,10 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
+  const isRunning = runtimeStatus.state === "running";
+
   const handleSend = () => {
-    if (!input.trim() || streamingRequestId) return;
+    if (!input.trim() || !isRunning || streamingRequestId) return;
     const text = input;
     setInput("");
     stickToBottomRef.current = true;
@@ -133,7 +135,6 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
   const activeProject = activeConv?.projectId
     ? projects.find((p) => p.id === activeConv.projectId) ?? null
     : null;
-  const isRunning = runtimeStatus.state === "running";
   const lastAssistantIdx = (() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].role === "assistant") return i;
@@ -358,7 +359,7 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={!input.trim()}
+                      disabled={!input.trim() || !isRunning}
                       onClick={handleSend}
                     >
                       <Send className="h-3.5 w-3.5" />

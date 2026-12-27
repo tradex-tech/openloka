@@ -13,7 +13,7 @@ use reqwest::{StatusCode, Url};
 use tokio::sync::RwLock;
 
 pub const DEFAULT_DOWNLOAD_CONCURRENCY: usize = 8;
-pub const DEFAULT_CHUNK_SIZE: u64 = 16 * 1024 * 1024; // 16 MiB
+pub const DEFAULT_CHUNK_SIZE: u64 = 4 * 1024 * 1024; // 4 MiB
 pub const MULTI_CONN_MIN_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB
 
 const WRITE_BUF_SIZE: usize = 256 * 1024;

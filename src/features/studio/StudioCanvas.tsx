@@ -46,6 +46,7 @@ import type { ActiveStudioJob, StudioActiveTool } from "./useStudioStore";
 interface StudioCanvasProps {
   activeAsset: StudioAsset | null;
   activeModelLabel: string;
+  outpaintIsT2iFallback?: boolean;
   sessionAssets: StudioAsset[];
   compareBeforeAsset: StudioAsset | null;
   compareEnabled: boolean;
@@ -313,6 +314,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 origWidth={props.activeAsset.width}
                 origHeight={props.activeAsset.height}
                 activeModelLabel={props.activeModelLabel}
+                isT2iFallback={props.outpaintIsT2iFallback}
                 busy={busy}
                 onSpecChange={props.onOutpaintSpecChange}
                 onApply={props.onApplyOutpaint}

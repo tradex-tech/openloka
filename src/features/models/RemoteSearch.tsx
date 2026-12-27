@@ -6,6 +6,7 @@ import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { InfoTooltip } from "@/core/components/InfoTooltip";
 import { ArchBadge, HelpIconTooltip, QuantBadge } from "@/core/components/QuantBadge";
+import { SelectPopover } from "@/core/components/SelectPopover";
 import { formatGiB, ratingBadgeClass } from "@/core/components/format";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type { DownloadTask, MirrorId, RemoteModelResult } from "@/core/types/ipc";
@@ -197,20 +198,22 @@ export function RemoteSearch({
     <div className="space-y-4">
       <Card className="space-y-3 p-4">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <select
+          <SelectPopover
+            variant="field"
             value={mirror}
-            onChange={(e) => {
-              const next = e.target.value as MirrorId;
+            ariaLabel={t("models.mirror")}
+            className="sm:w-40 shrink-0"
+            options={[
+              { value: "huggingface", label: "HuggingFace" },
+              { value: "hf-mirror", label: "hf-mirror" },
+              { value: "modelscope", label: "ModelScope" },
+            ]}
+            onChange={(val) => {
+              const next = val as MirrorId;
               setMirror(next);
               if (lastQuery) void runSearch({ query: lastQuery, mirror: next });
             }}
-            aria-label={t("models.mirror")}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none"
-          >
-            <option value="huggingface">HuggingFace</option>
-            <option value="hf-mirror">hf-mirror</option>
-            <option value="modelscope">ModelScope</option>
-          </select>
+          />
           <input
             type="text"
             value={query}

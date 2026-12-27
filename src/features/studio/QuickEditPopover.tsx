@@ -160,6 +160,9 @@ export function QuickEditPopover({ asset, onApply, onClose }: QuickEditPopoverPr
 
       {/* Output format & quality */}
       <div className="space-y-2">
+        <span className="block text-[11px] text-[var(--text-muted)]">
+          {t("studio.quickEdit.outputFormat")}
+        </span>
         <div className="grid grid-cols-3 gap-1">
           {(["png", "jpg", "webp"] as const).map((f) => (
             <button

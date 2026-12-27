@@ -7,8 +7,9 @@ use std::time::Instant;
 use image::imageops;
 use image::{ImageFormat, ImageReader, RgbaImage};
 use openloom_core::{
-    match_studio_model_profile, AppError, OutpaintSpec, StudioAsset, StudioEditRequest,
-    StudioModelRecord, StudioModelRole, StudioOperation,
+    match_studio_model_profile, resolve_studio_edit_strategy, AppError, OutpaintSpec,
+    StudioAsset, StudioEditRequest, StudioEditStrategy, StudioModelRecord, StudioModelRole,
+    StudioOperation,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -21,7 +22,7 @@ use crate::studio::batch::StudioService;
 use crate::studio::generate::parse_components_map;
 use crate::studio::image_ops::{
     composite_roi_feathered, compute_mask_roi, decode_mask_base64, encode_image_bytes,
-    prepare_outpaint_canvas, restore_outpaint_center,
+    prepare_outpaint_canvas, restore_outpaint_center, RoiRect,
 };
 use crate::studio::sdcpp::{
     find_sdcpp_binary, install_sdcpp_release, resolve_sdcpp_dir, run_sdcpp_cli,
@@ -31,16 +32,14 @@ use crate::studio::sdcpp::{
 pub const AUTO_OUTPAINT_PROMPT: &str =
     "seamless natural continuation of the surrounding scene, matching lighting, perspective, colors, and textures";
 
+pub const AUTO_OUTPAINT_INSTRUCTION_PROMPT: &str =
+    "seamlessly extend the central photo outward to replace the softly blurred outer border regions, continuing the natural scene, lighting, perspective, colors, and textures without duplicating objects; keep the central subject unchanged";
+
 pub fn is_instruction_edit_model(model: &StudioModelRecord) -> bool {
-    let fam = model.family.to_ascii_lowercase();
-    model.role == StudioModelRole::Edit
-        || fam.contains("qwen-image-edit")
-        || fam.contains("qwen_image_edit")
-        || fam.contains("qwen-image-2.1")
-        || fam.contains("qwen_image_2.1")
-        || fam.contains("flux2")
-        || fam.contains("flux-2")
-        || fam.contains("kontext")
+    matches!(
+        resolve_studio_edit_strategy(&model.family, model.role),
+        StudioEditStrategy::InstructionRefFullCanvas
+    )
 }
 
 pub fn align_dim(value: u32, multiple: u32) -> u32 {
@@ -74,18 +73,22 @@ pub fn build_edit_invocation(
         .map(|v| v == "true")
         .unwrap_or_else(|| model.primary_path.to_ascii_lowercase().ends_with(".gguf"));
 
-    let use_instruction_ref = is_instruction_edit_model(model) && mask_path.is_none();
-
-    let mut reference_images = Vec::new();
-    let init_image = if use_instruction_ref {
-        reference_images.push(input_path);
-        None
-    } else {
-        Some(input_path)
+    let strategy = resolve_studio_edit_strategy(&model.family, model.role);
+    let (init_image, effective_mask, reference_images) = match strategy {
+        StudioEditStrategy::InstructionRefFullCanvas => {
+            // Vision-guided instruction/hybrid models MUST receive full canvas context via `-r`
+            // and NEVER `--mask`, which otherwise causes blank white cutouts over faces/objects.
+            let mut refs = vec![input_path];
+            if let Some(r2) = second_ref_path {
+                refs.push(r2);
+            }
+            (None, None, refs)
+        }
+        StudioEditStrategy::DiffusionMaskRoi => {
+            let refs = second_ref_path.into_iter().collect();
+            (Some(input_path), mask_path, refs)
+        }
     };
-    if let Some(r2) = second_ref_path {
-        reference_images.push(r2);
-    }
 
     SdCppInvocation {
         primary_path: PathBuf::from(&model.primary_path),
@@ -109,7 +112,7 @@ pub fn build_edit_invocation(
         seed: Some(seed),
         strength: init_image.as_ref().map(|_| denoise_strength.clamp(0.05, 1.0)),
         init_image,
-        mask_image: mask_path,
+        mask_image: effective_mask,
         reference_images,
         output_path,
         flash_attention: true,
@@ -123,12 +126,23 @@ fn select_edit_model(
     models: &[StudioModelRecord],
     requested_id: &str,
     prefer_edit: bool,
+    is_outpaint: bool,
 ) -> Result<StudioModelRecord, AppError> {
     if !requested_id.trim().is_empty() {
         if let Some(m) = models
             .iter()
             .find(|m| m.id == requested_id || m.family.eq_ignore_ascii_case(requested_id))
         {
+            if is_outpaint && !is_instruction_edit_model(m) {
+                if let Some(edit_model) = models.iter().find(|c| is_instruction_edit_model(c)) {
+                    tracing::info!(
+                        requested = %m.family,
+                        upgraded = %edit_model.family,
+                        "Auto-upgraded outpaint request from T2I model to instruction-edit/hybrid model"
+                    );
+                    return Ok(edit_model.clone());
+                }
+            }
             return Ok(m.clone());
         }
     }
@@ -189,7 +203,7 @@ pub async fn run_edit_image(
     };
 
     let models = store.list_studio_models(None)?;
-    let model = select_edit_model(&models, &req.model_id, !is_outpaint)?;
+    let model = select_edit_model(&models, &req.model_id, true, is_outpaint)?;
     let profile = match_studio_model_profile(&model.family);
 
     let auto_unload = store
@@ -247,36 +261,60 @@ pub async fn run_edit_image(
     let tmp_preview = tmp_dir.join("preview.png");
 
     let run_res: Result<(RgbaImage, StudioOperation, serde_json::Value), AppError> = async {
+        let strategy = resolve_studio_edit_strategy(&model.family, model.role);
         if let Some(spec) = req.outpaint {
+            let max_overlap = (orig_rgba.width() / 6).min(orig_rgba.height() / 6);
+            let safe_overlap = if spec.overlap_px == 0 {
+                0
+            } else {
+                spec.overlap_px.max(48).min(max_overlap)
+            };
             let aligned_spec = OutpaintSpec {
                 target_width: align_dim(spec.target_width, 16),
                 target_height: align_dim(spec.target_height, 16),
                 offset_x: spec.offset_x,
                 offset_y: spec.offset_y,
-                overlap_px: spec.overlap_px,
+                overlap_px: safe_overlap,
             };
             let (canvas, mask) = prepare_outpaint_canvas(&orig_rgba, &aligned_spec)?;
             let canvas_path = tmp_dir.join("outpaint_canvas.png");
-            let mask_path = tmp_dir.join("outpaint_mask.png");
             canvas
                 .save_with_format(&canvas_path, ImageFormat::Png)
                 .map_err(|e| AppError::Io(e.to_string()))?;
-            mask.save_with_format(&mask_path, ImageFormat::Png)
-                .map_err(|e| AppError::Io(e.to_string()))?;
 
+            let (opt_mask_path, outpaint_prompt) = match strategy {
+                StudioEditStrategy::InstructionRefFullCanvas => {
+                    let p = if prompt == AUTO_OUTPAINT_PROMPT {
+                        AUTO_OUTPAINT_INSTRUCTION_PROMPT.to_string()
+                    } else {
+                        format!(
+                            "{prompt}. Seamlessly extend the photo outward across the softly blurred outer border regions while keeping the central subject unchanged."
+                        )
+                    };
+                    (None, p)
+                }
+                StudioEditStrategy::DiffusionMaskRoi => {
+                    let mp = tmp_dir.join("outpaint_mask.png");
+                    mask.save_with_format(&mp, ImageFormat::Png)
+                        .map_err(|e| AppError::Io(e.to_string()))?;
+                    (Some(mp), prompt.clone())
+                }
+            };
+
+            let outpaint_strength = req.denoise_strength.unwrap_or(0.85).clamp(0.5, 0.90);
             let mut inv = build_edit_invocation(
                 &model,
-                &prompt,
+                &outpaint_prompt,
                 req.negative_prompt.clone(),
                 canvas_path,
-                Some(mask_path),
+                opt_mask_path,
                 second_ref.clone(),
                 tmp_out.clone(),
                 aligned_spec.target_width,
                 aligned_spec.target_height,
                 steps,
                 cfg_scale,
-                1.0,
+                outpaint_strength,
                 seed,
             );
             inv.offload_to_cpu = should_offload_to_cpu(
@@ -299,6 +337,7 @@ pub async fn run_edit_image(
             let params = json!({
                 "modelId": model.id,
                 "family": model.family,
+                "strategy": strategy,
                 "seed": seed,
                 "steps": steps,
                 "cfg": cfg_scale,
@@ -314,72 +353,130 @@ pub async fn run_edit_image(
                 ));
             };
 
-            let raw_roi_img =
-                imageops::crop_imm(&orig_rgba, roi.x, roi.y, roi.width, roi.height).to_image();
-            let raw_roi_mask =
-                imageops::crop_imm(&full_mask, roi.x, roi.y, roi.width, roi.height).to_image();
+            let (composite_roi, edited_img) = match strategy {
+                StudioEditStrategy::InstructionRefFullCanvas => {
+                    // Feed full uncropped image via `-r` with NO `--mask`, then feather-composite
+                    // ONLY the masked pixels back so unmasked pixels remain bit-for-bit identical.
+                    let mut inv = build_edit_invocation(
+                        &model,
+                        &prompt,
+                        req.negative_prompt.clone(),
+                        PathBuf::from(&parent.file_path),
+                        None,
+                        second_ref.clone(),
+                        tmp_out.clone(),
+                        orig_rgba.width(),
+                        orig_rgba.height(),
+                        steps,
+                        cfg_scale,
+                        denoise,
+                        seed,
+                    );
+                    inv.offload_to_cpu = should_offload_to_cpu(
+                        inv.llm_path.is_some(),
+                        model.total_size_bytes,
+                        hw_snap.as_ref(),
+                    );
+                    inv.threads = threads;
+                    inv.preview_path = Some(tmp_preview.clone());
+                    run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
 
-            // Protect small masked ROIs from collapsing below DiT effective resolution.
-            let max_side = roi.width.max(roi.height);
-            let (infer_w, infer_h, roi_img, roi_mask) = if max_side < 512 {
-                let scale = 512.0 / max_side.max(1) as f32;
-                let iw = align_dim((roi.width as f32 * scale).round() as u32, 16).min(1024);
-                let ih = align_dim((roi.height as f32 * scale).round() as u32, 16).min(1024);
-                (
-                    iw,
-                    ih,
-                    imageops::resize(&raw_roi_img, iw, ih, imageops::FilterType::Lanczos3),
-                    imageops::resize(&raw_roi_mask, iw, ih, imageops::FilterType::Nearest),
-                )
-            } else {
-                (roi.width, roi.height, raw_roi_img, raw_roi_mask)
+                    let edited_full = ImageReader::open(&tmp_out)
+                        .map_err(|e| AppError::Io(e.to_string()))?
+                        .with_guessed_format()
+                        .map_err(|e| AppError::InvalidArgument(e.to_string()))?
+                        .decode()
+                        .map_err(|e| AppError::InvalidArgument(e.to_string()))?
+                        .to_rgba8();
+                    let full_roi = RoiRect {
+                        x: 0,
+                        y: 0,
+                        width: orig_rgba.width(),
+                        height: orig_rgba.height(),
+                    };
+                    (full_roi, edited_full)
+                }
+                StudioEditStrategy::DiffusionMaskRoi => {
+                    let raw_roi_img =
+                        imageops::crop_imm(&orig_rgba, roi.x, roi.y, roi.width, roi.height)
+                            .to_image();
+                    let raw_roi_mask =
+                        imageops::crop_imm(&full_mask, roi.x, roi.y, roi.width, roi.height)
+                            .to_image();
+
+                    // Protect small masked ROIs from collapsing below DiT effective resolution.
+                    let max_side = roi.width.max(roi.height);
+                    let (infer_w, infer_h, roi_img, roi_mask) = if max_side < 512 {
+                        let scale = 512.0 / max_side.max(1) as f32;
+                        let iw =
+                            align_dim((roi.width as f32 * scale).round() as u32, 16).min(1024);
+                        let ih =
+                            align_dim((roi.height as f32 * scale).round() as u32, 16).min(1024);
+                        (
+                            iw,
+                            ih,
+                            imageops::resize(&raw_roi_img, iw, ih, imageops::FilterType::Lanczos3),
+                            imageops::resize(&raw_roi_mask, iw, ih, imageops::FilterType::Nearest),
+                        )
+                    } else {
+                        (roi.width, roi.height, raw_roi_img, raw_roi_mask)
+                    };
+
+                    let roi_img_path = tmp_dir.join("roi_in.png");
+                    let roi_mask_path = tmp_dir.join("roi_mask.png");
+                    roi_img
+                        .save_with_format(&roi_img_path, ImageFormat::Png)
+                        .map_err(|e| AppError::Io(e.to_string()))?;
+                    roi_mask
+                        .save_with_format(&roi_mask_path, ImageFormat::Png)
+                        .map_err(|e| AppError::Io(e.to_string()))?;
+
+                    let mut inv = build_edit_invocation(
+                        &model,
+                        &prompt,
+                        req.negative_prompt.clone(),
+                        roi_img_path,
+                        Some(roi_mask_path),
+                        second_ref.clone(),
+                        tmp_out.clone(),
+                        infer_w,
+                        infer_h,
+                        steps,
+                        cfg_scale,
+                        denoise,
+                        seed,
+                    );
+                    inv.offload_to_cpu = should_offload_to_cpu(
+                        inv.llm_path.is_some(),
+                        model.total_size_bytes,
+                        hw_snap.as_ref(),
+                    );
+                    inv.threads = threads;
+                    inv.preview_path = Some(tmp_preview.clone());
+                    run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
+
+                    let edited_roi = ImageReader::open(&tmp_out)
+                        .map_err(|e| AppError::Io(e.to_string()))?
+                        .with_guessed_format()
+                        .map_err(|e| AppError::InvalidArgument(e.to_string()))?
+                        .decode()
+                        .map_err(|e| AppError::InvalidArgument(e.to_string()))?
+                        .to_rgba8();
+                    (roi, edited_roi)
+                }
             };
 
-            let roi_img_path = tmp_dir.join("roi_in.png");
-            let roi_mask_path = tmp_dir.join("roi_mask.png");
-            roi_img
-                .save_with_format(&roi_img_path, ImageFormat::Png)
-                .map_err(|e| AppError::Io(e.to_string()))?;
-            roi_mask
-                .save_with_format(&roi_mask_path, ImageFormat::Png)
-                .map_err(|e| AppError::Io(e.to_string()))?;
-
-            let mut inv = build_edit_invocation(
-                &model,
-                &prompt,
-                req.negative_prompt.clone(),
-                roi_img_path,
-                Some(roi_mask_path),
-                second_ref.clone(),
-                tmp_out.clone(),
-                infer_w,
-                infer_h,
-                steps,
-                cfg_scale,
-                denoise,
-                seed,
+            let composited = composite_roi_feathered(
+                &orig_rgba,
+                &edited_img,
+                &full_mask,
+                composite_roi,
+                feather_px,
             );
-            inv.offload_to_cpu = should_offload_to_cpu(
-                inv.llm_path.is_some(),
-                model.total_size_bytes,
-                hw_snap.as_ref(),
-            );
-            inv.threads = threads;
-            inv.preview_path = Some(tmp_preview.clone());
-            run_sdcpp_cli(&binary, &inv, cancel, job_id, 1, 1, sink).await?;
-
-            let edited_roi = ImageReader::open(&tmp_out)
-                .map_err(|e| AppError::Io(e.to_string()))?
-                .with_guessed_format()
-                .map_err(|e| AppError::InvalidArgument(e.to_string()))?
-                .decode()
-                .map_err(|e| AppError::InvalidArgument(e.to_string()))?
-                .to_rgba8();
-            let composited =
-                composite_roi_feathered(&orig_rgba, &edited_roi, &full_mask, roi, feather_px);
             let params = json!({
                 "modelId": model.id,
                 "family": model.family,
+                "strategy": strategy,
                 "seed": seed,
                 "steps": steps,
                 "cfg": cfg_scale,
@@ -482,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn builds_qwen_image_edit_dual_ref_and_outpaint_invocations() {
+    fn builds_qwen_image_edit_dual_ref_and_diffusion_mask_invocations() {
         let model = fake_qwen_edit_model();
         let inv = build_edit_invocation(
             &model,
@@ -501,13 +598,27 @@ mod tests {
         );
         assert!(inv.is_modular_diffusion);
         assert!(inv.init_image.is_none());
+        assert!(inv.mask_image.is_none());
         assert_eq!(inv.reference_images.len(), 2);
         assert!(inv.llm_path.is_some());
         assert!(inv.llm_vision_path.is_some());
         assert!(inv.vae_path.is_some());
 
+        let sdxl = StudioModelRecord {
+            id: "sdxl1".to_string(),
+            display_name: "SDXL".to_string(),
+            family: "sdxl".to_string(),
+            role: StudioModelRole::Inpaint,
+            engine_kind: StudioEngineKind::SdCpp,
+            source_type: StudioModelSource::Downloaded,
+            primary_path: "C:/m/sdxl.safetensors".to_string(),
+            components_json: "{}".to_string(),
+            total_size_bytes: 6_000_000_000,
+            quant_label: None,
+            created_at_ms: 0,
+        };
         let out_inv = build_edit_invocation(
-            &model,
+            &sdxl,
             AUTO_OUTPAINT_PROMPT,
             None,
             PathBuf::from("C:/canvas.png"),
@@ -525,6 +636,42 @@ mod tests {
         assert!(out_inv.mask_image.is_some());
         assert_eq!(out_inv.width % 16, 0);
         assert_eq!(out_inv.height % 16, 0);
+    }
+
+    #[test]
+    fn instruction_edit_masked_inpaint_never_passes_mask_flag() {
+        let qwen21 = StudioModelRecord {
+            id: "q21".to_string(),
+            display_name: "Qwen-Image-2.1".to_string(),
+            family: "qwen-image-2.1".to_string(),
+            role: StudioModelRole::T2i,
+            engine_kind: StudioEngineKind::SdCpp,
+            source_type: StudioModelSource::Downloaded,
+            primary_path: "C:/m/qwen21.gguf".to_string(),
+            components_json: r#"{"is_modular":"true","llm":"C:/m/qwen3vl.gguf","llm_vision":"C:/m/mmproj.gguf","vae":"C:/m/vae.safetensors"}"#.to_string(),
+            total_size_bytes: 4_200_000_000,
+            quant_label: Some("Q4_K".to_string()),
+            created_at_ms: 0,
+        };
+        let inv = build_edit_invocation(
+            &qwen21,
+            "add black-rimmed eyeglasses",
+            None,
+            PathBuf::from("C:/full.png"),
+            Some(PathBuf::from("C:/should_be_ignored_mask.png")),
+            None,
+            PathBuf::from("C:/out.png"),
+            576,
+            768,
+            8,
+            6.0,
+            0.9,
+            42,
+        );
+        assert!(inv.init_image.is_none());
+        assert!(inv.mask_image.is_none());
+        assert_eq!(inv.reference_images, vec![PathBuf::from("C:/full.png")]);
+        assert!(inv.strength.is_none());
     }
 
     #[test]
@@ -672,6 +819,36 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outpaint_auto_upgrades_t2i_selection_to_instruction_edit_model() {
+        let z_image = StudioModelRecord {
+            id: "z1".to_string(),
+            display_name: "Z-Image-Turbo".to_string(),
+            family: "z-image-turbo".to_string(),
+            role: StudioModelRole::T2i,
+            engine_kind: StudioEngineKind::SdCpp,
+            source_type: StudioModelSource::Downloaded,
+            primary_path: "C:/m/z.gguf".to_string(),
+            components_json: "{}".to_string(),
+            total_size_bytes: 1,
+            quant_label: Some("Q4_K_M".to_string()),
+            created_at_ms: 0,
+        };
+        let qwen21 = fake_qwen_edit_model();
+
+        // With instruction/hybrid model installed, outpaint upgrades automatically.
+        let picked = select_edit_model(&[z_image.clone(), qwen21.clone()], "z1", true, true).unwrap();
+        assert_eq!(picked.id, qwen21.id);
+
+        // Non-outpaint keeps the explicitly requested model.
+        let kept = select_edit_model(&[z_image.clone(), qwen21], "z1", true, false).unwrap();
+        assert_eq!(kept.id, "z1");
+
+        // When only T2I is installed, fallback cleanly to the T2I model.
+        let fallback = select_edit_model(&[z_image], "z1", true, true).unwrap();
+        assert_eq!(fallback.id, "z1");
     }
 
     #[test]

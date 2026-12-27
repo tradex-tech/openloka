@@ -4,7 +4,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   ChevronDown,
   Copy,
-  Laptop,
   Minus,
   Moon,
   PanelLeft,
@@ -17,7 +16,7 @@ import {
 import { OpenLoomLogo } from "@/core/components/OpenLoomLogo";
 import { OomFallbackToast } from "@/features/runtime/OomFallbackToast";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
-import { useAppStore, type ThemeMode } from "@/features/settings/useAppStore";
+import { useAppStore } from "@/features/settings/useAppStore";
 import { PRIMARY_NAV_ITEMS, type NavId } from "./navRegistry";
 
 interface AppLayoutProps {
@@ -112,13 +111,18 @@ export function AppLayout({
     void getCurrentWindow().close();
   };
 
-  const cycleTheme = () => {
-    const order: ThemeMode[] = ["light", "dark", "system"];
-    const next = order[(order.indexOf(theme) + 1) % order.length];
-    void setTheme(next);
+  const isCurrentlyDark =
+    theme === "dark" ||
+    (theme === "system" &&
+      typeof document !== "undefined" &&
+      document.documentElement.classList.contains("dark"));
+
+  const toggleTheme = () => {
+    void setTheme(isCurrentlyDark ? "light" : "dark");
   };
 
-  const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Laptop;
+  const ThemeIcon = isCurrentlyDark ? Sun : Moon;
+  const themeTooltip = isCurrentlyDark ? t("shell.switchToLight") : t("shell.switchToDark");
   const isRunning = runtimeStatus.state === "running";
   const isBusy =
     runtimeStatus.state === "starting" || runtimeStatus.state === "falling_back";
@@ -255,9 +259,9 @@ export function AppLayout({
 
             <button
               type="button"
-              onClick={cycleTheme}
-              title={t(`app.theme.${theme}`)}
-              aria-label={t(`app.theme.${theme}`)}
+              onClick={toggleTheme}
+              title={themeTooltip}
+              aria-label={themeTooltip}
               className="rounded-full p-1.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <ThemeIcon className="h-4 w-4" />

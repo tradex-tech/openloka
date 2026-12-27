@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
+import { SelectPopover } from "@/core/components/SelectPopover";
 import { SlideOverDrawer } from "@/core/components/SlideOverDrawer";
 import type { StudioAsset, StudioCollection } from "@/core/types/ipc";
 import { formatBytesCompact, resolveAssetUrl } from "./studioUtils";
@@ -117,23 +118,22 @@ export function AssetDetailDrawer({
         </div>
 
         {/* Collection selector */}
-        <label className="block space-y-1">
-          <span className="text-[11px] font-medium text-[var(--text-muted)]">
+        <div className="space-y-1">
+          <span className="block text-[11px] font-medium text-[var(--text-muted)]">
             {t("studio.archive")}
           </span>
-          <select
+          <SelectPopover
+            variant="field"
             value={asset.collectionId ?? ""}
-            onChange={(e) => onMove(asset.id, e.target.value || null)}
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-          >
-            <option value="">{t("studio.inbox")}</option>
-            {collections.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            ariaLabel={t("studio.archive")}
+            triggerClassName="py-1.5 text-xs"
+            onChange={(val) => onMove(asset.id, val || null)}
+            options={[
+              { value: "", label: t("studio.inbox") },
+              ...collections.map((c) => ({ value: c.id, label: c.name })),
+            ]}
+          />
+        </div>
 
         {/* Metadata */}
         <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">

@@ -31,7 +31,9 @@
     "minimize": "最小化",
     "maximize": "最大化",
     "restore": "還原",
-    "closeWindow": "關閉視窗"
+    "closeWindow": "關閉視窗",
+    "switchToLight": "切換至淺色模式",
+    "switchToDark": "切換至深色模式"
   },
   "common": {
     "copy": "複製",
@@ -114,7 +116,16 @@
     "colBackend": "後端",
     "colPath": "執行檔路徑",
     "colSize": "大小",
-    "colStatus": "狀態"
+    "colStatus": "狀態",
+    "colEngine": "引擎",
+    "colPurposeOrPath": "用途／路徑",
+    "studioTitle": "創作工坊本機引擎",
+    "studioSubtitle": "影像生成、去背、消除筆與超解析度放大使用的本機執行檔（零 Python）。",
+    "studioSdcppDesc": "用於文生圖、指令改圖、局部重繪與圖片擴展",
+    "studioOnnxDesc": "用於一鍵去背（rmbg-1.4）與魔術消除筆（LaMa）",
+    "studioEsrganDesc": "用於 2x / 4x 畫質無損超解析放大",
+    "studioVerifyTool": "安裝／檢查",
+    "studioToolReady": "{{kind}} 執行環境已就緒"
   },
   "planner": {
     "title": "Auto-Tiering 啟動規劃",
@@ -273,6 +284,7 @@
     "installedTitle": "已安裝語言模型",
     "engineDesc": "純 C++ Vulkan / CUDA / CPU 語言模型推理引擎（零 Python）。",
     "noDownloads": "目前沒有下載任務。",
+    "goToDiscover": "前往探索模型",
     "pause": "暫停",
     "resume": "續傳",
     "status": {
@@ -371,7 +383,7 @@
     "emptyIdleTitle": "尚未載入本地模型",
     "openLauncherBtn": "選擇並啟動模型",
     "placeholder": "向本地模型提問...（Enter 送出，Shift+Enter 換行）",
-    "placeholderIdle": "請先從右上角狀態膠囊選擇並啟動模型...",
+    "placeholderIdle": "請先從右上角選擇並啟動模型...",
     "composerHint": "Enter 送出 · Shift+Enter 換行",
     "send": "送出",
     "abort": "停止",
@@ -420,6 +432,7 @@
     "idleUnload": "閒置自動卸載（分鐘，0 代表關閉）",
     "idleCountdown": "距離自動釋放顯存 {{time}}",
     "autoLoadLabel": "當 Harness / API 送來請求時自動喚醒模型",
+    "compatNote": "若未設定 API Key，外部工具可留空或填入任意字串。使用支援深度思考（Thinking）的模型時，建議將 max_tokens 設為 256 以上，避免額度全數耗於思考區塊。",
     "requestCount": "累計處理請求",
     "apply": "儲存並重啟網關",
     "applying": "套用中...",
@@ -447,12 +460,14 @@
     "downloadConcurrency8": "8 條並行（推薦）",
     "downloadConcurrency12": "12 條極速並行",
     "managedModelsDir": "預設模型下載存放目錄",
+    "defaultPathPlaceholder": "使用系統預設模型目錄（%LOCALAPPDATA%\\OpenLoom\\models）",
     "studioRoot": "創作工坊素材庫目錄",
+    "defaultStudioPathPlaceholder": "使用系統預設素材庫目錄（%USERPROFILE%\\Pictures\\OpenLoom Studio）",
     "studioRootDesc": "所有生成與修圖作品及其真實專案子資料夾將同步儲存在此目錄。",
     "studioAutoUnload": "執行重度工坊任務時自動釋放 LLM 顯存",
     "studioAutoUnloadDesc": "在啟動文生圖、改圖或圖片擴展前自動卸載閒置中的對話模型，避免整合顯卡或低顯存環境發生 OOM。",
     "studioIdleUnload": "創作工坊 GPU 自動釋放",
-    "studioIdleUnloadDesc": "無繼續生圖時自動卸載常駐的 sd-server，把 GPU 與共享記憶體完整還給其他軟體。",
+    "studioIdleUnloadDesc": "無繼續生圖時自動卸載常駐的生圖引擎，把 GPU 與共享記憶體完整還給其他軟體。",
     "studioIdleImmediate": "立即釋放（每次算完即卸載）",
     "studioIdleMinutes": "閒置 {{count}} 分鐘後釋放",
     "studioIdleMinutesRec": "閒置 {{count}} 分鐘後釋放（推薦）",
@@ -527,7 +542,7 @@
     "promptPlaceholderMask": "留空可直接執行一鍵消除，或輸入局部修改指令...",
     "promptPlaceholderOutpaint": "選填延伸畫面描述，留空則自動延續原圖背景與光影...",
     "attachRef": "參考圖",
-    "replaceBase": "換圖",
+    "replaceBase": "更換底圖",
     "batchOption": "{{count}} 張",
     "aspectRatio": "畫幅比例",
     "advancedParams": "進階參數",
@@ -620,12 +635,14 @@
       "alignLeft": "原圖靠左（留右側擴展）",
       "alignCenter": "原圖置中",
       "alignRight": "原圖靠右（留左側擴展）",
-      "apply": "套用擴展"
+      "apply": "套用擴展",
+      "t2iWarning": "目前僅安裝純文生圖模型，擴邊效果可能出現接縫或紋理偏差；建議安裝 Qwen-Image-2.1 或 FLUX.2 獲得無縫擴圖體驗。"
     },
     "quickEdit": {
-      "title": "純 Rust 快修工具",
+      "title": "快修工具",
       "cropRatio": "快捷比例裁切",
       "bgFill": "填滿背景色",
+      "outputFormat": "輸出格式",
       "quality": "壓縮品質",
       "apply": "套用快修"
     },

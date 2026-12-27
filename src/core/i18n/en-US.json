@@ -31,7 +31,9 @@
     "minimize": "Minimize",
     "maximize": "Maximize",
     "restore": "Restore",
-    "closeWindow": "Close"
+    "closeWindow": "Close",
+    "switchToLight": "Switch to light mode",
+    "switchToDark": "Switch to dark mode"
   },
   "common": {
     "copy": "Copy",
@@ -114,7 +116,16 @@
     "colBackend": "Backend",
     "colPath": "Binary Path",
     "colSize": "Size",
-    "colStatus": "Status"
+    "colStatus": "Status",
+    "colEngine": "Engine",
+    "colPurposeOrPath": "Purpose / Path",
+    "studioTitle": "Local Studio Engines",
+    "studioSubtitle": "Local runtimes for image generation, cutout, erase, and super-resolution (zero Python).",
+    "studioSdcppDesc": "Text-to-image, instruction editing, masked inpaint, and outpainting",
+    "studioOnnxDesc": "One-click background removal (rmbg-1.4) and object erase (LaMa)",
+    "studioEsrganDesc": "2x / 4x lossless image upscaling",
+    "studioVerifyTool": "Install / Verify",
+    "studioToolReady": "{{kind}} runtime is ready"
   },
   "planner": {
     "title": "Auto-Tiering Launch Planner",
@@ -273,6 +284,7 @@
     "installedTitle": "Installed Language Models",
     "engineDesc": "Pure C++ Vulkan / CUDA / CPU LLM inference engine (zero Python).",
     "noDownloads": "No downloads in queue.",
+    "goToDiscover": "Explore Models",
     "pause": "Pause",
     "resume": "Resume",
     "status": {
@@ -371,7 +383,7 @@
     "emptyIdleTitle": "No model loaded yet",
     "openLauncherBtn": "Select & Start Model",
     "placeholder": "Message your local model... (Enter to send, Shift+Enter for newline)",
-    "placeholderIdle": "Select a model from the top-right pill to start chatting...",
+    "placeholderIdle": "Select and start a model from the top-right corner to chat...",
     "composerHint": "Enter send · Shift+Enter newline",
     "send": "Send",
     "abort": "Stop",
@@ -420,6 +432,7 @@
     "idleUnload": "Idle Auto-Unload (minutes, 0 = disabled)",
     "idleCountdown": "Auto-unload in {{time}}",
     "autoLoadLabel": "Auto-Wake model when Harness / API sends a request",
+    "compatNote": "When no API Key is set, external clients can leave it blank or pass any string. For thinking-enabled models, set max_tokens to 256 or higher so reasoning tokens do not exhaust the response budget.",
     "requestCount": "Requests served",
     "apply": "Save & Restart Gateway",
     "applying": "Applying...",
@@ -447,12 +460,14 @@
     "downloadConcurrency8": "8 connections (Recommended)",
     "downloadConcurrency12": "12 connections (Max)",
     "managedModelsDir": "Default Models Download Directory",
+    "defaultPathPlaceholder": "Default system models folder (%LOCALAPPDATA%\\OpenLoom\\models)",
     "studioRoot": "Studio Library Directory",
+    "defaultStudioPathPlaceholder": "Default library folder (%USERPROFILE%\\Pictures\\OpenLoom Studio)",
     "studioRootDesc": "All generated and edited assets along with real project subfolders are stored here.",
     "studioAutoUnload": "Auto-unload idle LLM before heavy Studio jobs",
     "studioAutoUnloadDesc": "Unloads the idle chat model before text-to-image, instruction editing, or outpainting to prevent OOM on shared or limited VRAM.",
     "studioIdleUnload": "Studio GPU Auto-Release",
-    "studioIdleUnloadDesc": "Automatically unloads the warm sd-server when idle to return GPU and shared memory to other apps.",
+    "studioIdleUnloadDesc": "Automatically unloads the warm image engine when idle to return GPU and shared memory to other apps.",
     "studioIdleImmediate": "Immediate (unload after each job)",
     "studioIdleMinutes": "Release after {{count}} min idle",
     "studioIdleMinutesRec": "Release after {{count}} min idle (Recommended)",
@@ -527,7 +542,7 @@
     "promptPlaceholderMask": "Leave empty for one-click LaMa erase, or enter a local edit instruction...",
     "promptPlaceholderOutpaint": "Optional prompt for expanded borders (leave empty for seamless auto-continuation)...",
     "attachRef": "Reference",
-    "replaceBase": "Import Image",
+    "replaceBase": "Replace Image",
     "batchOption": "{{count}} image(s)",
     "aspectRatio": "Aspect Ratio",
     "advancedParams": "Parameters",
@@ -620,12 +635,14 @@
       "alignLeft": "Align left (expand right)",
       "alignCenter": "Center original",
       "alignRight": "Align right (expand left)",
-      "apply": "Apply Expand"
+      "apply": "Apply Expand",
+      "t2iWarning": "Only a text-to-image model is installed, which may produce rough borders when outpainting. Install Qwen-Image-2.1 or FLUX.2 for seamless scene extension."
     },
     "quickEdit": {
-      "title": "Rust Quick Edit",
+      "title": "Quick Edit",
       "cropRatio": "Aspect Crop",
       "bgFill": "Background Fill",
+      "outputFormat": "Output Format",
       "quality": "Quality",
       "apply": "Apply"
     },

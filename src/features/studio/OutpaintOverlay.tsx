@@ -15,6 +15,7 @@ interface OutpaintOverlayProps {
   origWidth: number;
   origHeight: number;
   activeModelLabel: string;
+  isT2iFallback?: boolean;
   busy: boolean;
   onSpecChange: (spec: OutpaintSpec) => void;
   onApply: (spec: OutpaintSpec) => void;
@@ -23,7 +24,7 @@ interface OutpaintOverlayProps {
 
 const ALIGN_STEP = 16;
 const MAX_DIM = 2048;
-const DEFAULT_OVERLAP = 16;
+const DEFAULT_OVERLAP = 48;
 
 function snap16(v: number): number {
   return Math.max(ALIGN_STEP, Math.round(v / ALIGN_STEP) * ALIGN_STEP);
@@ -34,6 +35,7 @@ export function OutpaintOverlay({
   origWidth,
   origHeight,
   activeModelLabel,
+  isT2iFallback = false,
   busy,
   onSpecChange,
   onApply,
@@ -318,6 +320,12 @@ export function OutpaintOverlay({
         <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
           {t("studio.toolEngineHint.outpaint", { model: activeModelLabel })}
         </p>
+
+        {isT2iFallback && (
+          <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
+            {t("studio.outpaint.t2iWarning")}
+          </p>
+        )}
 
         <button
           type="button"

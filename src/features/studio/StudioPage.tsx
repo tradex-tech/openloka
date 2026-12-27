@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { getStudioModelCapability } from "@/features/models/studioCapability";
 import { AssetDetailDrawer } from "./AssetDetailDrawer";
 import { BatchQueueModal } from "./BatchQueueModal";
 import { LibraryGrid } from "./LibraryGrid";
@@ -86,7 +87,21 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
     usableModels.find(
       (m) => m.family === s.selectedModelFamily || m.id === s.selectedModelFamily,
     ) ?? usableModels[0];
-  const activeModelLabel = activeModelRecord?.displayName ?? s.selectedModelFamily;
+  const activeCap = activeModelRecord
+    ? getStudioModelCapability(activeModelRecord.family, activeModelRecord.role)
+    : "t2i";
+  const capableOutpaintModel =
+    activeCap === "t2i"
+      ? usableModels.find((m) => {
+          const cap = getStudioModelCapability(m.family, m.role);
+          return cap === "hybrid" || cap === "edit";
+        })
+      : activeModelRecord;
+  const outpaintModelRecord = capableOutpaintModel ?? activeModelRecord;
+  const outpaintModelLabel = outpaintModelRecord?.displayName ?? s.selectedModelFamily;
+  const outpaintIsT2iFallback =
+    Boolean(outpaintModelRecord) &&
+    getStudioModelCapability(outpaintModelRecord.family, outpaintModelRecord.role) === "t2i";
 
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
@@ -134,7 +149,8 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
         <div className="flex min-w-0 flex-1 flex-col">
           <StudioCanvas
             activeAsset={s.activeAsset}
-            activeModelLabel={activeModelLabel}
+            activeModelLabel={outpaintModelLabel}
+            outpaintIsT2iFallback={outpaintIsT2iFallback}
             sessionAssets={s.sessionAssets}
             compareBeforeAsset={s.compareBeforeAsset}
             compareEnabled={s.compareEnabled}

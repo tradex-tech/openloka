@@ -34,9 +34,18 @@ pub fn build_enhance_system_prompt(
 }
 
 /// Cleans model output by stripping `<think>...</think>` reasoning blocks and surrounding quotes.
+/// Returns an empty string for empty or thinking-only outputs so callers can surface an error.
 pub fn clean_enhanced_prompt(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
     let stripped = strip_history_thinking(raw);
     let trimmed = stripped.trim();
+    // `strip_history_thinking` intentionally returns original text when stripping would empty
+    // a chat history message; reject thinking-only prompt completions here instead.
+    if trimmed.starts_with("<think>") {
+        return String::new();
+    }
     let unquoted = trimmed
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
@@ -67,7 +76,7 @@ pub async fn enhance_studio_prompt(
 
     let system = build_enhance_system_prompt(mode, target_family);
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
+        .timeout(Duration::from_secs(120))
         .build()
         .map_err(|e| AppError::Network(e.to_string()))?;
 
@@ -77,7 +86,9 @@ pub async fn enhance_studio_prompt(
             { "role": "user", "content": input }
         ],
         "temperature": 0.4,
-        "max_tokens": 300,
+        "max_tokens": 1024,
+        "reasoning_budget": 0,
+        "chat_template_kwargs": { "enable_thinking": false },
         "stream": false
     });
 
@@ -105,7 +116,13 @@ pub async fn enhance_studio_prompt(
         .and_then(|v| v.as_str())
         .ok_or_else(|| AppError::Internal("Local LLM returned empty completion".to_string()))?;
 
-    Ok(clean_enhanced_prompt(content))
+    let cleaned = clean_enhanced_prompt(content);
+    if cleaned.is_empty() {
+        return Err(AppError::Internal(
+            "Local LLM returned empty enhanced prompt".to_string(),
+        ));
+    }
+    Ok(cleaned)
 }
 
 #[cfg(test)]
@@ -115,6 +132,7 @@ mod tests {
     use crate::events::NoopEventSink;
     use axum::{routing::post, Json, Router};
     use tokio::net::TcpListener;
+    use tokio::sync::Mutex;
 
     #[test]
     fn cleans_think_tags_and_quotes_from_enhanced_prompt() {
@@ -126,17 +144,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn enhances_prompt_against_mock_local_llm() {
+    async fn enhances_prompt_against_mock_local_llm_and_disables_thinking() {
+        let captured = Arc::new(Mutex::new(None::<Value>));
+        let cap_clone = Arc::clone(&captured);
         let app = Router::new().route(
             "/v1/chat/completions",
-            post(|| async {
-                Json(json!({
-                    "choices": [{
-                        "message": {
-                            "content": "<think>translate</think>Minimal ceramic espresso cup on oak table, morning light"
-                        }
-                    }]
-                }))
+            post(move |Json(payload): Json<Value>| {
+                let cap_clone = Arc::clone(&cap_clone);
+                async move {
+                    *cap_clone.lock().await = Some(payload);
+                    Json(json!({
+                        "choices": [{
+                            "message": {
+                                "content": "<think>translate</think>Minimal ceramic espresso cup on oak table, morning light"
+                            }
+                        }]
+                    }))
+                }
             }),
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -160,5 +184,50 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(out, "Minimal ceramic espresso cup on oak table, morning light");
+
+        let req_body = captured.lock().await.clone().expect("request captured");
+        assert_eq!(
+            req_body.pointer("/chat_template_kwargs/enable_thinking").and_then(|v| v.as_bool()),
+            Some(false)
+        );
+        assert!(
+            req_body.get("max_tokens").and_then(|v| v.as_u64()).unwrap_or(0) >= 1024
+        );
+    }
+
+    #[tokio::test]
+    async fn enhance_prompt_rejects_empty_or_thinking_only_completion() {
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                Json(json!({
+                    "choices": [{
+                        "message": {
+                            "content": "<think>still thinking...</think>"
+                        }
+                    }]
+                }))
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let store = Store::open_in_memory().unwrap();
+        let rt = RuntimeController::new(ActiveProcessSlot::default());
+        rt.set_mock_running("mock-thinker", format!("http://{addr}")).await;
+
+        let err = enhance_studio_prompt(
+            &store,
+            &rt,
+            "咖啡",
+            StudioPromptMode::T2i,
+            Some("z-image-turbo"),
+            Arc::new(NoopEventSink),
+        )
+        .await;
+        assert!(err.is_err(), "thinking-only completion must return Err");
     }
 }

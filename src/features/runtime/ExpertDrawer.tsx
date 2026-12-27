@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { CopyButton } from "@/core/components/CopyButton";
+import { SelectPopover } from "@/core/components/SelectPopover";
 import { formatCliCommand } from "@/core/components/format";
 import type { BackendKind, KvCacheType, LaunchPlan, PlanOverrides } from "@/core/types/ipc";
 
@@ -40,46 +41,52 @@ export function ExpertDrawer({
       {open && (
         <div className="space-y-4 border-t border-[var(--border-subtle)] p-4 text-xs">
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1">
-              <span className="text-[var(--text-muted)]">{t("planner.backend")}</span>
-              <select
+            <div className="space-y-1">
+              <span className="block text-[var(--text-muted)]">{t("planner.backend")}</span>
+              <SelectPopover
+                variant="field"
                 value={overrides.backend ?? plan.backend}
-                onChange={(e) => patch({ backend: e.target.value as BackendKind })}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-              >
-                <option value="vulkan">Vulkan</option>
-                <option value="cuda">CUDA</option>
-                <option value="cpu">CPU</option>
-              </select>
-            </label>
+                ariaLabel={t("planner.backend")}
+                triggerClassName="rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                onChange={(val) => patch({ backend: val as BackendKind })}
+                options={[
+                  { value: "vulkan", label: "Vulkan" },
+                  { value: "cuda", label: "CUDA" },
+                  { value: "cpu", label: "CPU" },
+                ]}
+              />
+            </div>
 
-            <label className="space-y-1">
-              <span className="text-[var(--text-muted)]">{t("planner.contextLength")}</span>
-              <select
-                value={overrides.contextLength ?? plan.contextLength}
-                onChange={(e) => patch({ contextLength: Number(e.target.value) })}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 tabular-nums"
-              >
-                {[2048, 4096, 8192, 16384, 32768].map((ctx) => (
-                  <option key={ctx} value={ctx}>
-                    {ctx}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="space-y-1">
+              <span className="block text-[var(--text-muted)]">{t("planner.contextLength")}</span>
+              <SelectPopover
+                variant="field"
+                value={String(overrides.contextLength ?? plan.contextLength)}
+                ariaLabel={t("planner.contextLength")}
+                triggerClassName="rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs tabular-nums"
+                onChange={(val) => patch({ contextLength: Number(val) })}
+                options={[2048, 4096, 8192, 16384, 32768].map((ctx) => ({
+                  value: String(ctx),
+                  label: String(ctx),
+                }))}
+              />
+            </div>
 
-            <label className="space-y-1">
-              <span className="text-[var(--text-muted)]">{t("planner.kvType")}</span>
-              <select
+            <div className="space-y-1">
+              <span className="block text-[var(--text-muted)]">{t("planner.kvType")}</span>
+              <SelectPopover
+                variant="field"
                 value={overrides.kvCacheType ?? plan.kvCacheType}
-                onChange={(e) => patch({ kvCacheType: e.target.value as KvCacheType })}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-              >
-                <option value="f16">f16</option>
-                <option value="q8_0">q8_0</option>
-                <option value="q4_0">q4_0</option>
-              </select>
-            </label>
+                ariaLabel={t("planner.kvType")}
+                triggerClassName="rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                onChange={(val) => patch({ kvCacheType: val as KvCacheType })}
+                options={[
+                  { value: "f16", label: "f16" },
+                  { value: "q8_0", label: "q8_0" },
+                  { value: "q4_0", label: "q4_0" },
+                ]}
+              />
+            </div>
 
             <label className="space-y-1">
               <span className="text-[var(--text-muted)]">{t("planner.gpuLayers")}</span>

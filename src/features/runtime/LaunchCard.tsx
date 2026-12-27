@@ -5,6 +5,7 @@ import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { MemoryTierBar } from "@/core/components/MemoryTierBar";
+import { SelectPopover } from "@/core/components/SelectPopover";
 import { ratingBadgeClass } from "@/core/components/format";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type { ModelRecord } from "@/core/types/ipc";
@@ -14,9 +15,10 @@ import { useRuntimeStore } from "./useRuntimeStore";
 interface LaunchCardProps {
   embedded?: boolean;
   onStarted?: () => void;
+  onOpenModels?: () => void;
 }
 
-export function LaunchCard({ embedded = false, onStarted }: LaunchCardProps) {
+export function LaunchCard({ embedded = false, onStarted, onOpenModels }: LaunchCardProps) {
   const { t } = useTranslation();
   const [models, setModels] = useState<ModelRecord[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -89,9 +91,21 @@ export function LaunchCard({ embedded = false, onStarted }: LaunchCardProps) {
   const body = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
-          <Zap className="h-4 w-4 text-[var(--accent)]" />
-          <h3 className="text-sm font-semibold">{t("planner.title")}</h3>
+        {!embedded ? (
+          <div className="flex items-center gap-2">
+            <Zap className="h-4 w-4 text-[var(--accent)]" />
+            <h3 className="text-sm font-semibold">{t("planner.title")}</h3>
+            <Badge
+              className={
+                isRunning
+                  ? "border-emerald-500/30 bg-emerald-500/12 text-[var(--accent-emerald)]"
+                  : undefined
+              }
+            >
+              {t(`planner.state.${status.state}`)}
+            </Badge>
+          </div>
+        ) : (
           <Badge
             className={
               isRunning
@@ -101,7 +115,7 @@ export function LaunchCard({ embedded = false, onStarted }: LaunchCardProps) {
           >
             {t(`planner.state.${status.state}`)}
           </Badge>
-        </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           {isRunning ? (
@@ -137,24 +151,28 @@ export function LaunchCard({ embedded = false, onStarted }: LaunchCardProps) {
       </div>
 
       {models.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)]/50 p-4 text-sm text-[var(--text-muted)]">
-          {t("planner.noModels")}
-        </p>
+        <div className="flex flex-col items-start gap-2.5 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)]/50 p-4 text-sm text-[var(--text-muted)]">
+          <p>{t("planner.noModels")}</p>
+          {onOpenModels && (
+            <Button size="sm" variant="primary" onClick={onOpenModels}>
+              {t("chat.onboardingActionModel")}
+            </Button>
+          )}
+        </div>
       ) : (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <SelectPopover
+              variant="field"
               value={selectedModelId}
-              onChange={(e) => setSelectedModelId(e.target.value)}
-              aria-label={t("planner.selectModel")}
-              className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none transition focus:border-[var(--accent)]"
-            >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.displayName} {m.quantLabel ? `(${m.quantLabel})` : ""}
-                </option>
-              ))}
-            </select>
+              ariaLabel={t("planner.selectModel")}
+              className="min-w-0 flex-1"
+              onChange={(val) => setSelectedModelId(val)}
+              options={models.map((m) => ({
+                value: m.id,
+                label: m.quantLabel ? `${m.displayName} (${m.quantLabel})` : m.displayName,
+              }))}
+            />
             {previewPlan && (
               <Badge className={ratingBadgeClass(previewPlan.experienceRating)}>
                 {t(`planner.ratings.${previewPlan.experienceRating}`)}

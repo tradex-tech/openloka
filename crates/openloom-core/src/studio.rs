@@ -254,6 +254,31 @@ pub fn classify_studio_capability(family: &str, role: StudioModelRole) -> Studio
     }
 }
 
+/// Execution strategy for image editing, masked inpainting, and outpainting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "snake_case")]
+pub enum StudioEditStrategy {
+    /// Vision-guided instruction edit / hybrid models (`Qwen-Image-2.1`,
+    /// `Qwen-Image-Edit`, `FLUX.2`, `Kontext`). Always receive full canvas
+    /// context via `-r` with NO `--mask`.
+    InstructionRefFullCanvas,
+    /// Diffusion inpainting / img2img models (`SDXL`, `Z-Image-Turbo`, etc.)
+    /// that consume `-i` plus optional `--mask` on the ROI or padded canvas.
+    DiffusionMaskRoi,
+}
+
+/// Pure resolver mapping a Studio model family & role to its edit execution strategy.
+pub fn resolve_studio_edit_strategy(family: &str, role: StudioModelRole) -> StudioEditStrategy {
+    match classify_studio_capability(family, role) {
+        StudioModelCapability::Edit | StudioModelCapability::Hybrid => {
+            StudioEditStrategy::InstructionRefFullCanvas
+        }
+        StudioModelCapability::T2i => StudioEditStrategy::DiffusionMaskRoi,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
@@ -1231,6 +1256,34 @@ mod tests {
         assert_eq!(
             classify_studio_capability("qwen-image-2512", StudioModelRole::T2i),
             StudioModelCapability::T2i
+        );
+    }
+
+    #[test]
+    fn resolves_studio_edit_strategy_by_model_capability() {
+        assert_eq!(
+            resolve_studio_edit_strategy("qwen-image-2.1", StudioModelRole::T2i),
+            StudioEditStrategy::InstructionRefFullCanvas
+        );
+        assert_eq!(
+            resolve_studio_edit_strategy("qwen-image-edit-2511", StudioModelRole::Edit),
+            StudioEditStrategy::InstructionRefFullCanvas
+        );
+        assert_eq!(
+            resolve_studio_edit_strategy("flux2-klein-4b", StudioModelRole::T2i),
+            StudioEditStrategy::InstructionRefFullCanvas
+        );
+        assert_eq!(
+            resolve_studio_edit_strategy("flux1-kontext-dev", StudioModelRole::Edit),
+            StudioEditStrategy::InstructionRefFullCanvas
+        );
+        assert_eq!(
+            resolve_studio_edit_strategy("z-image-turbo", StudioModelRole::T2i),
+            StudioEditStrategy::DiffusionMaskRoi
+        );
+        assert_eq!(
+            resolve_studio_edit_strategy("sdxl", StudioModelRole::Inpaint),
+            StudioEditStrategy::DiffusionMaskRoi
         );
     }
 }

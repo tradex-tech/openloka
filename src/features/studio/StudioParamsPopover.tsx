@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Lock, RotateCcw, Shuffle, Unlock, X } from "lucide-react";
+import { SelectPopover } from "@/core/components/SelectPopover";
 import { STUDIO_MODEL_PRESETS } from "./useStudioStore";
 
 interface StudioParamsPopoverProps {
@@ -199,18 +200,23 @@ export function StudioParamsPopover({
 
       {/* Sampler & Seed */}
       <div className="grid grid-cols-2 gap-3">
-        <label className="space-y-1">
-          <span className="text-[var(--text-muted)]">{t("studio.params.sampler")}</span>
-          <select
+        <div className="space-y-1">
+          <span className="block text-[var(--text-muted)]">{t("studio.params.sampler")}</span>
+          <SelectPopover
+            variant="field"
+            placement="top"
             value={sampler}
-            onChange={(e) => onSetSampler(e.target.value)}
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-          >
-            <option value="euler">euler</option>
-            <option value="euler_a">euler_a</option>
-            <option value="dpm++2m">dpm++2m</option>
-          </select>
-        </label>
+            ariaLabel={t("studio.params.sampler")}
+            triggerClassName="px-2.5 py-1.5 text-xs"
+            menuWidthClass="w-full min-w-[9rem]"
+            onChange={(val) => onSetSampler(val)}
+            options={[
+              { value: "euler", label: "euler" },
+              { value: "euler_a", label: "euler_a" },
+              { value: "dpm++2m", label: "dpm++2m" },
+            ]}
+          />
+        </div>
         <div className="space-y-1">
           <span className="text-[var(--text-muted)]">{t("studio.params.seed")}</span>
           <div className="flex items-center gap-1">

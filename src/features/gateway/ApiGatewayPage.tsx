@@ -157,6 +157,10 @@ export function ApiGatewayPage() {
           <span className="text-[var(--text-secondary)]">{t("gateway.autoLoadLabel")}</span>
         </label>
 
+        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+          {t("gateway.compatNote")}
+        </p>
+
         {error && (
           <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-700 dark:text-red-300">
             {error}

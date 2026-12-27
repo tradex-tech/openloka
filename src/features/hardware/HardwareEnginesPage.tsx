@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { Download, FolderInput, FolderOpen, Gauge, Package, RefreshCw } from "lucide-react";
+import { Download, FolderInput, FolderOpen, Gauge, Package, RefreshCw, Sparkles } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { MemoryTierBar } from "@/core/components/MemoryTierBar";
 import { Modal } from "@/core/components/Modal";
 import { ProgressBar } from "@/core/components/ProgressBar";
+import { SelectPopover } from "@/core/components/SelectPopover";
 import { MetricRangeBar } from "@/core/components/TelemetryWidgets";
 import { formatBytes, formatDurationMs } from "@/core/components/format";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
@@ -17,8 +18,10 @@ import type {
   EngineRecord,
   EngineReleaseInfo,
   HardwareSnapshot,
+  StudioEngineStatus,
 } from "@/core/types/ipc";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
+import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { HardwareCard } from "./HardwareCard";
 
 interface InstallProgressEvent {
@@ -38,6 +41,9 @@ export function HardwareEnginesPage() {
   const [hwError, setHwError] = useState<string | null>(null);
 
   const [installed, setInstalled] = useState<EngineRecord[]>([]);
+  const [studioEngine, setStudioEngine] = useState<StudioEngineStatus | null>(null);
+  const [studioBusy, setStudioBusy] = useState<string | null>(null);
+  const [studioMsg, setStudioMsg] = useState<string | null>(null);
   const [releases, setReleases] = useState<EngineReleaseInfo[]>([]);
   const [engineTab, setEngineTab] = useState<"installed" | "available">("installed");
   const [fetching, setFetching] = useState(false);
@@ -65,16 +71,22 @@ export function HardwareEnginesPage() {
   );
 
   const loadAll = useCallback(async () => {
+    if (!isTauriRuntime()) {
+      setHwLoading(false);
+      return;
+    }
     setHwLoading(true);
     setHwError(null);
     try {
-      const [snap, engines, mem] = await Promise.all([
+      const [snap, engines, mem, sdStatus] = await Promise.all([
         tauriClient.getHardwareSnapshot(),
         tauriClient.listEngines(),
         tauriClient.refreshMemory(),
+        tauriClient.studioGetEngineStatus().catch(() => null),
       ]);
       setSnapshot(snap);
       setInstalled(engines);
+      setStudioEngine(sdStatus);
       setZipBackend(snap.recommendedBackend);
       if (mem.gpuVramUsedBytes !== null && mem.gpuVramBudgetBytes !== null) {
         setLiveVram({
@@ -91,6 +103,7 @@ export function HardwareEnginesPage() {
 
   useEffect(() => {
     void loadAll();
+    if (!isTauriRuntime()) return undefined;
     let unlisten: (() => void) | undefined;
     void tauriClient
       .listen<InstallProgressEvent>("engine://install-progress", (payload) => {
@@ -103,6 +116,36 @@ export function HardwareEnginesPage() {
       unlisten?.();
     };
   }, [loadAll]);
+
+  const handleInstallStudioSdcpp = async () => {
+    if (!isTauriRuntime()) return;
+    setStudioBusy("sd.cpp");
+    setStudioMsg(null);
+    try {
+      const next = await tauriClient.studioInstallSdcppEngine(
+        snapshot?.recommendedBackend ?? "vulkan",
+      );
+      setStudioEngine(next);
+    } catch (err) {
+      setStudioMsg(translateErr(err));
+    } finally {
+      setStudioBusy(null);
+    }
+  };
+
+  const handleInstallStudioTool = async (kind: "onnx" | "realesrgan") => {
+    if (!isTauriRuntime()) return;
+    setStudioBusy(kind);
+    setStudioMsg(null);
+    try {
+      await tauriClient.studioInstallToolRuntime(kind);
+      setStudioMsg(t("engines.studioToolReady", { kind: kind.toUpperCase() }));
+    } catch (err) {
+      setStudioMsg(translateErr(err));
+    } finally {
+      setStudioBusy(null);
+    }
+  };
 
   const handleRefreshMemory = async () => {
     try {
@@ -411,7 +454,123 @@ export function HardwareEnginesPage() {
         )}
       </Card>
 
-      {/* Row 4: Full-Width Compact Quick Local Benchmark */}
+      {/* Row 4: Local Studio Engines Card */}
+      <Card className="space-y-4 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                {t("engines.studioTitle")}
+              </h2>
+              {studioEngine?.installed && (
+                <Badge className="border-emerald-500/25 bg-emerald-500/12 text-[var(--accent-emerald)]">
+                  {studioEngine.version ?? "sd.cpp"}
+                  {studioEngine.backend ? ` · ${studioEngine.backend.toUpperCase()}` : ""}
+                </Badge>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{t("engines.studioSubtitle")}</p>
+          </div>
+        </div>
+
+        {studioMsg && (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 p-2.5 text-xs text-[var(--text-secondary)]">
+            {studioMsg}
+          </div>
+        )}
+
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)]">
+          <table className="w-full border-collapse text-xs">
+            <thead className="bg-[var(--bg-muted)]/70 text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              <tr>
+                <th className="px-4 py-2.5 text-left font-medium">{t("engines.colEngine")}</th>
+                <th className="px-4 py-2.5 text-left font-medium">{t("engines.colBackend")}</th>
+                <th className="px-4 py-2.5 text-left font-medium">{t("engines.colPurposeOrPath")}</th>
+                <th className="px-4 py-2.5 text-right font-medium">{t("engines.colStatus")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              <tr className="transition hover:bg-[var(--bg-muted)]/40">
+                <td className="whitespace-nowrap px-4 py-3 font-semibold text-[var(--text-primary)]">
+                  stable-diffusion.cpp
+                </td>
+                <td className="px-4 py-3">
+                  <Badge className="font-mono uppercase">
+                    {studioEngine?.backend ?? snapshot?.recommendedBackend ?? "vulkan"}
+                  </Badge>
+                </td>
+                <td className="max-w-[380px] truncate px-4 py-3 font-mono text-[11px] text-[var(--text-muted)]">
+                  {studioEngine?.binaryPath ?? t("engines.studioSdcppDesc")}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3 text-right">
+                  {studioEngine?.installed ? (
+                    <Badge className="border-emerald-500/25 bg-emerald-500/12 text-[var(--accent-emerald)]">
+                      {t("engines.activeBadge")}
+                    </Badge>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={studioBusy !== null}
+                      onClick={() => void handleInstallStudioSdcpp()}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {studioBusy === "sd.cpp" ? t("engines.fetching") : t("engines.install")}
+                    </Button>
+                  )}
+                </td>
+              </tr>
+              <tr className="transition hover:bg-[var(--bg-muted)]/40">
+                <td className="whitespace-nowrap px-4 py-3 font-semibold text-[var(--text-primary)]">
+                  ONNX Runtime
+                </td>
+                <td className="px-4 py-3">
+                  <Badge className="font-mono uppercase">DirectML / CPU</Badge>
+                </td>
+                <td className="max-w-[380px] truncate px-4 py-3 text-[11px] text-[var(--text-muted)]">
+                  {t("engines.studioOnnxDesc")}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3 text-right">
+                  <Button
+                    size="sm"
+                    disabled={studioBusy !== null}
+                    onClick={() => void handleInstallStudioTool("onnx")}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {studioBusy === "onnx" ? t("engines.fetching") : t("engines.studioVerifyTool")}
+                  </Button>
+                </td>
+              </tr>
+              <tr className="transition hover:bg-[var(--bg-muted)]/40">
+                <td className="whitespace-nowrap px-4 py-3 font-semibold text-[var(--text-primary)]">
+                  Real-ESRGAN
+                </td>
+                <td className="px-4 py-3">
+                  <Badge className="font-mono uppercase">Vulkan</Badge>
+                </td>
+                <td className="max-w-[380px] truncate px-4 py-3 text-[11px] text-[var(--text-muted)]">
+                  {t("engines.studioEsrganDesc")}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3 text-right">
+                  <Button
+                    size="sm"
+                    disabled={studioBusy !== null}
+                    onClick={() => void handleInstallStudioTool("realesrgan")}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {studioBusy === "realesrgan"
+                      ? t("engines.fetching")
+                      : t("engines.studioVerifyTool")}
+                  </Button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Row 5: Full-Width Compact Quick Local Benchmark */}
       <Card className="space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -519,15 +678,18 @@ export function HardwareEnginesPage() {
             </Button>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <select
+            <SelectPopover
+              variant="field"
               value={zipBackend}
-              onChange={(e) => setZipBackend(e.target.value as BackendKind)}
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none"
-            >
-              <option value="vulkan">Vulkan</option>
-              <option value="cuda">CUDA</option>
-              <option value="cpu">CPU</option>
-            </select>
+              ariaLabel={t("engines.colBackend")}
+              className="w-36"
+              onChange={(val) => setZipBackend(val as BackendKind)}
+              options={[
+                { value: "vulkan", label: "Vulkan" },
+                { value: "cuda", label: "CUDA" },
+                { value: "cpu", label: "CPU" },
+              ]}
+            />
             <div className="flex gap-2">
               <Button size="sm" onClick={() => setZipModalOpen(false)}>
                 {t("common.cancel")}

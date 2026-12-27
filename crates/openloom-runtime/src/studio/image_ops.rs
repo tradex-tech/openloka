@@ -256,7 +256,21 @@ pub fn composite_roi_feathered(
     out
 }
 
-/// Builds an expanded canvas initialized with edge-clamped blurred borders and
+/// Symmetric mirror coordinate mapping used for reflection padding in outpainting.
+fn reflect_coord(coord: i64, size: u32) -> u32 {
+    if size <= 1 {
+        return 0;
+    }
+    let max = (size - 1) as i64;
+    let period = max * 2;
+    let mut m = coord.rem_euclid(period);
+    if m > max {
+        m = period - m;
+    }
+    m as u32
+}
+
+/// Builds an expanded canvas initialized with reflect-mirrored blurred borders and
 /// an accompanying outpaint mask (`255` = generate, `0` = preserve original core).
 pub fn prepare_outpaint_canvas(
     original: &RgbaImage,
@@ -278,21 +292,30 @@ pub fn prepare_outpaint_canvas(
     }
 
     let mut bg = RgbaImage::from_fn(spec.target_width, spec.target_height, |x, y| {
-        let sx = x.saturating_sub(spec.offset_x).min(orig_w.saturating_sub(1));
-        let sy = y.saturating_sub(spec.offset_y).min(orig_h.saturating_sub(1));
+        let sx = reflect_coord(x as i64 - spec.offset_x as i64, orig_w);
+        let sy = reflect_coord(y as i64 - spec.offset_y as i64, orig_h);
         *original.get_pixel(sx, sy)
     });
-    bg = imageops::blur(&bg, 8.0);
+    bg = imageops::blur(&bg, 16.0);
     imageops::overlay(&mut bg, original, spec.offset_x as i64, spec.offset_y as i64);
 
-    let overlap = spec
-        .overlap_px
-        .min(orig_w / 4)
-        .min(orig_h / 4);
-    let core_x0 = spec.offset_x + overlap;
-    let core_y0 = spec.offset_y + overlap;
-    let core_x1 = spec.offset_x + orig_w - overlap;
-    let core_y1 = spec.offset_y + orig_h - overlap;
+    let overlap = spec.overlap_px.min(orig_w / 4).min(orig_h / 4);
+    let left_overlap = if spec.offset_x > 0 { overlap } else { 0 };
+    let right_overlap = if spec.offset_x.saturating_add(orig_w) < spec.target_width {
+        overlap
+    } else {
+        0
+    };
+    let top_overlap = if spec.offset_y > 0 { overlap } else { 0 };
+    let bottom_overlap = if spec.offset_y.saturating_add(orig_h) < spec.target_height {
+        overlap
+    } else {
+        0
+    };
+    let core_x0 = spec.offset_x + left_overlap;
+    let core_y0 = spec.offset_y + top_overlap;
+    let core_x1 = spec.offset_x + orig_w - right_overlap;
+    let core_y1 = spec.offset_y + orig_h - bottom_overlap;
 
     let mask = GrayImage::from_fn(spec.target_width, spec.target_height, |x, y| {
         if x >= core_x0 && x < core_x1 && y >= core_y0 && y < core_y1 {
@@ -306,7 +329,7 @@ pub fn prepare_outpaint_canvas(
 }
 
 /// Restores sharp original subject pixels back into the center of a generated outpaint canvas
-/// with a feathered inner overlap transition so the subject suffers zero quality loss.
+/// with a smoothstep inner overlap transition so the subject suffers zero quality loss.
 pub fn restore_outpaint_center(
     original: &RgbaImage,
     generated: &RgbaImage,
@@ -321,6 +344,10 @@ pub fn restore_outpaint_center(
     let orig_w = original.width();
     let orig_h = original.height();
     let overlap = spec.overlap_px.min(orig_w / 4).min(orig_h / 4);
+    let expand_left = spec.offset_x > 0;
+    let expand_right = spec.offset_x.saturating_add(orig_w) < spec.target_width;
+    let expand_top = spec.offset_y > 0;
+    let expand_bottom = spec.offset_y.saturating_add(orig_h) < spec.target_height;
 
     for oy in 0..orig_h {
         let cy = spec.offset_y + oy;
@@ -332,9 +359,19 @@ pub fn restore_outpaint_center(
             if cx >= out.width() {
                 continue;
             }
-            let dist_x = ox.min(orig_w.saturating_sub(1).saturating_sub(ox));
-            let dist_y = oy.min(orig_h.saturating_sub(1).saturating_sub(oy));
-            let min_dist = dist_x.min(dist_y);
+            let dist_left = if expand_left { ox } else { u32::MAX };
+            let dist_right = if expand_right {
+                orig_w.saturating_sub(1).saturating_sub(ox)
+            } else {
+                u32::MAX
+            };
+            let dist_top = if expand_top { oy } else { u32::MAX };
+            let dist_bottom = if expand_bottom {
+                orig_h.saturating_sub(1).saturating_sub(oy)
+            } else {
+                u32::MAX
+            };
+            let min_dist = dist_left.min(dist_right).min(dist_top).min(dist_bottom);
 
             let orig_px = original.get_pixel(ox, oy);
             if overlap == 0 || min_dist >= overlap {
@@ -342,7 +379,9 @@ pub fn restore_outpaint_center(
                 out.put_pixel(cx, cy, *orig_px);
             } else {
                 let gen_px = out.get_pixel(cx, cy);
-                let a = (min_dist as f32 / overlap as f32).clamp(0.0, 1.0);
+                let t = (min_dist as f32 / overlap as f32).clamp(0.0, 1.0);
+                // Cubic smoothstep curve eliminates visible linear seam bands.
+                let a = t * t * (3.0 - 2.0 * t);
                 let inv = 1.0 - a;
                 let r = (orig_px[0] as f32 * a + gen_px[0] as f32 * inv).round().clamp(0.0, 255.0) as u8;
                 let g = (orig_px[1] as f32 * a + gen_px[1] as f32 * inv).round().clamp(0.0, 255.0) as u8;
@@ -523,6 +562,9 @@ mod tests {
         assert_eq!(mask.get_pixel(5, 100)[0], 255);
         // Inner core is marked preserve.
         assert_eq!(mask.get_pixel(178, 100)[0], 0);
+        // Unexpanded top/bottom edges stay protected (mask = 0) for horizontal-only outpaint.
+        assert_eq!(mask.get_pixel(178, 0)[0], 0);
+        assert_eq!(mask.get_pixel(178, 199)[0], 0);
 
         // Simulate a generated image that completely altered the entire canvas.
         let fake_gen = RgbaImage::from_pixel(356, 200, Rgba([10, 220, 30, 255]));
@@ -530,8 +572,8 @@ mod tests {
 
         // Outer border keeps generated pixel.
         assert_eq!(restored.get_pixel(10, 100), &Rgba([10, 220, 30, 255]));
-        // Inner subject zone matches original bit-for-bit.
-        for oy in 16..184 {
+        // Inner subject zone (including unexpanded top and bottom rows) matches original bit-for-bit.
+        for oy in 0..200 {
             for ox in 16..184 {
                 assert_eq!(
                     restored.get_pixel(spec.offset_x + ox, spec.offset_y + oy),
@@ -539,6 +581,16 @@ mod tests {
                 );
             }
         }
+        // Smoothstep eases near the border (at t = 0.25, weight is 0.15625 instead of linear 0.25).
+        assert_eq!(reflect_coord(-1, 10), 1);
+        assert_eq!(reflect_coord(10, 10), 8);
+        let orig_edge = orig.get_pixel(4, 100)[0] as f32;
+        let gen_edge = 10.0f32;
+        let expected_smooth = (orig_edge * 0.15625 + gen_edge * 0.84375).round() as u8;
+        assert_eq!(
+            restored.get_pixel(spec.offset_x + 4, 100)[0],
+            expected_smooth
+        );
     }
 
     #[test]

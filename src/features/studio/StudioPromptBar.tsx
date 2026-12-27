@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square, Upload, Wand2, X } from "lucide-react";
+import { SegmentedControl } from "@/core/components/SegmentedControl";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import type { StudioAsset, StudioModelRecord, StudioQualityPreset } from "@/core/types/ipc";
 import { getStudioModelCapability } from "@/features/models/studioCapability";
@@ -144,13 +145,16 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
       : best,
   ).value;
 
+  const canSubmit = props.isOutpainting
+    ? true
+    : props.isAnnotating
+      ? props.hasMask && Boolean(props.prompt.trim())
+      : Boolean(props.prompt.trim());
+
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (props.busy) return;
-      if (props.isAnnotating && (!props.hasMask || !props.prompt.trim())) {
-        return;
-      }
+      if (props.busy || !canSubmit) return;
       props.onSubmit();
     }
   };
@@ -457,7 +461,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                   ariaLabel={t("studio.models.domainImage")}
                   triggerLabel={matchedModel?.displayName ?? modelOptions[0]?.displayName ?? ""}
                   triggerClassName={`${
-                    props.hasActiveAsset && isGenerateMode ? "max-w-[205px]" : "max-w-[260px]"
+                    props.hasActiveAsset && isGenerateMode ? "max-w-[235px]" : "max-w-[260px]"
                   } font-medium`}
                   menuWidthClass="w-80"
                   onChange={(val) => {
@@ -472,32 +476,25 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
 
               {/* Explicit Generate vs Edit / Img2Img toggle when an image is open on canvas */}
               {props.hasActiveAsset && (
-                <div className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5">
-                  <button
-                    type="button"
-                    disabled={props.busy || lockModeToEdit}
-                    onClick={() => props.onChangePromptMode("generate")}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
-                      isGenerateMode
-                        ? "bg-[var(--cta)] text-[var(--on-cta)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {t("studio.mode.generate")}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={props.busy}
-                    onClick={() => props.onChangePromptMode("edit")}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
-                      !isGenerateMode
-                        ? "bg-[var(--cta)] text-[var(--on-cta)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {activeCap === "t2i" ? t("studio.mode.img2img") : t("studio.mode.edit")}
-                  </button>
-                </div>
+                <SegmentedControl
+                  variant="primary"
+                  size="xs"
+                  value={isGenerateMode ? "generate" : "edit"}
+                  onChange={(val) => props.onChangePromptMode(val)}
+                  ariaLabel={t("studio.mode.generate")}
+                  options={[
+                    {
+                      value: "generate",
+                      label: t("studio.mode.generate"),
+                      disabled: props.busy || lockModeToEdit,
+                    },
+                    {
+                      value: "edit",
+                      label: activeCap === "t2i" ? t("studio.mode.img2img") : t("studio.mode.edit"),
+                      disabled: props.busy,
+                    },
+                  ]}
+                />
               )}
 
               {isGenerateMode && (
@@ -582,6 +579,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
               ) : (
                 <button
                   type="button"
+                  disabled={!canSubmit}
                   onClick={props.onSubmit}
                   title={
                     props.isAnnotating && props.hasMask && !props.prompt.trim()
@@ -589,7 +587,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                       : t("studio.generate")
                   }
                   aria-label={t("studio.generate")}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--cta)] text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] cursor-pointer"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--cta)] text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
                 >
                   <Send className="h-3.5 w-3.5" />
                 </button>

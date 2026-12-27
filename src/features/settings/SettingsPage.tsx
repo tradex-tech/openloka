@@ -6,6 +6,7 @@ import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { OpenLoomLogo } from "@/core/components/OpenLoomLogo";
+import { SelectPopover } from "@/core/components/SelectPopover";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type { MirrorId } from "@/core/types/ipc";
 import { useAppStore, type LanguageSetting, type ThemeMode } from "./useAppStore";
@@ -97,70 +98,78 @@ export function SettingsPage() {
         <h2 className="text-base font-semibold">{t("settings.title")}</h2>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-1.5 text-xs">
-            <span className="font-medium text-[var(--text-secondary)]">
+          <div className="space-y-1.5 text-xs">
+            <span className="block font-medium text-[var(--text-secondary)]">
               {t("settings.language")}
             </span>
-            <select
+            <SelectPopover
+              variant="field"
               value={language}
-              onChange={(e) => void setLanguage(e.target.value as LanguageSetting)}
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-            >
-              <option value="system">{t("app.lang.system")}</option>
-              <option value="zh-TW">{t("app.lang.zh-TW")}</option>
-              <option value="zh-CN">{t("app.lang.zh-CN")}</option>
-              <option value="en-US">{t("app.lang.en-US")}</option>
-            </select>
-          </label>
+              ariaLabel={t("settings.language")}
+              onChange={(val) => void setLanguage(val as LanguageSetting)}
+              options={[
+                { value: "system", label: t("app.lang.system") },
+                { value: "zh-TW", label: t("app.lang.zh-TW") },
+                { value: "zh-CN", label: t("app.lang.zh-CN") },
+                { value: "en-US", label: t("app.lang.en-US") },
+              ]}
+            />
+          </div>
 
-          <label className="space-y-1.5 text-xs">
-            <span className="font-medium text-[var(--text-secondary)]">
+          <div className="space-y-1.5 text-xs">
+            <span className="block font-medium text-[var(--text-secondary)]">
               {t("settings.theme")}
             </span>
-            <select
+            <SelectPopover
+              variant="field"
               value={theme}
-              onChange={(e) => void setTheme(e.target.value as ThemeMode)}
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-            >
-              <option value="system">{t("app.theme.system")}</option>
-              <option value="light">{t("app.theme.light")}</option>
-              <option value="dark">{t("app.theme.dark")}</option>
-            </select>
-          </label>
+              ariaLabel={t("settings.theme")}
+              onChange={(val) => void setTheme(val as ThemeMode)}
+              options={[
+                { value: "system", label: t("app.theme.system") },
+                { value: "light", label: t("app.theme.light") },
+                { value: "dark", label: t("app.theme.dark") },
+              ]}
+            />
+          </div>
         </div>
 
         <div className="space-y-1.5">
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
+            <div className="space-y-1.5 text-xs">
+              <span className="block font-medium text-[var(--text-secondary)]">
                 {t("settings.defaultMirror")}
               </span>
-              <select
+              <SelectPopover
+                variant="field"
                 value={defaultMirror}
-                onChange={(e) => void setDefaultMirror(e.target.value as MirrorId)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                <option value="huggingface">HuggingFace</option>
-                <option value="hf-mirror">hf-mirror</option>
-                <option value="modelscope">ModelScope</option>
-              </select>
-            </label>
+                ariaLabel={t("settings.defaultMirror")}
+                onChange={(val) => void setDefaultMirror(val as MirrorId)}
+                options={[
+                  { value: "huggingface", label: "HuggingFace" },
+                  { value: "hf-mirror", label: "hf-mirror" },
+                  { value: "modelscope", label: "ModelScope" },
+                ]}
+              />
+            </div>
 
-            <label className="space-y-1.5 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
+            <div className="space-y-1.5 text-xs">
+              <span className="block font-medium text-[var(--text-secondary)]">
                 {t("settings.downloadConcurrency")}
               </span>
-              <select
-                value={downloadConcurrency}
-                onChange={(e) => void setDownloadConcurrency(Number(e.target.value))}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                <option value={1}>{t("settings.downloadConcurrency1")}</option>
-                <option value={4}>{t("settings.downloadConcurrency4")}</option>
-                <option value={8}>{t("settings.downloadConcurrency8")}</option>
-                <option value={12}>{t("settings.downloadConcurrency12")}</option>
-              </select>
-            </label>
+              <SelectPopover
+                variant="field"
+                value={String(downloadConcurrency)}
+                ariaLabel={t("settings.downloadConcurrency")}
+                onChange={(val) => void setDownloadConcurrency(Number(val))}
+                options={[
+                  { value: "1", label: t("settings.downloadConcurrency1") },
+                  { value: "4", label: t("settings.downloadConcurrency4") },
+                  { value: "8", label: t("settings.downloadConcurrency8") },
+                  { value: "12", label: t("settings.downloadConcurrency12") },
+                ]}
+              />
+            </div>
           </div>
           <p className="text-xs text-[var(--text-muted)]">
             {t("settings.downloadConcurrencyDesc")}
@@ -176,7 +185,7 @@ export function SettingsPage() {
               type="text"
               value={dirDraft}
               onChange={(e) => setDirDraft(e.target.value)}
-              placeholder={managedModelsDir}
+              placeholder={managedModelsDir || t("settings.defaultPathPlaceholder")}
               className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs"
             />
             <Button size="sm" onClick={() => void handleBrowseDir()}>
@@ -200,7 +209,7 @@ export function SettingsPage() {
               type="text"
               value={studioDirDraft}
               onChange={(e) => setStudioDirDraft(e.target.value)}
-              placeholder={studioRoot}
+              placeholder={studioRoot || t("settings.defaultStudioPathPlaceholder")}
               className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs"
             />
             <Button size="sm" onClick={() => void handleBrowseStudioDir()}>
@@ -232,25 +241,30 @@ export function SettingsPage() {
             </div>
           </label>
 
-          <label className="grid gap-1.5 text-xs sm:max-w-xs">
-            <span className="font-medium text-[var(--text-primary)]">
+          <div className="space-y-1.5 text-xs">
+            <span className="block font-medium text-[var(--text-primary)]">
               {t("settings.studioIdleUnload")}
             </span>
-            <select
-              value={studioIdleUnloadMinutes}
-              onChange={(e) => void setStudioIdleUnloadMinutes(Number(e.target.value))}
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs outline-none"
-            >
-              <option value={0}>{t("settings.studioIdleImmediate")}</option>
-              <option value={2}>{t("settings.studioIdleMinutes", { count: 2 })}</option>
-              <option value={5}>{t("settings.studioIdleMinutesRec", { count: 5 })}</option>
-              <option value={10}>{t("settings.studioIdleMinutes", { count: 10 })}</option>
-              <option value={-1}>{t("settings.studioIdleNever")}</option>
-            </select>
-            <span className="text-[var(--text-muted)]">
+            <div className="sm:max-w-xs">
+              <SelectPopover
+                variant="field"
+                value={String(studioIdleUnloadMinutes)}
+                ariaLabel={t("settings.studioIdleUnload")}
+                onChange={(val) => void setStudioIdleUnloadMinutes(Number(val))}
+                triggerClassName="text-xs"
+                options={[
+                  { value: "0", label: t("settings.studioIdleImmediate") },
+                  { value: "2", label: t("settings.studioIdleMinutes", { count: 2 }) },
+                  { value: "5", label: t("settings.studioIdleMinutesRec", { count: 5 }) },
+                  { value: "10", label: t("settings.studioIdleMinutes", { count: 10 }) },
+                  { value: "-1", label: t("settings.studioIdleNever") },
+                ]}
+              />
+            </div>
+            <p className="text-[var(--text-muted)]">
               {t("settings.studioIdleUnloadDesc")}
-            </span>
-          </label>
+            </p>
+          </div>
 
           <label className="flex items-start gap-2.5 text-xs cursor-pointer">
             <input
@@ -371,7 +385,7 @@ export function SettingsPage() {
             <dd>
               <a
                 href="mailto:service@tradex-tech.com"
-                className="font-mono font-medium text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline"
+                className="font-mono font-medium text-[var(--accent)] hover:underline"
               >
                 service@tradex-tech.com
               </a>

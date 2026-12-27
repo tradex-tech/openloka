@@ -158,7 +158,15 @@ export function App() {
         }
         widthClass="w-full max-w-[460px]"
       >
-        <LaunchCard embedded onStarted={() => setLauncherOpen(false)} />
+        <LaunchCard
+          embedded
+          onStarted={() => setLauncherOpen(false)}
+          onOpenModels={() => {
+            setLauncherOpen(false);
+            setModelsDomain("llm");
+            setActiveNav("models");
+          }}
+        />
       </SlideOverDrawer>
     </AppLayout>
   );

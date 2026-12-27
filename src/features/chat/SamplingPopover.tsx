@@ -65,8 +65,8 @@ export function SamplingPopover({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="space-y-1">
-          <span className="text-[var(--text-muted)]">
+        <label className="flex flex-col justify-end gap-1">
+          <span className="whitespace-nowrap text-[var(--text-muted)]">
             {t("chat.temperature")}:{" "}
             <strong className="tabular-nums text-[var(--text-primary)]">
               {overrides.temperature ?? "auto"}
@@ -86,8 +86,8 @@ export function SamplingPopover({
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 tabular-nums outline-none focus:border-[var(--accent)]"
           />
         </label>
-        <label className="space-y-1">
-          <span className="text-[var(--text-muted)]">
+        <label className="flex flex-col justify-end gap-1">
+          <span className="whitespace-nowrap text-[var(--text-muted)]">
             {t("chat.topP")}:{" "}
             <strong className="tabular-nums text-[var(--text-primary)]">
               {overrides.topP ?? "auto"}
@@ -107,8 +107,10 @@ export function SamplingPopover({
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 tabular-nums outline-none focus:border-[var(--accent)]"
           />
         </label>
-        <label className="space-y-1">
-          <span className="text-[var(--text-muted)]">{t("chat.maxTokens")}</span>
+        <label className="flex flex-col justify-end gap-1">
+          <span className="whitespace-nowrap text-[var(--text-muted)]">
+            {t("chat.maxTokens")}
+          </span>
           <input
             type="number"
             min={0}

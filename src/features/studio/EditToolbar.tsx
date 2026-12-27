@@ -20,9 +20,9 @@ export function EditToolbar({
   const { t } = useTranslation();
 
   const btnClass = (active: boolean) =>
-    `inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+    `inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
       active
-        ? "bg-[var(--cta)] text-[var(--on-cta)]"
+        ? "bg-[var(--cta)] text-[var(--on-cta)] shadow-xs"
         : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
     }`;
 
@@ -31,6 +31,7 @@ export function EditToolbar({
       <div className="bento-card flex flex-wrap items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
         <button
           type="button"
+          aria-pressed={activeTool === "annotate"}
           disabled={busy}
           onClick={() => onSelectTool(activeTool === "annotate" ? "none" : "annotate")}
           className={btnClass(activeTool === "annotate")}
@@ -41,6 +42,7 @@ export function EditToolbar({
 
         <button
           type="button"
+          aria-pressed={activeTool === "outpaint"}
           disabled={busy}
           onClick={() => onSelectTool(activeTool === "outpaint" ? "none" : "outpaint")}
           className={btnClass(activeTool === "outpaint")}
@@ -51,6 +53,7 @@ export function EditToolbar({
 
         <button
           type="button"
+          aria-pressed={false}
           disabled={busy}
           onClick={onRemoveBackground}
           className={btnClass(false)}
@@ -61,6 +64,7 @@ export function EditToolbar({
 
         <button
           type="button"
+          aria-pressed={activeTool === "upscale"}
           disabled={busy}
           onClick={() => onSelectTool(activeTool === "upscale" ? "none" : "upscale")}
           className={btnClass(activeTool === "upscale")}
@@ -71,6 +75,7 @@ export function EditToolbar({
 
         <button
           type="button"
+          aria-pressed={activeTool === "quick_edit"}
           disabled={busy}
           onClick={() => onSelectTool(activeTool === "quick_edit" ? "none" : "quick_edit")}
           className={btnClass(activeTool === "quick_edit")}
@@ -81,7 +86,7 @@ export function EditToolbar({
 
         <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
 
-        <button type="button" onClick={onOpenBatch} className={btnClass(false)}>
+        <button type="button" aria-pressed={false} onClick={onOpenBatch} className={btnClass(false)}>
           <Layers className="h-3.5 w-3.5" />
           <span>{t("studio.tools.batch")}</span>
         </button>
