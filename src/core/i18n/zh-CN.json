@@ -128,6 +128,9 @@
     "studioSdcppDesc": "用于文生图、指令改图、局部重绘与扩图",
     "studioOnnxDesc": "用于一键抠图（rmbg-1.4）与消除笔（LaMa）",
     "studioEsrganDesc": "用于 2x / 4x 无损超分辨率放大",
+    "studioOcrDesc": "离线繁／简／英文字提取（PP-OCRv4 ONNX，约 15.6 MB）",
+    "studioFaceRestoreDesc": "人像脸部修复增强（YuNet + GFPGAN v1.4 ONNX，约 340 MB）",
+    "studioAutoOnUse": "首次使用自动下载",
     "studioVerifyTool": "安装／检查",
     "studioToolReady": "{{kind}} 运行环境已就绪"
   },
@@ -531,6 +534,7 @@
     "ERR_MODEL_NOT_LOADED": "请先启动一个模型。",
     "ERR_UNAUTHORIZED": "API 密钥验证失败。",
     "ERR_PORT_IN_USE": "指定的网关端口已被占用。",
+    "ERR_NO_FACE_DETECTED": "图像中未检测到清晰人脸，请确认五官完整可见。",
     "ERR_INVALID_ARGUMENT": "请输入有效的参数内容。",
     "ERR_RUNTIME_BUSY": "当前仍有对话流式输出进行中，请等待完成后再执行重度创作工坊任务。",
     "ERR_INTERNAL": "发生未预期的错误。"
@@ -598,6 +602,9 @@
       "bgRemove": "一键抠图",
       "cutoutAndIdPhoto": "抠图与证件照",
       "upscale": "超分放大",
+      "enhanceAndUpscale": "画质修复与放大",
+      "ocr": "文字提取",
+      "retouch": "精修预设",
       "quickEdit": "快修",
       "batch": "批量队列"
     },
@@ -627,6 +634,7 @@
       "quickErase": "一键消除"
     },
     "annotateBar": {
+      "modeInpaint": "局部重绘",
       "maskReady": "已标记区域，可点左下“一键消除”或输入文字进行局部重绘",
       "paintFirst": "请先在上方图片涂抹或框选想修改的区域",
       "strength": "重绘强度",
@@ -648,6 +656,7 @@
     },
     "upscale": {
       "scale": "放大倍率",
+      "tabUpscale": "无损放大",
       "outputSize": "输出分辨率",
       "preset": "风格预设",
       "photo": "写实",
@@ -661,6 +670,45 @@
       "alignRight": "原图靠右（留左侧扩展）",
       "apply": "应用扩展",
       "t2iWarning": "当前仅安装纯文生图模型，扩边效果可能出现接缝或纹理偏差；建议安装 Qwen-Image-2.1 或 FLUX.2 获得无缝扩图体验。"
+    },
+    "ocr": {
+      "offlineHint": "100% 离线识别（PP-OCRv4 ONNX），图像绝不离开本机且不卸载常驻 LLM。",
+      "extract": "提取文字",
+      "running": "识别中…",
+      "lineCount": "共 {{count}} 行",
+      "noTextFound": "未识别到文字内容。",
+      "copyLine": "复制此行",
+      "copyAll": "复制全部",
+      "exportTxt": "导出 TXT",
+      "downloadNote": "首次使用将自动下载轻量 OCR 模型（约 15.6 MB，繁／简／英通用）。"
+    },
+    "faceRestore": {
+      "tabLabel": "人像修复",
+      "offlineHint": "使用本机 YuNet + GFPGAN v1.4 ONNX 修复脸部细节，绝不上传云端。",
+      "strength": "融合强度",
+      "natural": "自然 65%",
+      "standard": "标准 85%",
+      "strong": "强效 100%",
+      "upscaleAfter": "修复后自动 2x 无损放大",
+      "apply": "应用人像修复",
+      "downloadNote": "首次使用将自动下载 YuNet（232 KB）与 GFPGAN v1.4（约 340 MB）。"
+    },
+    "textReplace": {
+      "modeTab": "无痕改字",
+      "placeholder": "输入要替换的新文字（例：2026 年度报表）…",
+      "preserveStyle": "保留原字体、透视与背景纹理",
+      "applyAction": "应用改字"
+    },
+    "retouch": {
+      "needEditModel": "此功能需使用指令改图模型（如 Qwen-Image-2.1 或 FLUX.2 [klein]）。",
+      "installEditModel": "前往下载改图模型",
+      "oldPhotoTitle": "老照片修复",
+      "oldPhotoDesc": "去除划痕、折痕与褪色噪点，保留原始人物神韵。",
+      "colorizeTitle": "黑白照片上色",
+      "colorizeDesc": "还原自然肤色、服装色调与柔和光影。",
+      "watermarkTitle": "满版去水印",
+      "watermarkDesc": "清除重复半透明文字或水印并无缝重建背景。",
+      "lamaTip": "提示：单一小区域水印或杂物，建议使用「局部标注 → 一键消除 (LaMa)」速度最快（约 1 秒）。"
     },
     "idPhoto": {
       "tabCutout": "一键抠图",

@@ -298,6 +298,16 @@ export function HardwareEnginesPage() {
       backend: "Vulkan",
       descKey: "engines.studioEsrganDesc",
     },
+    ocr: {
+      label: "PP-OCRv4 (OCR)",
+      backend: "DirectML / CPU",
+      descKey: "engines.studioOcrDesc",
+    },
+    face_restore: {
+      label: "GFPGAN v1.4",
+      backend: "DirectML / CPU",
+      descKey: "engines.studioFaceRestoreDesc",
+    },
   };
   const sdcppStatus = studioEngineList.find((e) => e.kind === "sd.cpp");
   const showRunningPlan = runtimeStatus.state === "running" && runtimeStatus.plan !== null;
@@ -571,6 +581,10 @@ export function HardwareEnginesPage() {
                           <Download className="h-3.5 w-3.5" />
                           {studioBusy === "sd.cpp" ? t("engines.fetching") : t("engines.install")}
                         </Button>
+                      ) : eng.kind === "ocr" || eng.kind === "face_restore" ? (
+                        <Badge className="border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)]">
+                          {t("engines.studioAutoOnUse")}
+                        </Badge>
                       ) : (
                         <Button
                           size="sm"

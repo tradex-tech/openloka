@@ -2,7 +2,9 @@ import type { StateCreator } from "zustand";
 import { isAppErrorPayload } from "@/core/ipc/tauriClient";
 import type {
   AppErrorPayload,
+  FaceRestoreRequest,
   IdPhotoRequest,
+  OcrResult,
   OutpaintSpec,
   QuickEditOps,
   StudioAsset,
@@ -17,7 +19,15 @@ import type {
 import type { StudioAspectRatio } from "../studioUtils";
 
 export type StudioViewMode = "canvas" | "library";
-export type StudioActiveTool = "none" | "annotate" | "outpaint" | "cutout" | "upscale" | "quick_edit";
+export type StudioActiveTool =
+  | "none"
+  | "annotate"
+  | "outpaint"
+  | "cutout"
+  | "upscale"
+  | "ocr"
+  | "retouch"
+  | "quick_edit";
 export type StudioPromptSubmitMode = "generate" | "edit";
 
 export interface ActiveStudioJob {
@@ -163,6 +173,12 @@ export interface StudioWorkspaceSlice {
   cutoutBg: string;
   batchModalOpen: boolean;
 
+  ocrResult: OcrResult | null;
+  ocrAssetId: string | null;
+  ocrLoading: boolean;
+  ocrHighlightIndex: number | null;
+  onOpenImageModelsCallback: (() => void) | null;
+
   activeJob: ActiveStudioJob | null;
   lastError: AppErrorPayload | null;
   noticeKey: string | null;
@@ -195,10 +211,18 @@ export interface StudioWorkspaceSlice {
   runExportIdPhotoSheet: (request: IdPhotoRequest) => Promise<void>;
   runEraseObject: (maskBase64: string) => Promise<void>;
   runUpscale: (scale: 2 | 4, preset: UpscalePreset) => Promise<void>;
+  runFaceRestore: (request: FaceRestoreRequest) => Promise<void>;
+  runOcr: () => Promise<void>;
+  clearOcr: () => void;
+  setOcrHighlightIndex: (idx: number | null) => void;
+  setOnOpenImageModelsCallback: (cb: (() => void) | null) => void;
+  runRetouchPreset: (prompt: string, denoiseStrength: number) => Promise<void>;
   generateImage: () => Promise<void>;
   runEditImage: (opts?: {
     maskBase64?: string | null;
     outpaint?: OutpaintSpec | null;
+    promptOverride?: string;
+    denoiseOverride?: number;
   }) => Promise<void>;
   startBatch: (params: {
     paths: string[];

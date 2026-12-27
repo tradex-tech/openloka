@@ -19,7 +19,7 @@ use crate::events::EventSink;
 use crate::hub::build_remote_file_url;
 
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(200);
-const ONNX_POOL_MAX_SESSIONS: usize = 3;
+const ONNX_POOL_MAX_SESSIONS: usize = 5;
 const ONNX_POOL_IDLE_TTL: Duration = Duration::from_secs(300); // 5 minutes
 const ONNX_POOL_REAP_INTERVAL: Duration = Duration::from_secs(30);
 const ORT_DIRECTML_NUGET_URL: &str =
@@ -379,6 +379,23 @@ pub async fn ensure_onnx_model(
     };
     download_stream_to_file(&url, &target, auth, job_id, "downloading_model", sink).await?;
     Ok(target)
+}
+
+/// Ensures an auxiliary non-HF file (e.g., PaddleOCR character dictionary) is present at `dest`.
+pub async fn ensure_direct_file(
+    dest: &Path,
+    url: &str,
+    job_id: &str,
+    sink: &Arc<dyn EventSink>,
+) -> Result<PathBuf, AppError> {
+    if dest.exists() {
+        return Ok(dest.to_path_buf());
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    download_stream_to_file(url, dest, None, job_id, "downloading_model", sink).await?;
+    Ok(dest.to_path_buf())
 }
 
 pub async fn download_stream_to_file(

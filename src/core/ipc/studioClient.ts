@@ -1,9 +1,11 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   BackendKind,
+  FaceRestoreRequest,
   IdPhotoPresetSpec,
   IdPhotoRequest,
   MirrorId,
+  OcrResult,
   QuickEditOps,
   StudioAsset,
   StudioAssetsUpdatedEvent,
@@ -268,6 +270,12 @@ export const studioClient = {
   },
   studioExportIdPhotoSheet(assetId: string, request: IdPhotoRequest): Promise<string> {
     return callIpc<string>("studio_export_id_photo_sheet", { assetId, request });
+  },
+  studioRunOcr(assetId: string): Promise<OcrResult> {
+    return callIpc<OcrResult>("studio_run_ocr", { assetId });
+  },
+  studioRestoreFaces(request: FaceRestoreRequest): Promise<string> {
+    return callIpc<string>("studio_restore_faces", { request });
   },
 
   // Studio events

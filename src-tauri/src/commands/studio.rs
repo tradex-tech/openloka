@@ -2,10 +2,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use openloom_core::{
-    list_id_photo_presets, AppError, BackendKind, IdPhotoPresetSpec, IdPhotoRequest, MirrorId,
-    QuickEditOps, StudioAsset, StudioCatalogItem, StudioCollection, StudioDownloadTask,
-    StudioEditRequest, StudioEngineStatus, StudioGenerateRequest, StudioMediaType,
-    StudioModelRecord, StudioModelRole, StudioPromptMode, StudioRemoteModelResult,
+    list_id_photo_presets, AppError, BackendKind, FaceRestoreRequest, IdPhotoPresetSpec,
+    IdPhotoRequest, MirrorId, OcrResult, QuickEditOps, StudioAsset, StudioCatalogItem,
+    StudioCollection, StudioDownloadTask, StudioEditRequest, StudioEngineStatus,
+    StudioGenerateRequest, StudioMediaType, StudioModelRecord, StudioModelRole, StudioPromptMode,
+    StudioRemoteModelResult,
 };
 use openloom_runtime::hardware::create_hardware_probe;
 use openloom_runtime::store::studio::StudioAssetFilter;
@@ -582,5 +583,28 @@ pub async fn studio_export_id_photo_sheet(
     Ok(state
         .studio
         .start_export_id_photo_sheet(state.store.clone(), asset_id, request, sink)
+        .await)
+}
+
+#[tauri::command]
+pub async fn studio_run_ocr(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    asset_id: String,
+) -> Result<OcrResult, AppError> {
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    state.studio.run_ocr(&state.store, &asset_id, sink).await
+}
+
+#[tauri::command]
+pub async fn studio_restore_faces(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: FaceRestoreRequest,
+) -> Result<String, AppError> {
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    Ok(state
+        .studio
+        .start_face_restore(state.store.clone(), request, sink)
         .await)
 }

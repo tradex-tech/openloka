@@ -9,6 +9,8 @@ use openloom_core::{
 use crate::events::EventSink;
 use crate::store::Store;
 use crate::studio::catalog::{build_studio_catalog, scan_local_studio_models};
+use crate::studio::face_restore::{is_face_restore_installed, resolve_face_restore_dir};
+use crate::studio::ocr::{is_ocr_installed, resolve_ocr_dir};
 use crate::studio::onnx_runtime::{ensure_onnx_dylib, onnx_dylib_filename, resolve_onnx_dir};
 use crate::studio::sdcpp::{
     get_sdcpp_status, import_sdcpp_zip as import_sdcpp_zip_impl, install_sdcpp_release,
@@ -131,6 +133,35 @@ impl StudioService {
             binary_path: esr_installed.then(|| esr_path.to_string_lossy().into_owned()),
         };
 
-        vec![sdcpp, onnx, realesrgan]
+        let onnx_dir = resolve_onnx_dir();
+        let ocr_installed = onnx_installed && is_ocr_installed(&onnx_dir);
+        let ocr = StudioEngineStatus {
+            kind: "ocr".to_string(),
+            installed: ocr_installed,
+            version: ocr_installed.then(|| "PP-OCRv4".to_string()),
+            backend: ocr_installed.then_some(if cfg!(windows) {
+                BackendKind::Vulkan
+            } else {
+                BackendKind::Cpu
+            }),
+            binary_path: ocr_installed
+                .then(|| resolve_ocr_dir(&onnx_dir).to_string_lossy().into_owned()),
+        };
+
+        let face_installed = onnx_installed && is_face_restore_installed(&onnx_dir);
+        let face_restore = StudioEngineStatus {
+            kind: "face_restore".to_string(),
+            installed: face_installed,
+            version: face_installed.then(|| "GFPGAN v1.4".to_string()),
+            backend: face_installed.then_some(if cfg!(windows) {
+                BackendKind::Vulkan
+            } else {
+                BackendKind::Cpu
+            }),
+            binary_path: face_installed
+                .then(|| resolve_face_restore_dir(&onnx_dir).to_string_lossy().into_owned()),
+        };
+
+        vec![sdcpp, onnx, realesrgan, ocr, face_restore]
     }
 }

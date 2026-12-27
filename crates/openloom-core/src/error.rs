@@ -65,6 +65,9 @@ pub enum AppError {
     #[error("Port already in use: {0}")]
     PortInUse(u16),
 
+    #[error("No face detected in image: {0}")]
+    NoFaceDetected(String),
+
     #[error("Invalid argument: {0}")]
     InvalidArgument(String),
 
@@ -95,6 +98,7 @@ impl AppError {
             AppError::ModelNotLoaded(_) => "ERR_MODEL_NOT_LOADED",
             AppError::Unauthorized(_) => "ERR_UNAUTHORIZED",
             AppError::PortInUse(_) => "ERR_PORT_IN_USE",
+            AppError::NoFaceDetected(_) => "ERR_NO_FACE_DETECTED",
             AppError::InvalidArgument(_) => "ERR_INVALID_ARGUMENT",
             AppError::RuntimeBusy(_) => "ERR_RUNTIME_BUSY",
             AppError::Internal(_) => "ERR_INTERNAL",
@@ -118,6 +122,7 @@ impl AppError {
             | AppError::NotFound(d)
             | AppError::ModelNotLoaded(d)
             | AppError::Unauthorized(d)
+            | AppError::NoFaceDetected(d)
             | AppError::InvalidArgument(d)
             | AppError::RuntimeBusy(d)
             | AppError::Internal(d) => Some(d.clone()),

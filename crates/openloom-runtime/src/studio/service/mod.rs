@@ -529,10 +529,10 @@ mod tests {
     }
 
     #[test]
-    fn list_all_studio_engine_statuses_reports_all_three_engines() {
+    fn list_all_studio_engine_statuses_reports_all_five_engines() {
         let svc = StudioService::new();
         let statuses = svc.list_all_studio_engine_statuses();
         let kinds: Vec<&str> = statuses.iter().map(|s| s.kind.as_str()).collect();
-        assert_eq!(kinds, vec!["sd.cpp", "onnx", "realesrgan"]);
+        assert_eq!(kinds, vec!["sd.cpp", "onnx", "realesrgan", "ocr", "face_restore"]);
     }
 }

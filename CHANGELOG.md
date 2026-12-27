@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Pro Studio Toolbox (`P1` Offline OCR, `P2` GFPGAN Face Restore & `P3` AI Seamless Text Replace / Retouch Presets)**:
+  - **P1 Offline Text Extraction (`PP-OCRv4 ONNX`, ~15.6 MB)**: Pure-core DBNet box extraction, reading-order sort, and CTC greedy decoding (`crates/openloom-core/src/ocr.rs`); runtime `SWHL/RapidOCR` ONNX (`ocr.rs`) running recognition on CPU to avoid DirectML dynamic-width shader recompilation (`2560×1600`, 44 lines: cold `3.90s`, warm **`1.99s`**, **8.0× faster** than DirectML `rec`); docked `228px` `OcrSidePanel` with percentage-aligned canvas bounding boxes, hover/click sync, copy line/all, and TXT export.
+  - **P2 Portrait Face Restoration (`YuNet + GFPGAN v1.4 ONNX`)**: Pure-core YuNet stride decoder, NMS, Umeyama 5-point similarity alignment, bilinear affine warp, and soft-box feathered compositing (`crates/openloom-core/src/face_restore.rs`); runtime static `640×640` YuNet (CPU) + `GFPGAN v1.4` (DirectML with CPU fallback; `413×531` portrait cold `2.22s`, warm **`482 ms`** with natural skin tones); upgraded `UpscaleSidePanel` (`Upscale | Face Restore` tabs, `65% / 85% / 100%` blend strength, optional auto 2x Real-ESRGAN chaining).
+  - **P3 AI Seamless Text Replace & 1-Click Retouch Presets**: Pure prompt builder (`retouchPresets.ts`) + inline `Inpaint | Text Replace` switcher inside `StudioPromptBar` annotate mode + docked `RetouchPresetsSidePanel` (`Old Photo Restore`, `Colorize B&W`, `Remove Watermarks`) with honest edit-model guidance.
+  - Raised `ONNX_POOL_MAX_SESSIONS` from `3` to `5`, added `AppError::NoFaceDetected`, reported all 5 Studio engines (`sd.cpp`, `onnx`, `realesrgan`, `ocr`, `face_restore`) in **Hardware & Engines**, and synced 3-locale i18n parity.
+
+### Fixed
+- Constrained side-panel Studio canvas viewport with explicit `aspect-ratio` wrapper and `overflow-hidden` so canvas images never overlap the top `EditToolbar` or bottom action bar while keeping OCR bounding boxes pixel-tight.
+- Tightened `RetouchPresetsSidePanel` spacing so all cards and tips fit cleanly at `1280×800` without scrolling.
+
 ## [0.2.4] - 2026-12-27
 
 **Universal Speed Engine, Dual-Brain, NVMe Stretch MoE & Offline ID Photo Studio**: ships Phases S1–S3 hardware-class acceleration, **NVMe Stretch (`NvmeStretchMoE`)** unlocking 80B–120B sparse MoE models beyond physical RAM (`--load-mode mmap` + `--cpu-moe` + asymmetric `q8_0/q4_0` KV), **Fast + Deep Dual-Brain** routing (`openloom/auto`, `fast`, `deep`), auto-paired speculative decoding with 15-second `llama-bench` auto-calibration, Windows Commit Limit Guard, **Offline ID Photo Studio (P0)**, foundational Studio edit/outpaint strategy fixes, modular codebase decomposition, and zero native `<select>` Bento controls.

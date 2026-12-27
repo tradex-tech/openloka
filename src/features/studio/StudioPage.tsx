@@ -24,11 +24,13 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
 
   useEffect(() => {
     void s.hydrate();
+    s.setOnOpenImageModelsCallback(() => onOpenImageModels?.());
     let cleanup: (() => void) | undefined;
     void s.initListeners().then((fn) => {
       cleanup = fn;
     });
     return () => {
+      s.setOnOpenImageModelsCallback(null);
       cleanup?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -54,19 +56,20 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
     }
   };
 
-  const handlePromptSubmit = () => {
+  const handlePromptSubmit = (promptOverride?: string) => {
     if (s.activeTool === "outpaint" && s.pendingOutpaint) {
       void s.runEditImage({ outpaint: s.pendingOutpaint });
       return;
     }
     if (s.activeTool === "annotate") {
-      if (s.pendingMaskBase64 && s.prompt.trim()) {
-        void s.runEditImage({ maskBase64: s.pendingMaskBase64 });
+      const text = (promptOverride ?? s.prompt).trim();
+      if (s.pendingMaskBase64 && text) {
+        void s.runEditImage({ maskBase64: s.pendingMaskBase64, promptOverride: text });
       }
       return;
     }
     if (s.activeAsset && s.promptMode === "edit") {
-      void s.runEditImage({});
+      void s.runEditImage({ promptOverride });
       return;
     }
     void s.generateImage();
@@ -160,6 +163,9 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             jobPreviewDataUrl={s.jobPreviewDataUrl}
             collections={s.collections}
             activeTool={s.activeTool}
+            ocrResult={s.ocrAssetId === s.activeAsset?.id ? s.ocrResult : null}
+            ocrHighlightIndex={s.ocrAssetId === s.activeAsset?.id ? s.ocrHighlightIndex : null}
+            onOcrHighlightChange={s.setOcrHighlightIndex}
             cutoutBg={s.cutoutBg}
             activeJob={s.activeJob}
             lastError={s.lastError}

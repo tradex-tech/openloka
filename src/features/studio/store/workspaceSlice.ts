@@ -23,6 +23,12 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
   cutoutBg: "checkerboard",
   batchModalOpen: false,
 
+  ocrResult: null,
+  ocrAssetId: null,
+  ocrLoading: false,
+  ocrHighlightIndex: null,
+  onOpenImageModelsCallback: null,
+
   activeJob: null,
   lastError: null,
   noticeKey: null,
@@ -271,6 +277,9 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
       lastUsedMaskBase64: null,
       lastMaskPrompt: "",
       lastEditWasMasked: false,
+      ocrResult: null,
+      ocrAssetId: null,
+      ocrHighlightIndex: null,
       lastError: null,
     }),
 
@@ -288,6 +297,9 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
       pendingEditDecision: false,
       pendingMaskBase64: null,
       savedPromptBeforeAnnotate: null,
+      ocrResult: null,
+      ocrAssetId: null,
+      ocrHighlightIndex: null,
       lastError: null,
     }));
     if (!isTauriRuntime()) return;
@@ -314,6 +326,9 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
       pendingEditDecision: false,
       pendingMaskBase64: null,
       savedPromptBeforeAnnotate: null,
+      ocrResult: null,
+      ocrAssetId: null,
+      ocrHighlightIndex: null,
       lastError: null,
     });
     if (!isTauriRuntime()) return;
@@ -547,6 +562,70 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
     }
   },
 
+  runFaceRestore: async (request) => {
+    const current = get().activeAsset;
+    if (!current) return;
+    try {
+      set({ lastError: null, noticeKey: null });
+      const jobId = await tauriClient.studioRestoreFaces(request);
+      set({
+        activeJob: {
+          jobId,
+          phase: "preparing",
+          percent: 5,
+          currentStep: 0,
+          totalSteps: request.upscaleAfter ? 3 : 2,
+          startedAtMs: Date.now(),
+        },
+      });
+    } catch (err) {
+      set({ lastError: toAppError(err) });
+    }
+  },
+
+  runOcr: async () => {
+    const current = get().activeAsset;
+    if (!current) return;
+    try {
+      set({ ocrLoading: true, lastError: null, noticeKey: null, ocrHighlightIndex: null });
+      const result = await tauriClient.studioRunOcr(current.id);
+      set({
+        ocrResult: result,
+        ocrAssetId: current.id,
+        ocrLoading: false,
+      });
+    } catch (err) {
+      set({ ocrLoading: false, lastError: toAppError(err) });
+    }
+  },
+
+  clearOcr: () => set({ ocrResult: null, ocrAssetId: null, ocrHighlightIndex: null }),
+
+  setOcrHighlightIndex: (idx) => set({ ocrHighlightIndex: idx }),
+
+  setOnOpenImageModelsCallback: (cb) => set({ onOpenImageModelsCallback: cb }),
+
+  runRetouchPreset: async (promptText, denoiseStrength) => {
+    const s = get();
+    const current = s.activeAsset;
+    if (!current) return;
+    const usable = s.installedModels.filter(
+      (m) => m.role === "t2i" || m.role === "edit" || m.role === "inpaint",
+    );
+    const editModel = usable.find((m) => {
+      const cap = getStudioModelCapability(m.family, m.role);
+      return cap === "edit" || cap === "hybrid";
+    });
+    if (editModel) {
+      get().selectModelFamily(editModel.family);
+    }
+    set({ promptMode: "edit", activeTool: "none" });
+    await get().runEditImage({
+      promptOverride: promptText,
+      denoiseOverride: denoiseStrength,
+    });
+  },
+
   generateImage: async () => {
     const s = get();
     const trimmed = s.prompt.trim();
@@ -608,7 +687,8 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
     const current = s.activeAsset;
     if (!current) return;
     const isOutpaint = opts?.outpaint !== undefined && opts?.outpaint !== null;
-    if (!isOutpaint && !s.prompt.trim()) {
+    const effectivePrompt = (opts?.promptOverride ?? s.prompt).trim();
+    if (!isOutpaint && !effectivePrompt) {
       set({ noticeKey: "studio.notice.enterPromptFirst" });
       return;
     }
@@ -628,22 +708,24 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
         lastError: null,
         noticeKey: null,
         lastUsedMaskBase64: opts?.maskBase64 ?? null,
-        lastMaskPrompt: opts?.maskBase64 ? s.prompt.trim() : "",
+        lastMaskPrompt: opts?.maskBase64 ? effectivePrompt : "",
         lastEditWasMasked: Boolean(opts?.maskBase64),
         savedPromptBeforeAnnotate: opts?.maskBase64 ? null : s.savedPromptBeforeAnnotate,
       });
       const isMasked = Boolean(opts?.maskBase64);
+      const effectiveDenoise =
+        opts?.denoiseOverride ?? (isMasked ? s.inpaintDenoiseStrength : s.denoiseStrength);
       const jobId = await tauriClient.studioEditImage({
         assetId: current.id,
         modelId: matched.id,
-        prompt: s.prompt.trim(),
+        prompt: effectivePrompt,
         negativePrompt: s.negativePrompt.trim() || null,
         referenceAssetId: s.referenceAsset?.id ?? null,
         maskBase64: opts?.maskBase64 ?? null,
         outpaint: opts?.outpaint ?? null,
         steps: s.steps,
         cfgScale: s.cfgScale,
-        denoiseStrength: isMasked ? s.inpaintDenoiseStrength : s.denoiseStrength,
+        denoiseStrength: effectiveDenoise,
         seed: s.seedLocked && s.seed !== null ? BigInt(Math.round(s.seed)) : null,
         featherPx: s.featherPx,
       });
@@ -656,7 +738,7 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
           totalSteps: s.steps,
           startedAtMs: Date.now(),
           modelLabel: matched.displayName,
-          promptPreview: s.prompt.trim(),
+          promptPreview: effectivePrompt,
           width: opts?.outpaint?.targetWidth ?? current.width,
           height: opts?.outpaint?.targetHeight ?? current.height,
         },

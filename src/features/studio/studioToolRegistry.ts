@@ -4,7 +4,9 @@ import {
   Expand,
   Layers,
   Maximize2,
+  ScanText,
   Scissors,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import type { StudioActiveTool } from "./useStudioStore";
@@ -55,7 +57,23 @@ export const STUDIO_TOOLS: ReadonlyArray<StudioToolDefinition> = [
     kind: "panel",
     renderMode: "side_panel",
     icon: Maximize2,
-    labelKey: "studio.tools.upscale",
+    labelKey: "studio.tools.enhanceAndUpscale",
+    section: "primary",
+  },
+  {
+    id: "ocr",
+    kind: "panel",
+    renderMode: "side_panel",
+    icon: ScanText,
+    labelKey: "studio.tools.ocr",
+    section: "primary",
+  },
+  {
+    id: "retouch",
+    kind: "panel",
+    renderMode: "side_panel",
+    icon: Sparkles,
+    labelKey: "studio.tools.retouch",
     section: "primary",
   },
   {

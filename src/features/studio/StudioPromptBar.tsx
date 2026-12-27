@@ -5,6 +5,7 @@ import { SegmentedControl } from "@/core/components/SegmentedControl";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import type { StudioAsset, StudioModelRecord, StudioQualityPreset } from "@/core/types/ipc";
 import { getStudioModelCapability } from "@/features/models/studioCapability";
+import { buildSeamlessTextReplacePrompt } from "./retouchPresets";
 import { resolveAssetUrl, type StudioAspectRatio } from "./studioUtils";
 import { StudioParamsPopover } from "./StudioParamsPopover";
 import type { StudioPromptSubmitMode } from "./useStudioStore";
@@ -61,7 +62,7 @@ interface StudioPromptBarProps {
   onOpenImageModels: () => void;
   onEnhancePrompt: () => void;
   onEraseObject: () => void;
-  onSubmit: () => void;
+  onSubmit: (promptOverride?: string) => void;
   onCancel: () => void;
 }
 
@@ -70,10 +71,20 @@ const ASPECT_RATIOS: StudioAspectRatio[] = ["1:1", "16:9", "9:16", "4:3", "3:4"]
 export function StudioPromptBar(props: StudioPromptBarProps) {
   const { t } = useTranslation();
   const [paramsOpen, setParamsOpen] = useState(false);
+  const [annotateMode, setAnnotateMode] = useState<"inpaint" | "text_replace">("inpaint");
+  const [replacementText, setReplacementText] = useState("");
+  const [preserveTextStyle, setPreserveTextStyle] = useState(true);
 
   useEffect(() => {
     if (props.busy) setParamsOpen(false);
   }, [props.busy]);
+
+  useEffect(() => {
+    if (!props.isAnnotating) {
+      setAnnotateMode("inpaint");
+      setReplacementText("");
+    }
+  }, [props.isAnnotating]);
 
   const usableModels = props.installedModels.filter(
     (m) => m.role === "t2i" || m.role === "edit" || m.role === "inpaint",
@@ -145,17 +156,33 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
       : best,
   ).value;
 
+  const isTextReplaceMode = props.isAnnotating && annotateMode === "text_replace";
+  const builtTextReplacePrompt = buildSeamlessTextReplacePrompt(
+    replacementText,
+    preserveTextStyle,
+  );
   const canSubmit = props.isOutpainting
     ? true
-    : props.isAnnotating
-      ? props.hasMask && Boolean(props.prompt.trim())
-      : Boolean(props.prompt.trim());
+    : isTextReplaceMode
+      ? props.hasMask && Boolean(builtTextReplacePrompt) && activeCap !== "t2i"
+      : props.isAnnotating
+        ? props.hasMask && Boolean(props.prompt.trim())
+        : Boolean(props.prompt.trim());
+
+  const handleSubmitEffective = () => {
+    if (isTextReplaceMode) {
+      if (!builtTextReplacePrompt || !props.hasMask || activeCap === "t2i") return;
+      props.onSubmit(builtTextReplacePrompt);
+      return;
+    }
+    props.onSubmit();
+  };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (props.busy || !canSubmit) return;
-      props.onSubmit();
+      handleSubmitEffective();
     }
   };
 
@@ -210,9 +237,17 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
 
         {props.isAnnotating ? (
           <div className="bento-card rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-            {/* Compact mask readiness & local strength row */}
+            {/* Compact mask readiness, mode switch & local strength row */}
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[11px]">
+              <div className="flex items-center gap-2.5 text-[11px]">
+                <SegmentedControl<"inpaint" | "text_replace">
+                  value={annotateMode}
+                  onChange={setAnnotateMode}
+                  options={[
+                    { value: "inpaint", label: t("studio.annotateBar.modeInpaint") },
+                    { value: "text_replace", label: t("studio.textReplace.modeTab") },
+                  ]}
+                />
                 <span
                   className={`h-2 w-2 rounded-full ${
                     props.hasMask ? "bg-emerald-500" : "bg-[var(--text-muted)]/60"
@@ -230,37 +265,68 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                     : t("studio.annotateBar.paintFirst")}
                 </span>
               </div>
-              <div className="flex items-center gap-1 text-[11px]">
-                <span className="mr-1 text-[var(--text-muted)]">
-                  {t("studio.annotateBar.strength")}
-                </span>
-                {inpaintStrengthPresets.map((p) => (
-                  <button
-                    key={p.key}
-                    type="button"
-                    disabled={props.busy}
-                    onClick={() => props.onSetInpaintDenoiseStrength(p.value)}
-                    className={`rounded-full border px-2 py-0.5 tabular-nums transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
-                      nearestInpaintStrength === p.value
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {t(`studio.annotateBar.${p.key}`)}
-                  </button>
-                ))}
-              </div>
+              {!isTextReplaceMode && (
+                <div className="flex items-center gap-1 text-[11px]">
+                  <span className="mr-1 text-[var(--text-muted)]">
+                    {t("studio.annotateBar.strength")}
+                  </span>
+                  {inpaintStrengthPresets.map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      disabled={props.busy}
+                      onClick={() => props.onSetInpaintDenoiseStrength(p.value)}
+                      className={`rounded-full border px-2 py-0.5 tabular-nums transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+                        nearestInpaintStrength === p.value
+                          ? "border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {t(`studio.annotateBar.${p.key}`)}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <textarea
-              rows={2}
-              value={props.prompt}
-              disabled={props.busy}
-              onChange={(e) => props.onChangePrompt(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={t("studio.annotateBar.placeholder")}
-              className="w-full resize-none bg-transparent px-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            />
+            {isTextReplaceMode ? (
+              <div className="space-y-1.5 px-1 py-0.5">
+                <input
+                  type="text"
+                  value={replacementText}
+                  disabled={props.busy}
+                  onChange={(e) => setReplacementText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (!props.busy && canSubmit) handleSubmitEffective();
+                    }
+                  }}
+                  placeholder={t("studio.textReplace.placeholder")}
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-60"
+                />
+                <label className="inline-flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={preserveTextStyle}
+                    disabled={props.busy}
+                    onChange={(e) => setPreserveTextStyle(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[var(--accent)]"
+                  />
+                  <span>{t("studio.textReplace.preserveStyle")}</span>
+                </label>
+              </div>
+            ) : (
+              <textarea
+                rows={2}
+                value={props.prompt}
+                disabled={props.busy}
+                onChange={(e) => props.onChangePrompt(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={t("studio.annotateBar.placeholder")}
+                className="w-full resize-none bg-transparent px-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              />
+            )}
 
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
               <div className="flex items-center gap-1.5">
@@ -324,12 +390,16 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                 ) : (
                   <button
                     type="button"
-                    disabled={!props.hasMask || !props.prompt.trim() || props.busy}
-                    onClick={props.onSubmit}
+                    disabled={!canSubmit || props.busy}
+                    onClick={handleSubmitEffective}
                     className="inline-flex items-center gap-1.5 rounded-full bg-[var(--cta)] px-3.5 py-1.5 text-xs font-medium text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    <span>{t("studio.annotateBar.inpaintAction")}</span>
+                    <span>
+                      {isTextReplaceMode
+                        ? t("studio.textReplace.applyAction")
+                        : t("studio.annotateBar.inpaintAction")}
+                    </span>
                   </button>
                 )}
               </div>
@@ -580,7 +650,7 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                 <button
                   type="button"
                   disabled={!canSubmit}
-                  onClick={props.onSubmit}
+                  onClick={() => props.onSubmit()}
                   title={
                     props.isAnnotating && props.hasMask && !props.prompt.trim()
                       ? t("studio.mask.quickErase")

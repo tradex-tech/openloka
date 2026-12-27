@@ -128,6 +128,9 @@
     "studioSdcppDesc": "Text-to-image, instruction editing, masked inpaint, and outpainting",
     "studioOnnxDesc": "One-click background removal (rmbg-1.4) and object erase (LaMa)",
     "studioEsrganDesc": "2x / 4x lossless image upscaling",
+    "studioOcrDesc": "Offline CJK + English OCR (PP-OCRv4 ONNX, ~15.6 MB)",
+    "studioFaceRestoreDesc": "Portrait face restoration (YuNet + GFPGAN v1.4 ONNX, ~340 MB)",
+    "studioAutoOnUse": "Auto-downloads on first use",
     "studioVerifyTool": "Install / Verify",
     "studioToolReady": "{{kind}} runtime is ready"
   },
@@ -531,6 +534,7 @@
     "ERR_MODEL_NOT_LOADED": "Please start a model first.",
     "ERR_UNAUTHORIZED": "Unauthorized API request.",
     "ERR_PORT_IN_USE": "The configured gateway port is already in use.",
+    "ERR_NO_FACE_DETECTED": "No clear face was detected in the image.",
     "ERR_INVALID_ARGUMENT": "Please provide a valid input.",
     "ERR_RUNTIME_BUSY": "An active chat stream is running. Wait for it to finish before starting a heavy Studio job.",
     "ERR_INTERNAL": "An unexpected error occurred."
@@ -598,6 +602,9 @@
       "bgRemove": "Remove BG",
       "cutoutAndIdPhoto": "Cutout & ID Photo",
       "upscale": "Upscale",
+      "enhanceAndUpscale": "Enhance & Upscale",
+      "ocr": "Extract Text",
+      "retouch": "Retouch Presets",
       "quickEdit": "Quick Edit",
       "batch": "Batch"
     },
@@ -627,6 +634,7 @@
       "quickErase": "Erase Now"
     },
     "annotateBar": {
+      "modeInpaint": "Inpaint",
       "maskReady": "Region marked. Click Erase Object or describe a local edit.",
       "paintFirst": "Brush or draw a box over the area you want to edit first",
       "strength": "Strength",
@@ -648,6 +656,7 @@
     },
     "upscale": {
       "scale": "Scale",
+      "tabUpscale": "Upscale",
       "outputSize": "Output Size",
       "preset": "Preset",
       "photo": "Photo",
@@ -661,6 +670,45 @@
       "alignRight": "Align right (expand left)",
       "apply": "Apply Expand",
       "t2iWarning": "Only a text-to-image model is installed, which may produce rough borders when outpainting. Install Qwen-Image-2.1 or FLUX.2 for seamless scene extension."
+    },
+    "ocr": {
+      "offlineHint": "100% offline PP-OCRv4 ONNX — images stay local and resident LLM stays loaded.",
+      "extract": "Extract Text",
+      "running": "Recognizing…",
+      "lineCount": "{{count}} lines",
+      "noTextFound": "No text detected.",
+      "copyLine": "Copy line",
+      "copyAll": "Copy All",
+      "exportTxt": "Export TXT",
+      "downloadNote": "Downloads lightweight OCR models (~15.6 MB, CJK + English) on first run."
+    },
+    "faceRestore": {
+      "tabLabel": "Face Restore",
+      "offlineHint": "Restores facial details locally with YuNet + GFPGAN v1.4 ONNX.",
+      "strength": "Blend Strength",
+      "natural": "Natural 65%",
+      "standard": "Standard 85%",
+      "strong": "Strong 100%",
+      "upscaleAfter": "Auto 2x upscale after restore",
+      "apply": "Restore Faces",
+      "downloadNote": "Downloads YuNet (232 KB) and GFPGAN v1.4 (~340 MB) on first run."
+    },
+    "textReplace": {
+      "modeTab": "Text Replace",
+      "placeholder": "Enter the exact replacement text…",
+      "preserveStyle": "Match original font, perspective & background texture",
+      "applyAction": "Replace Text"
+    },
+    "retouch": {
+      "needEditModel": "Requires an instruction-edit model (such as Qwen-Image-2.1 or FLUX.2 [klein]).",
+      "installEditModel": "Install Edit Model",
+      "oldPhotoTitle": "Old Photo Restore",
+      "oldPhotoDesc": "Remove scratches, creases, and fading while preserving original faces.",
+      "colorizeTitle": "Colorize B&W",
+      "colorizeDesc": "Apply realistic natural skin, clothing, and daylight colors.",
+      "watermarkTitle": "Remove Watermarks",
+      "watermarkDesc": "Clear full-frame repeating watermarks and rebuild background texture.",
+      "lamaTip": "Tip: For a single small logo or blemish, use Annotate → Erase Object (LaMa) for ~1s removal."
     },
     "idPhoto": {
       "tabCutout": "Remove BG",

@@ -143,14 +143,17 @@ export function applyDevPreviewIfRequested(
   const isEmpty = state === "empty";
   const isCompare = state === "compare";
   const isIdPhoto = state === "id_photo";
+  const toolParam = params.get("tool");
   const tool: StudioActiveTool =
-    state === "annotate"
-      ? "annotate"
-      : state === "outpaint"
-        ? "outpaint"
-        : isIdPhoto
-          ? "cutout"
-          : "none";
+    toolParam === "ocr" || toolParam === "upscale" || toolParam === "retouch" || toolParam === "annotate"
+      ? toolParam
+      : state === "annotate"
+        ? "annotate"
+        : state === "outpaint"
+          ? "outpaint"
+          : isIdPhoto
+            ? "cutout"
+            : "none";
 
   if (isCompare) {
     const beforeUrl = buildPortraitSvg(576, 1024, false);
@@ -248,6 +251,22 @@ export function applyDevPreviewIfRequested(
     denoiseStrength: 0.7,
     width: isIdPhoto ? 576 : 1024,
     height: isIdPhoto ? 1024 : 768,
+    ocrResult:
+      tool === "ocr"
+        ? {
+            blocks: [
+              { text: "OpenLoom Local Studio", confidence: 0.99, bbox: [120, 110, 420, 56] },
+              { text: "100% 離線隱私文字擷取", confidence: 0.97, bbox: [120, 210, 380, 48] },
+            ],
+            fullText: "OpenLoom Local Studio\n100% 離線隱私文字擷取",
+            elapsedMs: 312,
+            imageWidth: 1024,
+            imageHeight: 768,
+          }
+        : null,
+    ocrAssetId: tool === "ocr" ? activeSampleAsset.id : null,
+    ocrLoading: false,
+    ocrHighlightIndex: tool === "ocr" ? 0 : null,
     lastError: null,
     noticeKey: null,
   });

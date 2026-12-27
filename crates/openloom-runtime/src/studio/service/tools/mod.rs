@@ -1,5 +1,7 @@
 pub mod edit_tools;
+pub mod face_restore;
 pub mod id_photo;
+pub mod ocr;
 
 use std::future::Future;
 use std::path::Path;

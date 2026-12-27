@@ -21,6 +21,7 @@ import { Modal } from "@/core/components/Modal";
 import { ProgressBar } from "@/core/components/ProgressBar";
 import type {
   AppErrorPayload,
+  OcrResult,
   OutpaintSpec,
   StudioAsset,
   StudioCollection,
@@ -54,6 +55,9 @@ interface StudioCanvasProps {
   jobPreviewDataUrl: string | null;
   collections: StudioCollection[];
   activeTool: StudioActiveTool;
+  ocrResult?: OcrResult | null;
+  ocrHighlightIndex?: number | null;
+  onOcrHighlightChange?: (idx: number | null) => void;
   cutoutBg: string;
   activeJob: ActiveStudioJob | null;
   lastError: AppErrorPayload | null;
@@ -314,20 +318,65 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 onExit={() => props.onSelectTool("none")}
               />
             ) : isSidePanelTool(props.activeTool) ? (
-              <div className="flex h-full min-h-0 w-full items-stretch gap-3">
-                <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
-                  <img
-                    src={activeUrl}
-                    alt={`V${props.activeAsset.versionIndex}`}
-                    style={
-                      isCutout && props.cutoutBg === "checkerboard"
-                        ? CHECKERBOARD_STYLE
-                        : isCutout
-                          ? { backgroundColor: props.cutoutBg }
-                          : undefined
-                    }
-                    className="max-h-full max-w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] object-contain"
-                  />
+              <div className="flex h-full min-h-0 w-full items-stretch gap-3 overflow-hidden">
+                <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden">
+                  <div
+                    style={{
+                      aspectRatio: `${Math.max(1, props.activeAsset.width)} / ${Math.max(1, props.activeAsset.height)}`,
+                    }}
+                    className="relative flex max-h-full max-w-full min-h-0 min-w-0 items-center justify-center"
+                  >
+                    <img
+                      src={activeUrl}
+                      alt={`V${props.activeAsset.versionIndex}`}
+                      style={
+                        isCutout && props.cutoutBg === "checkerboard"
+                          ? CHECKERBOARD_STYLE
+                          : isCutout
+                            ? { backgroundColor: props.cutoutBg }
+                            : undefined
+                      }
+                      className="h-full w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] object-contain"
+                    />
+                    {props.activeTool === "ocr" &&
+                      props.ocrResult &&
+                      props.ocrResult.blocks.length > 0 &&
+                      props.ocrResult.imageWidth > 0 &&
+                      props.ocrResult.imageHeight > 0 && (
+                        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
+                          {props.ocrResult.blocks.map((block, idx) => {
+                            const active = props.ocrHighlightIndex === idx;
+                            const left = (block.bbox[0] / props.ocrResult!.imageWidth) * 100;
+                            const top = (block.bbox[1] / props.ocrResult!.imageHeight) * 100;
+                            const width = (block.bbox[2] / props.ocrResult!.imageWidth) * 100;
+                            const height = (block.bbox[3] / props.ocrResult!.imageHeight) * 100;
+                            return (
+                              <button
+                                key={`${idx}-${block.bbox[0]}-${block.bbox[1]}`}
+                                type="button"
+                                title={block.text}
+                                onMouseEnter={() => props.onOcrHighlightChange?.(idx)}
+                                onMouseLeave={() => props.onOcrHighlightChange?.(null)}
+                                onClick={() =>
+                                  props.onOcrHighlightChange?.(active ? null : idx)
+                                }
+                                style={{
+                                  left: `${left}%`,
+                                  top: `${top}%`,
+                                  width: `${width}%`,
+                                  height: `${height}%`,
+                                }}
+                                className={`pointer-events-auto absolute rounded-[2px] border transition cursor-pointer ${
+                                  active
+                                    ? "border-[var(--accent)] bg-[var(--accent)]/25 ring-1 ring-[var(--accent)]"
+                                    : "border-emerald-400/70 bg-emerald-400/10 hover:bg-emerald-400/20"
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
+                  </div>
                 </div>
                 <StudioToolPanelHost activeTool={props.activeTool} asset={props.activeAsset} />
               </div>
