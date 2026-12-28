@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, CheckCircle2, Download, Loader2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Loader2, ShieldAlert } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { MemoryTierBar } from "@/core/components/MemoryTierBar";
 import { Modal } from "@/core/components/Modal";
+import { TrustBadge } from "@/core/components/TrustBadge";
 import { formatBytes, ratingBadgeClass } from "@/core/components/format";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type { DownloadTask, PreFlightResult, RemoteModelResult } from "@/core/types/ipc";
@@ -85,6 +86,46 @@ export function PreFlightPreviewModal({
               </span>
             </div>
           )}
+
+          {(() => {
+            const sec = result?.security ?? item.security;
+            if (!sec) return null;
+            return (
+              <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/50 p-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <TrustBadge tier={sec.trustTier} />
+                    <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                      {sec.publisher}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                    {item.expectedSha256
+                      ? t("security.sha256Ready")
+                      : t("security.sha256Unavailable")}
+                  </span>
+                </div>
+                {sec.findings.map((f, idx) => (
+                  <div
+                    key={`${f.code}-${idx}`}
+                    className={`flex items-start gap-1.5 text-[11px] ${
+                      f.severity === "critical"
+                        ? "text-red-700 dark:text-red-300"
+                        : "text-amber-700 dark:text-amber-300"
+                    }`}
+                  >
+                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{f.detail}</span>
+                  </div>
+                ))}
+                {sec.blockedByDefault && (
+                  <div className="text-[11px] font-medium text-red-700 dark:text-red-300">
+                    {t("security.blockedHint")}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-sm text-[var(--text-muted)]">
@@ -171,14 +212,21 @@ export function PreFlightPreviewModal({
             ) : (
               <Button
                 size="sm"
-                variant="primary"
+                variant={
+                  (result?.security ?? item.security)?.blockedByDefault
+                    ? "secondary"
+                    : "primary"
+                }
+                disabled={Boolean((result?.security ?? item.security)?.blockedByDefault)}
                 onClick={() => {
                   onConfirmDownload(item);
                   onClose();
                 }}
               >
                 <Download className="h-3.5 w-3.5" />
-                {t("common.download")}
+                {(result?.security ?? item.security)?.blockedByDefault
+                  ? t("security.blockedShort")
+                  : t("common.download")}
               </Button>
             )}
           </div>

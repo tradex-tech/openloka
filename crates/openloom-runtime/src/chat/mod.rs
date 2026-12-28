@@ -557,8 +557,23 @@ impl ChatService {
                     } else {
                         tc.arguments
                     };
+                    let force_explicit_mcp = active_model_id
+                        .as_deref()
+                        .and_then(|mid| store.get_model(mid).ok())
+                        .is_some_and(|m| {
+                            crate::hub::security::SecurityGate::should_force_explicit_mcp_approval(
+                                m.trust_tier,
+                                m.template_audit_status.as_deref(),
+                            )
+                        });
                     match mcp_mgr
-                        .request_approval_only(&req_id_task, &tc.name, &args_str, &sink)
+                        .request_approval_with_policy(
+                            &req_id_task,
+                            &tc.name,
+                            &args_str,
+                            force_explicit_mcp,
+                            &sink,
+                        )
                         .await
                     {
                         Ok((client, tool, approved)) => {

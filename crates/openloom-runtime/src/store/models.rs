@@ -174,7 +174,8 @@ impl Store {
                     "SELECT id, display_name, path, source_type, directory_id,
                             architecture, quant_label, file_size_bytes, shard_count,
                             is_moe, block_count, expert_count, max_context_len,
-                            metadata_json, last_used_at, created_at
+                            metadata_json, last_used_at, created_at,
+                            trust_tier, sha256_verified, template_audit_status, force_safe_template
                      FROM models
                      ORDER BY COALESCE(last_used_at, 0) DESC, created_at DESC",
                 )
@@ -193,7 +194,8 @@ impl Store {
                 "SELECT id, display_name, path, source_type, directory_id,
                         architecture, quant_label, file_size_bytes, shard_count,
                         is_moe, block_count, expert_count, max_context_len,
-                        metadata_json, last_used_at, created_at
+                        metadata_json, last_used_at, created_at,
+                        trust_tier, sha256_verified, template_audit_status, force_safe_template
                  FROM models WHERE id = ?1",
                 [id],
                 map_model_row,
@@ -210,6 +212,52 @@ impl Store {
             conn.execute(
                 "UPDATE models SET last_used_at = ?1 WHERE id = ?2",
                 rusqlite::params![now, id],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    /// Updates security audit metadata for an indexed model path.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_model_security_by_path(
+        &self,
+        path: &str,
+        trust_tier: openloom_core::TrustTier,
+        sha256_hex: &str,
+        sha256_verified: bool,
+        template_audit_status: &str,
+        force_safe_template: bool,
+        findings_json: &str,
+    ) -> Result<(), AppError> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "UPDATE models
+                 SET trust_tier = ?1, sha256_hex = ?2, sha256_verified = ?3,
+                     template_audit_status = ?4, force_safe_template = ?5,
+                     security_findings_json = ?6
+                 WHERE path = ?7",
+                rusqlite::params![
+                    trust_tier.as_str(),
+                    sha256_hex,
+                    i64::from(sha256_verified),
+                    template_audit_status,
+                    i64::from(force_safe_template),
+                    findings_json,
+                    path
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    /// Toggles `force_safe_template` for an installed model.
+    pub fn set_model_force_safe_template(&self, model_id: &str, force: bool) -> Result<(), AppError> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "UPDATE models SET force_safe_template = ?1 WHERE id = ?2",
+                rusqlite::params![i64::from(force), model_id],
             )
             .map_err(|e| AppError::Database(e.to_string()))?;
             Ok(())
@@ -280,5 +328,11 @@ fn map_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelRecord> {
         metadata,
         last_used_at: row.get(14)?,
         created_at: row.get(15)?,
+        trust_tier: row
+            .get::<_, Option<String>>(16)?
+            .map(|s| openloom_core::TrustTier::from_db(&s)),
+        sha256_verified: row.get::<_, Option<i64>>(17)?.unwrap_or(0) != 0,
+        template_audit_status: row.get(18)?,
+        force_safe_template: row.get::<_, Option<i64>>(19)?.unwrap_or(0) != 0,
     })
 }

@@ -4,6 +4,7 @@ pub mod preflight;
 pub mod rankings;
 pub mod scanner;
 pub mod search;
+pub mod security;
 
 use openloom_core::MirrorId;
 

@@ -151,4 +151,44 @@ impl Store {
             .and_then(|v| v.as_bool())
             .unwrap_or(true)
     }
+
+    pub fn get_security_settings(&self) -> openloom_core::SecuritySettings {
+        let block_high_risk = self
+            .get_setting("security_block_high_risk")
+            .ok()
+            .flatten()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let trusted_publishers: Vec<String> = self
+            .get_setting("security_trusted_publishers")
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        openloom_core::SecuritySettings {
+            block_high_risk,
+            trusted_publishers,
+            built_in_publishers: openloom_core::VERIFIED_ORGS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        }
+    }
+
+    pub fn set_security_settings(
+        &self,
+        block_high_risk: bool,
+        trusted_publishers: &[String],
+    ) -> Result<openloom_core::SecuritySettings, AppError> {
+        let mut cleaned: Vec<String> = trusted_publishers
+            .iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        cleaned.sort();
+        cleaned.dedup();
+        self.set_setting("security_block_high_risk", &serde_json::json!(block_high_risk))?;
+        self.set_setting("security_trusted_publishers", &serde_json::json!(cleaned))?;
+        Ok(self.get_security_settings())
+    }
 }

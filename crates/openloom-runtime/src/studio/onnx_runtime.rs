@@ -127,6 +127,22 @@ pub fn acquire_cached_session(
         }
     }
 
+    if model_path.exists() {
+        let onnx_findings = openloom_core::security::audit_onnx_file(model_path)?;
+        if onnx_findings
+            .iter()
+            .any(|f| f.severity == openloom_core::security::AuditSeverity::Critical)
+        {
+            let detail = onnx_findings
+                .first()
+                .map(|f| f.detail.clone())
+                .unwrap_or_else(|| "Unsafe ONNX external_data reference".to_string());
+            return Err(AppError::InvalidArgument(format!(
+                "ERR_SECURITY_ONNX_TRAVERSAL: {detail}"
+            )));
+        }
+    }
+
     let created = if cpu_only {
         create_cpu_session(model_path)?
     } else {

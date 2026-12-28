@@ -78,6 +78,8 @@ fn make_remote(filename: &str, size_bytes: u64, hw: &HardwareSnapshot) -> Remote
         mirror: MirrorId::HuggingFace,
         fit,
         is_best_for_hardware: false,
+        expected_sha256: None,
+        security: None,
     }
 }
 

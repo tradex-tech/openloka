@@ -2,5 +2,6 @@
 import type { GgufMetadata } from "./GgufMetadata";
 import type { ModelSourceType } from "./ModelSourceType";
 import type { QuantQualityTier } from "./QuantQualityTier";
+import type { TrustTier } from "./TrustTier";
 
-export type ModelRecord = { id: string, displayName: string, path: string, sourceType: ModelSourceType, directoryId: string | null, architecture: string | null, quantLabel: string | null, quantQualityTier: QuantQualityTier, fileSizeBytes: number, shardCount: number, isMoe: boolean, blockCount: number | null, expertCount: number | null, maxContextLen: number | null, metadata: GgufMetadata | null, lastUsedAt: number | null, createdAt: number, };
+export type ModelRecord = { id: string, displayName: string, path: string, sourceType: ModelSourceType, directoryId: string | null, architecture: string | null, quantLabel: string | null, quantQualityTier: QuantQualityTier, fileSizeBytes: number, shardCount: number, isMoe: boolean, blockCount: number | null, expertCount: number | null, maxContextLen: number | null, metadata: GgufMetadata | null, lastUsedAt: number | null, createdAt: number, trustTier: TrustTier | null, sha256Verified: boolean, templateAuditStatus: string | null, forceSafeTemplate: boolean, };

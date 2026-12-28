@@ -2,5 +2,6 @@
 import type { GgufMetadata } from "./GgufMetadata";
 import type { LaunchPlan } from "./LaunchPlan";
 import type { RemoteFitEstimate } from "./RemoteFitEstimate";
+import type { SecurityAuditReport } from "./SecurityAuditReport";
 
-export type PreFlightResult = { exactHeader: boolean, bytesFetched: number, fallbackReason: string | null, metadata: GgufMetadata | null, plan: LaunchPlan | null, l1Estimate: RemoteFitEstimate, };
+export type PreFlightResult = { exactHeader: boolean, bytesFetched: number, fallbackReason: string | null, metadata: GgufMetadata | null, plan: LaunchPlan | null, l1Estimate: RemoteFitEstimate, security: SecurityAuditReport | null, };

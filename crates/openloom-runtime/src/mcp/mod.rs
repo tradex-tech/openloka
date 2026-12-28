@@ -145,6 +145,20 @@ impl McpManager {
         arguments_json: &str,
         sink: &Arc<dyn EventSink>,
     ) -> Result<(Arc<McpStdioClient>, McpToolInfo, bool), McpToolCallRecord> {
+        self.request_approval_with_policy(request_id, qualified_name, arguments_json, false, sink)
+            .await
+    }
+
+    /// Risk-coupled approval variant: when `force_explicit` is `true`, overrides server
+    /// `auto_approve` so unverified or flagged models can never invoke tools silently.
+    pub async fn request_approval_with_policy(
+        &self,
+        request_id: &str,
+        qualified_name: &str,
+        arguments_json: &str,
+        force_explicit: bool,
+        sink: &Arc<dyn EventSink>,
+    ) -> Result<(Arc<McpStdioClient>, McpToolInfo, bool), McpToolCallRecord> {
         let Some((client, tool)) = self.find_tool_by_qualified(qualified_name).await else {
             return Err(McpToolCallRecord {
                 server_name: "unknown".to_string(),
@@ -156,7 +170,7 @@ impl McpManager {
             });
         };
 
-        let approved = if client.auto_approve() {
+        let approved = if client.auto_approve() && !force_explicit {
             true
         } else {
             let approval_id = Uuid::new_v4().to_string();

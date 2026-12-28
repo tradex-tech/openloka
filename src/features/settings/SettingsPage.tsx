@@ -10,6 +10,7 @@ import { SelectPopover } from "@/core/components/SelectPopover";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type { DualBrainConfig, DualBrainMode, MirrorId, ModelRecord } from "@/core/types/ipc";
 import { McpSettingsCard } from "@/features/mcp/McpSettingsCard";
+import { SecuritySettingsCard } from "@/features/settings/SecuritySettingsCard";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { useAppStore, type LanguageSetting, type ThemeMode } from "./useAppStore";
 
@@ -449,6 +450,8 @@ export function SettingsPage() {
       </Card>
 
       <McpSettingsCard />
+
+      <SecuritySettingsCard />
 
       <Card className="flex flex-wrap items-center justify-between gap-4">
         <div>

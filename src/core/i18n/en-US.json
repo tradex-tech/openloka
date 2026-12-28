@@ -14,6 +14,24 @@
       "en-US": "English"
     }
   },
+  "security": {
+    "tiers": {
+      "verified": "Verified",
+      "community": "Community",
+      "high_risk": "High Risk"
+    },
+    "blockedShort": "Blocked",
+    "blockedHint": "Suspected impersonation or suspicious files detected. Blocked by default; review in Settings -> Security & Trust.",
+    "sha256Ready": "Official LFS SHA-256 verified on download",
+    "sha256Unavailable": "No single-file LFS SHA-256 digest available (sharded or mirror)",
+    "settingsTitle": "Model Security & Trust Shield",
+    "settingsDesc": "Zero-telemetry local static defense against typosquats, scripts/pickle payloads, chat_template injection, and mirror tampering.",
+    "blockHighRiskLabel": "Block high-risk model downloads by default (Recommended)",
+    "blockHighRiskDesc": "Locks 1-click downloads for suspected impersonating publishers or repositories containing executable/pickle files.",
+    "customTrustedTitle": "Custom Trusted Publishers",
+    "customTrustedPlaceholder": "Enter Hugging Face org handle (e.g. my-org)",
+    "builtInTrustedTitle": "Built-in Verified Organizations"
+  },
   "nav": {
     "chat": "Chat",
     "models": "Models",
@@ -37,6 +55,7 @@
   },
   "common": {
     "copy": "Copy",
+    "add": "Add",
     "copied": "Copied",
     "close": "Close",
     "cancel": "Cancel",

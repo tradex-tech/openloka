@@ -13,6 +13,8 @@ function makeItem(overrides: Partial<RemoteModelResult>): RemoteModelResult {
     downloads: 12000,
     mirror: "huggingface",
     isBestForHardware: false,
+    expectedSha256: null,
+    security: null,
     fit: {
       rating: "fast",
       fitScore: 95,

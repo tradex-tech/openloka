@@ -139,6 +139,13 @@ pub fn evaluate_rankings(
                 .map(|v| {
                     let fit = estimate_remote_fit(hw, &v.filename, v.size_bytes);
                     let quant_label = extract_quant_label(&v.filename, None);
+                    let security = crate::hub::security::SecurityGate::evaluate_remote(
+                        None,
+                        &v.repo_id,
+                        0,
+                        false,
+                        None,
+                    );
                     RemoteModelResult {
                         repo_id: v.repo_id,
                         filename: v.filename,
@@ -150,6 +157,8 @@ pub fn evaluate_rankings(
                         mirror,
                         fit,
                         is_best_for_hardware: false,
+                        expected_sha256: None,
+                        security: Some(security),
                     }
                 })
                 .collect();
@@ -399,6 +408,10 @@ mod tests {
             }),
             last_used_at: None,
             created_at: 0,
+            trust_tier: None,
+            sha256_verified: false,
+            template_audit_status: None,
+            force_safe_template: false,
         }
     }
 

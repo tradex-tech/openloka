@@ -1,5 +1,10 @@
 // Re-exports auto-generated DTOs from `openloom-core` (`cargo test -p openloom-core --features ts`).
 export type { AppErrorPayload } from "./generated/AppErrorPayload";
+export type { AuditFinding } from "./generated/AuditFinding";
+export type { AuditSeverity } from "./generated/AuditSeverity";
+export type { SecurityAuditReport } from "./generated/SecurityAuditReport";
+export type { SecuritySettings } from "./generated/SecuritySettings";
+export type { TrustTier } from "./generated/TrustTier";
 export type { BackendKind } from "./generated/BackendKind";
 export type { BenchmarkResult } from "./generated/BenchmarkResult";
 export type { BrainRole } from "./generated/BrainRole";

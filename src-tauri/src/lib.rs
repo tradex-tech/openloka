@@ -319,6 +319,9 @@ pub fn run() {
             commands::hub::resume_download,
             commands::hub::cancel_download,
             commands::hub::remove_download,
+            commands::hub::get_security_settings,
+            commands::hub::set_security_settings,
+            commands::hub::set_model_force_safe_template,
             // Runtime
             commands::runtime::compute_launch_plan,
             commands::runtime::start_model,

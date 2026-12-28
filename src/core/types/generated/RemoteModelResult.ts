@@ -2,5 +2,6 @@
 import type { MirrorId } from "./MirrorId";
 import type { QuantQualityTier } from "./QuantQualityTier";
 import type { RemoteFitEstimate } from "./RemoteFitEstimate";
+import type { SecurityAuditReport } from "./SecurityAuditReport";
 
-export type RemoteModelResult = { repoId: string, filename: string, sizeBytes: number, shardCount: number, quantLabel: string, quantQualityTier: QuantQualityTier, downloads: number, mirror: MirrorId, fit: RemoteFitEstimate, isBestForHardware: boolean, };
+export type RemoteModelResult = { repoId: string, filename: string, sizeBytes: number, shardCount: number, quantLabel: string, quantQualityTier: QuantQualityTier, downloads: number, mirror: MirrorId, fit: RemoteFitEstimate, isBestForHardware: boolean, expectedSha256: string | null, security: SecurityAuditReport | null, };

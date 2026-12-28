@@ -1,0 +1,6 @@
+ALTER TABLE models ADD COLUMN trust_tier TEXT NOT NULL DEFAULT 'community';
+ALTER TABLE models ADD COLUMN sha256_hex TEXT;
+ALTER TABLE models ADD COLUMN sha256_verified INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE models ADD COLUMN template_audit_status TEXT NOT NULL DEFAULT 'clean';
+ALTER TABLE models ADD COLUMN force_safe_template INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE models ADD COLUMN security_findings_json TEXT NOT NULL DEFAULT '[]';

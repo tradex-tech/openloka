@@ -615,22 +615,33 @@ pub fn resolve_auto_overrides_for_hw(
     let wants_auto_spec = store.get_auto_speculative_enabled()
         && ov.draft_model_path.is_none()
         && ov.spec_type.as_deref() != Some("none");
-    if wants_auto_spec {
+    if wants_auto_spec || model.force_safe_template || model.template_audit_status.as_deref() == Some("flagged") {
         let meta = match &model.metadata {
             Some(m) => Some(m.clone()),
             None => openloom_core::gguf::parse_gguf_file(Path::new(&model.path)).ok(),
         };
         if let Some(m) = meta {
-            if let Some(best) =
-                crate::engine::speculative::find_compatible_drafters_for_model_with_hw(
-                    store, &m, hw_class,
-                )
-                .into_iter()
-                .next()
+            if wants_auto_spec {
+                if let Some(best) =
+                    crate::engine::speculative::find_compatible_drafters_for_model_with_hw(
+                        store, &m, hw_class,
+                    )
+                    .into_iter()
+                    .next()
+                {
+                    ov.draft_model_path = Some(best.path);
+                    ov.spec_type = Some(best.method.as_cli_value().to_string());
+                    ov.spec_draft_n_max = Some(best.suggested_draft_n_max);
+                }
+            }
+            if (model.force_safe_template
+                || model.template_audit_status.as_deref() == Some("flagged"))
+                && ov.chat_template_override.is_none()
             {
-                ov.draft_model_path = Some(best.path);
-                ov.spec_type = Some(best.method.as_cli_value().to_string());
-                ov.spec_draft_n_max = Some(best.suggested_draft_n_max);
+                ov.chat_template_override = Some(
+                    openloom_core::security::safe_builtin_template_for_arch(&m.architecture)
+                        .to_string(),
+                );
             }
         }
     }

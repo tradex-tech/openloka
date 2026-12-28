@@ -7,6 +7,7 @@ import { Card } from "@/core/components/Card";
 import { InfoTooltip } from "@/core/components/InfoTooltip";
 import { ArchBadge, HelpIconTooltip, QuantBadge } from "@/core/components/QuantBadge";
 import { SelectPopover } from "@/core/components/SelectPopover";
+import { TrustBadge } from "@/core/components/TrustBadge";
 import { formatGiB, ratingBadgeClass } from "@/core/components/format";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type { DownloadTask, MirrorId, RemoteModelResult } from "@/core/types/ipc";
@@ -187,9 +188,21 @@ export function RemoteSearch({
               return <ActiveDownloadButton state={active} onClick={onGoToDownloads} />;
             }
             return (
-              <Button variant="primary" size="sm" onClick={() => onDownload(item)}>
+              <Button
+                variant={item.security?.blockedByDefault ? "secondary" : "primary"}
+                size="sm"
+                disabled={Boolean(item.security?.blockedByDefault)}
+                title={
+                  item.security?.blockedByDefault
+                    ? t("security.blockedHint")
+                    : undefined
+                }
+                onClick={() => onDownload(item)}
+              >
                 <Download className="h-3.5 w-3.5" />
-                {t("common.download")}
+                {item.security?.blockedByDefault
+                  ? t("security.blockedShort")
+                  : t("common.download")}
               </Button>
             );
           })()}
@@ -335,6 +348,9 @@ export function RemoteSearch({
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {group.author && (
                       <Badge className="font-mono text-[11px]">{group.author}</Badge>
+                    )}
+                    {group.bestItem.security && (
+                      <TrustBadge tier={group.bestItem.security.trustTier} />
                     )}
                     <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                       {group.repoName}

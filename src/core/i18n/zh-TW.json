@@ -14,6 +14,24 @@
       "en-US": "English"
     }
   },
+  "security": {
+    "tiers": {
+      "verified": "官方驗證",
+      "community": "社群來源",
+      "high_risk": "高風險"
+    },
+    "blockedShort": "已封鎖",
+    "blockedHint": "偵測到仿冒風險或可疑檔案，預設已封鎖下載。可至「設定 → 安全與信任」檢視或調整。",
+    "sha256Ready": "支援官方 LFS SHA-256 強校驗",
+    "sha256Unavailable": "此檔案無單檔 LFS SHA-256 摘要（分片或鏡像未提供）",
+    "settingsTitle": "模型安全與信任（Model Trust Shield）",
+    "settingsDesc": "零遙測本機靜態防護：攔截仿冒帳號、危險腳本／Pickle 副檔名、異常 chat_template 注入與鏡像竄改。",
+    "blockHighRiskLabel": "預設封鎖高風險模型下載（建議開啟）",
+    "blockHighRiskDesc": "開啟後，疑似仿冒官方組織或夾帶可疑腳本的倉庫將直接鎖定一鍵下載按鈕。",
+    "customTrustedTitle": "個人信任發布者白名單",
+    "customTrustedPlaceholder": "輸入 Hugging Face 組織名稱（例如 my-org）",
+    "builtInTrustedTitle": "內建官方／高信譽組織清單"
+  },
   "nav": {
     "chat": "對話",
     "models": "模型庫",
@@ -37,6 +55,7 @@
   },
   "common": {
     "copy": "複製",
+    "add": "新增",
     "copied": "已複製",
     "close": "關閉",
     "cancel": "取消",

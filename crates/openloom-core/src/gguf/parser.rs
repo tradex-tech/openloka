@@ -230,7 +230,37 @@ fn read_header<R: Read>(reader: &mut R) -> Result<(u32, u64, u64), AppError> {
 
     let tensor_count = read_u64(reader)?;
     let metadata_kv_count = read_u64(reader)?;
+    if let Err(finding) = crate::security::audit_gguf_header_bounds(tensor_count, metadata_kv_count) {
+        return Err(AppError::GgufInvalid(finding.detail));
+    }
     Ok((version, tensor_count, metadata_kv_count))
+}
+
+/// Extracts only `tokenizer.chat_template` from a GGUF v2/v3 header for security auditing.
+pub fn read_gguf_chat_template_reader<R: Read + Seek>(
+    reader: &mut R,
+) -> Result<Option<String>, AppError> {
+    let (_version, _tensor_count, metadata_kv_count) = read_header(reader)?;
+    for _ in 0..metadata_kv_count {
+        let key = read_string(reader)?;
+        let value_type = read_u32(reader)?;
+        let wanted = key == "tokenizer.chat_template";
+        let value = read_or_skip_value(reader, value_type, wanted)?;
+        if wanted {
+            if let MetaValue::String(s) = value {
+                return Ok(Some(s));
+            }
+            return Ok(None);
+        }
+    }
+    Ok(None)
+}
+
+/// Extracts `tokenizer.chat_template` from a local GGUF file for static security auditing.
+pub fn read_gguf_chat_template(path: &Path) -> Result<Option<String>, AppError> {
+    let file = File::open(path)?;
+    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    read_gguf_chat_template_reader(&mut reader)
 }
 
 fn read_tensor_descriptors<R: Read + Seek>(

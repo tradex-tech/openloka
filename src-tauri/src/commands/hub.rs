@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use openloom_core::{
     AppError, DirectorySourceType, DownloadTask, MirrorId, ModelDirectory, ModelRecord,
-    PreFlightResult, RankingsSnapshot, RemoteModelResult, ScanSummary,
+    PreFlightResult, RankingsSnapshot, RemoteModelResult, ScanSummary, SecuritySettings,
 };
 use openloom_runtime::hub::rankings::load_evaluated_rankings;
 use openloom_runtime::{create_hardware_probe, EventSink};
@@ -106,7 +106,25 @@ pub async fn search_remote_models(
         hide_degraded: hide_degraded.unwrap_or(false),
         hf_token: state.store.get_hf_token(),
     };
-    runtime_search(&hw, &opts).await
+    let mut items = runtime_search(&hw, &opts).await?;
+    // Re-evaluate trust tier against user's persisted custom trusted publishers & Option A policy.
+    let sec_settings = state.store.get_security_settings();
+    for item in &mut items {
+        let has_suspicious = item
+            .security
+            .as_ref()
+            .is_some_and(|s| s.findings.iter().any(|f| f.code == "SUSPICIOUS_REPO_FILES"));
+        let mut rep = openloom_core::security::evaluate_repo_trust(
+            &item.repo_id,
+            item.downloads,
+            has_suspicious,
+            &sec_settings.trusted_publishers,
+            sec_settings.block_high_risk,
+        );
+        rep.sha256_expected = item.expected_sha256.clone();
+        item.security = Some(rep);
+    }
+    Ok(items)
 }
 
 #[tauri::command]
@@ -120,7 +138,7 @@ pub async fn preflight_remote_gguf(
 ) -> Result<PreFlightResult, AppError> {
     let hw = create_hardware_probe().snapshot().await?;
     let hf_token = state.store.get_hf_token();
-    Ok(preflight_remote_gguf_with_token(
+    let mut res = preflight_remote_gguf_with_token(
         &hw,
         &repo_id,
         &filename,
@@ -129,7 +147,22 @@ pub async fn preflight_remote_gguf(
         shard_count.unwrap_or(1),
         hf_token.as_deref(),
     )
-    .await)
+    .await;
+    // Merge publisher trust evaluation from user's persisted SecuritySettings with template audit.
+    let mut repo_sec = openloom_runtime::hub::security::SecurityGate::evaluate_remote(
+        Some(&state.store),
+        &repo_id,
+        0,
+        false,
+        None,
+    );
+    if let Some(prev) = res.security {
+        repo_sec.template_audit_status = prev.template_audit_status;
+        repo_sec.suggested_safe_template = prev.suggested_safe_template;
+        repo_sec.findings.extend(prev.findings);
+    }
+    res.security = Some(repo_sec);
+    Ok(res)
 }
 
 #[tauri::command]
@@ -142,6 +175,7 @@ pub async fn start_download(
     repo_id: String,
     filename: String,
     mirror: MirrorId,
+    expected_sha256: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<DownloadTask, AppError> {
@@ -151,7 +185,7 @@ pub async fn start_download(
     let sink = Arc::new(TauriEventSink::new(app));
     state
         .downloader
-        .start_download_with_options(
+        .start_download_with_security(
             repo_id,
             filename,
             mirror,
@@ -159,9 +193,37 @@ pub async fn start_download(
             hf_token,
             Some(state.store.clone()),
             concurrency,
+            expected_sha256,
             sink,
         )
         .await
+}
+
+#[tauri::command]
+pub async fn get_security_settings(
+    state: State<'_, AppState>,
+) -> Result<SecuritySettings, AppError> {
+    Ok(state.store.get_security_settings())
+}
+
+#[tauri::command]
+pub async fn set_security_settings(
+    block_high_risk: bool,
+    trusted_publishers: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<SecuritySettings, AppError> {
+    state
+        .store
+        .set_security_settings(block_high_risk, &trusted_publishers)
+}
+
+#[tauri::command]
+pub async fn set_model_force_safe_template(
+    model_id: String,
+    force: bool,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    state.store.set_model_force_safe_template(&model_id, force)
 }
 
 #[tauri::command]

@@ -103,7 +103,12 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
 
   const handleStartDownload = async (item: RemoteModelResult) => {
     try {
-      const task = await tauriClient.startDownload(item.repoId, item.filename, item.mirror);
+      const task = await tauriClient.startDownload(
+        item.repoId,
+        item.filename,
+        item.mirror,
+        item.expectedSha256 ?? null,
+      );
       setDownloads((prev) => [task, ...prev.filter((p) => p.taskId !== task.taskId)]);
       setTab("downloads");
     } catch {

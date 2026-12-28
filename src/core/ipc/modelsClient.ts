@@ -7,6 +7,7 @@ import type {
   RankingsSnapshot,
   RemoteModelResult,
   ScanSummary,
+  SecuritySettings,
 } from "@/core/types/ipc";
 import { callIpc } from "./invoke";
 
@@ -63,8 +64,29 @@ export const modelsClient = {
     repoId: string,
     filename: string,
     mirror: MirrorId,
+    expectedSha256?: string | null,
   ): Promise<DownloadTask> {
-    return callIpc<DownloadTask>("start_download", { repoId, filename, mirror });
+    return callIpc<DownloadTask>("start_download", {
+      repoId,
+      filename,
+      mirror,
+      expectedSha256: expectedSha256 ?? null,
+    });
+  },
+  getSecuritySettings(): Promise<SecuritySettings> {
+    return callIpc<SecuritySettings>("get_security_settings");
+  },
+  setSecuritySettings(
+    blockHighRisk: boolean,
+    trustedPublishers: string[],
+  ): Promise<SecuritySettings> {
+    return callIpc<SecuritySettings>("set_security_settings", {
+      blockHighRisk,
+      trustedPublishers,
+    });
+  },
+  setModelForceSafeTemplate(modelId: string, force: boolean): Promise<void> {
+    return callIpc<void>("set_model_force_safe_template", { modelId, force });
   },
   pauseDownload(taskId: string): Promise<void> {
     return callIpc<void>("pause_download", { taskId });

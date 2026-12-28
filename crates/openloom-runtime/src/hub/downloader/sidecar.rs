@@ -40,6 +40,7 @@ pub(super) struct TaskEntry {
     pub(super) hf_token: Option<String>,
     pub(super) on_complete_store: Option<Store>,
     pub(super) concurrency: usize,
+    pub(super) expected_sha256: Option<String>,
 }
 
 /// Expands a sharded GGUF filename (`*-00001-of-00003.gguf`) into all shard filenames in order.

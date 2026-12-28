@@ -47,6 +47,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "0007_kv_cache_and_perf",
         include_str!("migrations/0007_kv_cache_and_perf.sql"),
     ),
+    (
+        8,
+        "0008_model_security",
+        include_str!("migrations/0008_model_security.sql"),
+    ),
 ];
 
 /// Resolves `%LOCALAPPDATA%\OpenLoom\openloom.db` on Windows.
@@ -266,7 +271,7 @@ mod tests {
                     .map_err(|e| AppError::Database(e.to_string()))
             })
             .unwrap();
-        assert_eq!(mig_count, 7);
+        assert_eq!(mig_count, 8);
 
         drop(s2);
         let _ = fs::remove_dir_all(&dir);

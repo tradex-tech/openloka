@@ -53,8 +53,21 @@ pub async fn preflight_remote_gguf_with_token(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .filter(|_| matches!(mirror, MirrorId::HuggingFace | MirrorId::HfMirror));
-    preflight_remote_gguf_from_url_with_token(hw, &url, filename, total_size_bytes, shard_count, token)
-        .await
+    let mut res = preflight_remote_gguf_from_url_with_token(
+        hw,
+        &url,
+        filename,
+        total_size_bytes,
+        shard_count,
+        token,
+    )
+    .await;
+    if res.security.is_none() {
+        res.security = Some(crate::hub::security::SecurityGate::evaluate_remote(
+            None, repo_id, 0, false, None,
+        ));
+    }
+    res
 }
 
 /// Core L2 Pre-Flight implementation targeting any direct HTTP(S) URL.
@@ -108,6 +121,22 @@ pub async fn preflight_remote_gguf_from_url_with_token(
             shard_count.max(1),
         ) {
             Ok(meta) => {
+                let mut sec = crate::hub::security::SecurityGate::evaluate_remote(
+                    None,
+                    filename,
+                    0,
+                    false,
+                    None,
+                );
+                if let Ok(Some(tpl)) =
+                    openloom_core::gguf::read_gguf_chat_template_reader(&mut Cursor::new(&fetched))
+                {
+                    let (tpl_status, tpl_findings, suggested) =
+                        openloom_core::security::audit_chat_template(&tpl, &meta.architecture);
+                    sec.template_audit_status = tpl_status;
+                    sec.suggested_safe_template = suggested;
+                    sec.findings.extend(tpl_findings);
+                }
                 let plan = compute_launch_plan(hw, &meta, None);
                 return PreFlightResult {
                     exact_header: true,
@@ -116,6 +145,7 @@ pub async fn preflight_remote_gguf_from_url_with_token(
                     metadata: Some(meta),
                     plan: Some(plan),
                     l1_estimate: l1,
+                    security: Some(sec),
                 };
             }
             Err(err) if is_truncated_header_error(&err.to_string()) && idx + 1 < PROBE_STEPS.len() && fetched.len() < PREFLIGHT_MAX_BYTES => {
@@ -202,6 +232,7 @@ fn fallback_result(
         metadata: None,
         plan: None,
         l1_estimate: l1,
+        security: None,
     }
 }
 

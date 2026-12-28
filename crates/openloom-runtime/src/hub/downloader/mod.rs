@@ -126,6 +126,7 @@ impl DownloadManager {
                     hf_token: None,
                     on_complete_store: None,
                     concurrency: DEFAULT_DOWNLOAD_CONCURRENCY,
+                    expected_sha256: None,
                 },
             );
         }
@@ -164,6 +165,40 @@ impl DownloadManager {
         concurrency: usize,
         sink: Arc<dyn EventSink>,
     ) -> Result<DownloadTask, AppError> {
+        self.start_download_with_security(
+            repo_id,
+            filename,
+            mirror,
+            dest_dir,
+            hf_token,
+            on_complete_store,
+            concurrency,
+            None,
+            sink,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_download_with_security(
+        &self,
+        repo_id: String,
+        filename: String,
+        mirror: MirrorId,
+        dest_dir: PathBuf,
+        hf_token: Option<String>,
+        on_complete_store: Option<Store>,
+        concurrency: usize,
+        expected_sha256: Option<String>,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<DownloadTask, AppError> {
+        crate::hub::security::SecurityGate::enforce_download_allowed(
+            on_complete_store.as_ref(),
+            &repo_id,
+            &filename,
+            openloom_core::security::ModelArtifactKind::Llm,
+            false,
+        )?;
         let shard_names = expand_shard_filenames(&filename);
         let shards: Vec<(String, String)> = shard_names
             .into_iter()
@@ -186,6 +221,7 @@ impl DownloadManager {
             hf_token,
             on_complete_store,
             concurrency,
+            expected_sha256,
             sink,
         )
         .await
@@ -211,6 +247,7 @@ impl DownloadManager {
             None,
             None,
             DEFAULT_DOWNLOAD_CONCURRENCY,
+            None,
             sink,
         )
         .await
@@ -228,6 +265,7 @@ impl DownloadManager {
         hf_token: Option<String>,
         on_complete_store: Option<Store>,
         concurrency: usize,
+        expected_sha256: Option<String>,
         sink: Arc<dyn EventSink>,
     ) -> Result<DownloadTask, AppError> {
         fs::create_dir_all(&dest_dir)?;
@@ -295,6 +333,7 @@ impl DownloadManager {
                 hf_token: token_filtered,
                 on_complete_store,
                 concurrency: concurrency.clamp(1, 12),
+                expected_sha256,
             },
         );
 

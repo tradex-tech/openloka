@@ -196,12 +196,20 @@ struct HfModelEntry {
 }
 
 #[derive(Debug, Deserialize)]
+struct HfLfsInfo {
+    #[serde(default)]
+    oid: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct HfTreeEntry {
     #[serde(rename = "type", default)]
     kind: String,
     path: String,
     #[serde(default)]
     size: u64,
+    #[serde(default)]
+    lfs: Option<HfLfsInfo>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -350,6 +358,49 @@ pub fn group_sharded_files(files: Vec<RawRepoFile>) -> Vec<(String, u64, u32)> {
     singles
 }
 
+/// Extracts `(has_suspicious_files, expected_sha256_by_filename)` from a mirror tree JSON.
+pub fn parse_repo_security_metadata(
+    mirror: MirrorId,
+    json_str: &str,
+) -> (bool, std::collections::HashMap<String, String>) {
+    let mut has_suspicious = false;
+    let mut hashes = std::collections::HashMap::new();
+    match mirror {
+        MirrorId::HuggingFace | MirrorId::HfMirror => {
+            if let Ok(entries) = serde_json::from_str::<Vec<HfTreeEntry>>(json_str) {
+                for e in entries {
+                    if e.kind == "file" {
+                        if openloom_core::security::format_gate::is_forbidden_repo_filename(&e.path) {
+                            has_suspicious = true;
+                        }
+                        if let Some(oid) = e
+                            .lfs
+                            .map(|l| l.oid.trim().to_ascii_lowercase())
+                            .filter(|s| s.len() == 64)
+                        {
+                            hashes.insert(e.path, oid);
+                        }
+                    }
+                }
+            }
+        }
+        MirrorId::ModelScope => {
+            if let Ok(resp) = serde_json::from_str::<ModelScopeFilesResp>(json_str) {
+                if let Some(files) = resp.data.map(|d| d.files) {
+                    for f in files {
+                        if f.kind != "tree"
+                            && openloom_core::security::format_gate::is_forbidden_repo_filename(&f.path)
+                        {
+                            has_suspicious = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (has_suspicious, hashes)
+}
+
 /// Builds locally scored `RemoteModelResult` list for a single repo, pins best quant, applies filters.
 pub fn build_scored_repo_results(
     hw: &HardwareSnapshot,
@@ -359,6 +410,34 @@ pub fn build_scored_repo_results(
     raw_files: Vec<RawRepoFile>,
     only_fitting: bool,
     hide_degraded: bool,
+) -> Vec<RemoteModelResult> {
+    build_scored_repo_results_with_security(
+        hw,
+        mirror,
+        repo_id,
+        downloads,
+        raw_files,
+        only_fitting,
+        hide_degraded,
+        false,
+        &std::collections::HashMap::new(),
+        None,
+    )
+}
+
+/// Security-aware variant attaching official Git LFS SHA-256 and `SecurityAuditReport`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_scored_repo_results_with_security(
+    hw: &HardwareSnapshot,
+    mirror: MirrorId,
+    repo_id: &str,
+    downloads: u64,
+    raw_files: Vec<RawRepoFile>,
+    only_fitting: bool,
+    hide_degraded: bool,
+    has_suspicious_files: bool,
+    sha256_map: &std::collections::HashMap<String, String>,
+    store: Option<&crate::store::Store>,
 ) -> Vec<RemoteModelResult> {
     let grouped = group_sharded_files(raw_files);
     let mut items: Vec<RemoteModelResult> = grouped
@@ -370,6 +449,16 @@ pub fn build_scored_repo_results(
         .map(|(filename, size_bytes, shard_count)| {
             let fit = estimate_remote_fit(hw, &filename, size_bytes);
             let quant_label = extract_quant_label(&filename, None);
+            let expected_sha256 = (shard_count <= 1)
+                .then(|| sha256_map.get(&filename).cloned())
+                .flatten();
+            let security = crate::hub::security::SecurityGate::evaluate_remote(
+                store,
+                repo_id,
+                downloads,
+                has_suspicious_files,
+                expected_sha256.clone(),
+            );
             RemoteModelResult {
                 repo_id: repo_id.to_string(),
                 filename,
@@ -381,6 +470,8 @@ pub fn build_scored_repo_results(
                 mirror,
                 fit,
                 is_best_for_hardware: false,
+                expected_sha256,
+                security: Some(security),
             }
         })
         .collect();
@@ -488,7 +579,8 @@ pub async fn search_remote_models(
                 let Ok(raw_files) = parse_repo_files_json(mirror, &files_body) else {
                     return Vec::new();
                 };
-                build_scored_repo_results(
+                let (has_suspicious, sha_map) = parse_repo_security_metadata(mirror, &files_body);
+                build_scored_repo_results_with_security(
                     hw,
                     mirror,
                     &repo_id,
@@ -496,6 +588,9 @@ pub async fn search_remote_models(
                     raw_files,
                     only_fitting,
                     hide_degraded,
+                    has_suspicious,
+                    &sha_map,
+                    None,
                 )
             }
         })

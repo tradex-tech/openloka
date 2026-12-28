@@ -356,6 +356,8 @@ pub struct PlanOverrides {
     pub mmproj_path: Option<String>,
     #[serde(default)]
     pub image_max_tokens: Option<u32>,
+    #[serde(default)]
+    pub chat_template_override: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -425,6 +427,8 @@ pub struct LaunchPlan {
     pub mmproj_path: Option<String>,
     #[serde(default)]
     pub image_max_tokens: Option<u32>,
+    #[serde(default)]
+    pub chat_template_override: Option<String>,
     pub cli_args: Vec<String>,
 }
 
@@ -529,6 +533,10 @@ pub struct RemoteModelResult {
     pub mirror: MirrorId,
     pub fit: RemoteFitEstimate,
     pub is_best_for_hardware: bool,
+    #[serde(default)]
+    pub expected_sha256: Option<String>,
+    #[serde(default)]
+    pub security: Option<crate::security::SecurityAuditReport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -543,6 +551,8 @@ pub struct PreFlightResult {
     pub metadata: Option<GgufMetadata>,
     pub plan: Option<LaunchPlan>,
     pub l1_estimate: RemoteFitEstimate,
+    #[serde(default)]
+    pub security: Option<crate::security::SecurityAuditReport>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -670,6 +680,14 @@ pub struct ModelRecord {
     pub last_used_at: Option<i64>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub created_at: i64,
+    #[serde(default)]
+    pub trust_tier: Option<crate::security::TrustTier>,
+    #[serde(default)]
+    pub sha256_verified: bool,
+    #[serde(default)]
+    pub template_audit_status: Option<String>,
+    #[serde(default)]
+    pub force_safe_template: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

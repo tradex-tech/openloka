@@ -95,6 +95,15 @@ pub fn build_llama_cli_args(
     }
     // Modern llama.cpp (b13638+) uses `--load-mode auto` (mmap by default) and removed `--mmap`.
     let _ = plan.mmap;
+    if let Some(tpl) = plan
+        .chat_template_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--chat-template".to_string());
+        args.push(tpl.to_string());
+    }
     args.push("--no-webui".to_string());
     args.push("--metrics".to_string());
 

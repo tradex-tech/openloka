@@ -374,6 +374,11 @@ pub fn compute_launch_plan(
                 .as_ref()
                 .and_then(|_| default_image_max_tokens_for_hardware(hw_class))
         });
+    let chat_template_override = overrides
+        .and_then(|o| o.chat_template_override.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let draft_model_path = overrides
         .and_then(|o| o.draft_model_path.as_deref())
         .map(str::trim)
@@ -451,6 +456,7 @@ pub fn compute_launch_plan(
         load_mode,
         mmproj_path,
         image_max_tokens,
+        chat_template_override,
         cli_args: Vec::new(),
     };
     plan.cli_args = build_llama_cli_args(&plan, &meta.file_path, "127.0.0.1", DEFAULT_INTERNAL_PORT);

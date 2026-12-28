@@ -457,6 +457,8 @@ mod tests {
             mirror: MirrorId::HuggingFace,
             fit,
             is_best_for_hardware: false,
+            expected_sha256: None,
+            security: None,
         }
     }
 

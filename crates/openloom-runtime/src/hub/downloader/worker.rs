@@ -38,6 +38,7 @@ impl DownloadManager {
             hf_token,
             on_complete_store,
             concurrency,
+            expected_sha256,
         ) = {
             let guard = self.tasks.lock().await;
             let Some(entry) = guard.get(&task_id) else {
@@ -52,6 +53,7 @@ impl DownloadManager {
                 entry.hf_token.clone(),
                 entry.on_complete_store.clone(),
                 entry.concurrency,
+                entry.expected_sha256.clone(),
             )
         };
 
@@ -469,9 +471,28 @@ impl DownloadManager {
             completed_prefix_bytes = completed_prefix_bytes.saturating_add(offset);
         }
 
+        // Verify SHA-256 integrity (when official LFS oid provided) & static chat_template audit
+        // BEFORE indexing into SQLite. Tampered files are quarantined/deleted immediately.
+        let mut verified_report = None;
+        if shards.len() <= 1 || expected_sha256.is_some() {
+            match crate::hub::security::SecurityGate::verify_finalized_artifact(
+                &dest_path,
+                expected_sha256.as_deref(),
+                openloom_core::security::ModelArtifactKind::Llm,
+                "",
+            ) {
+                Ok(rep) => verified_report = Some(rep),
+                Err(sec_err) => {
+                    self.finish_error(&task_id, sec_err.to_string(), &sink).await;
+                    return;
+                }
+            }
+        }
+
         // Auto-index the downloaded model into SQLite when a store handle was provided.
         if let Some(store) = on_complete_store {
             if let Ok(meta) = parse_gguf_file(&dest_path) {
+                let path_str = dest_path.to_string_lossy().into_owned();
                 let display_name = meta
                     .general_name
                     .clone()
@@ -479,12 +500,33 @@ impl DownloadManager {
                 let rec = ScannedModel {
                     id: Uuid::new_v4().to_string(),
                     display_name,
-                    path: dest_path.to_string_lossy().into_owned(),
+                    path: path_str.clone(),
                     source_type: ModelSourceType::Downloaded,
                     directory_id: None,
                     metadata: meta,
                 };
                 if store.upsert_scanned_models(&[rec]).is_ok() {
+                    let repo_sec = crate::hub::security::SecurityGate::evaluate_remote(
+                        Some(&store),
+                        &repo_id,
+                        0,
+                        false,
+                        expected_sha256,
+                    );
+                    if let Some(rep) = verified_report {
+                        let flagged = rep.template_audit_status == "flagged";
+                        let findings_json =
+                            serde_json::to_string(&rep.findings).unwrap_or_else(|_| "[]".to_string());
+                        let _ = store.update_model_security_by_path(
+                            &path_str,
+                            repo_sec.trust_tier,
+                            &rep.sha256_hex,
+                            rep.sha256_verified,
+                            &rep.template_audit_status,
+                            flagged,
+                            &findings_json,
+                        );
+                    }
                     sink.emit_json("hub://models-updated", json!({ "taskId": task_id }));
                 }
             }
