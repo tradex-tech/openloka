@@ -128,6 +128,8 @@ pub fn build_sdcpp_video_args(inv: &VideoCliInvocation<'_>) -> Vec<String> {
     if let Some(lora_dir) = inv.lora_model_dir {
         args.push("--lora-model-dir".to_string());
         args.push(lora_dir.to_string_lossy().into_owned());
+        args.push("--lora-apply-mode".to_string());
+        args.push("auto".to_string());
     }
 
     args.push("--vae-tiling".to_string());
@@ -306,7 +308,9 @@ pub async fn run_generate_video(
     };
 
     let loras_dir = resolve_studio_loras_dir();
-    let turbo_lora = if req.steps.is_none() {
+    let allow_turbo = req.use_accelerator_lora == Some(true)
+        || (req.use_accelerator_lora.is_none() && req.steps.is_none());
+    let turbo_lora = if allow_turbo {
         detect_matching_turbo_lora(&loras_dir, &model.family)
     } else {
         None

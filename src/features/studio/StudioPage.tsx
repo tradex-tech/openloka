@@ -208,6 +208,11 @@ export function StudioPage({ sidebarOpen, onOpenImageModels }: StudioPageProps) 
             batchCount={s.batchCount}
             selectedModelFamily={s.selectedModelFamily}
             installedModels={s.installedModels}
+            acceleratorPacks={s.acceleratorPacks}
+            useAcceleratorLora={s.useAcceleratorLora}
+            installingAcceleratorPackId={s.installingAcceleratorPackId}
+            onToggleAcceleratorLora={s.setUseAcceleratorLora}
+            onInstallAcceleratorPack={(id) => void s.installAcceleratorPack(id)}
             promptMode={s.promptMode}
             enhancingPrompt={s.enhancingPrompt}
             width={s.width}

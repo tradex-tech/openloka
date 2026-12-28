@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use openloom_core::{
     list_id_photo_presets, AppError, BackendKind, FaceRestoreRequest, IdPhotoPresetSpec,
-    IdPhotoRequest, MirrorId, OcrResult, QuickEditOps, StudioAsset, StudioCatalogItem,
+    IdPhotoRequest, MirrorId, OcrResult, QuickEditOps, StudioAcceleratorPack, StudioAsset,
+    StudioCatalogItem,
     StudioCollection, StudioDownloadTask, StudioEditRequest, StudioEngineStatus,
     StudioGenerateRequest, StudioGenerateVideoRequest, StudioMediaType, StudioModelRecord,
     StudioModelRole, StudioPromptMode, StudioRemoteModelResult,
@@ -634,4 +635,33 @@ pub fn studio_extract_video_frame(
     state
         .studio
         .extract_video_frame(&state.store, &video_asset_id, &png_base64, timestamp_ms, &sink)
+}
+
+#[tauri::command]
+pub fn studio_list_accelerator_packs(
+    state: State<'_, AppState>,
+) -> Result<Vec<StudioAcceleratorPack>, AppError> {
+    Ok(state.studio.list_accelerator_packs())
+}
+
+#[tauri::command]
+pub async fn studio_install_accelerator_pack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    pack_id: String,
+    mirror: Option<MirrorId>,
+) -> Result<String, AppError> {
+    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    Ok(state
+        .studio
+        .start_install_accelerator_pack(state.store.clone(), pack_id, mirror, sink)
+        .await)
+}
+
+#[tauri::command]
+pub fn studio_remove_accelerator_pack(
+    state: State<'_, AppState>,
+    pack_id: String,
+) -> Result<(), AppError> {
+    state.studio.remove_accelerator_pack(&pack_id)
 }

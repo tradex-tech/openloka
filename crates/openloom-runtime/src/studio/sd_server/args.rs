@@ -99,6 +99,8 @@ pub fn build_sd_server_args(inv: &SdCppInvocation, idle_ttl_secs: Option<u64>) -
     if let Some(lora_dir) = &inv.lora_model_dir {
         args.push("--lora-model-dir".to_string());
         args.push(lora_dir.to_string_lossy().into_owned());
+        args.push("--lora-apply-mode".to_string());
+        args.push("auto".to_string());
     }
     if inv.vae_tiling {
         args.push("--vae-tiling".to_string());
@@ -110,10 +112,66 @@ pub fn build_sd_server_args(inv: &SdCppInvocation, idle_ttl_secs: Option<u64>) -
     args
 }
 
+/// Extracts `<lora:stem:weight>` and `<lora:|high_noise|stem:weight>` tags from a prompt
+/// for `sd-server`, returning `(clean_prompt, extra_args_lora_array)`.
+/// `sd-server` ignores inline `<lora:...>` prompt tags and expects absolute file paths
+/// under `extra_args.lora`.
+pub fn extract_lora_tags_for_sd_server(
+    prompt: &str,
+    lora_model_dir: Option<&std::path::Path>,
+) -> (String, Vec<serde_json::Value>) {
+    let mut clean = String::with_capacity(prompt.len());
+    let mut loras = Vec::new();
+    let mut rest = prompt;
+    while let Some(idx) = rest.find("<lora:") {
+        clean.push_str(&rest[..idx]);
+        let after = &rest[idx + 6..];
+        let Some(end) = after.find('>') else {
+            clean.push_str(&rest[idx..]);
+            rest = "";
+            break;
+        };
+        let body = &after[..end];
+        let (is_high_noise, inner) = if let Some(stripped) = body.strip_prefix("|high_noise|") {
+            (true, stripped)
+        } else {
+            (false, body)
+        };
+        let (raw_name, raw_weight) = match inner.rsplit_once(':') {
+            Some((name, w)) => (name.trim(), w.trim()),
+            None => (inner.trim(), "1.0"),
+        };
+        let weight = raw_weight.parse::<f64>().unwrap_or(1.0);
+        if !raw_name.is_empty() {
+            let filename = if raw_name.to_ascii_lowercase().ends_with(".safetensors") {
+                raw_name.to_string()
+            } else {
+                format!("{raw_name}.safetensors")
+            };
+            let full_path = match lora_model_dir {
+                Some(dir) => dir.join(&filename).to_string_lossy().into_owned(),
+                None => filename,
+            };
+            loras.push(json!({
+                "path": full_path,
+                "multiplier": weight,
+                "is_high_noise": is_high_noise,
+            }));
+        }
+        rest = &after[end + 1..];
+    }
+    clean.push_str(rest);
+    let collapsed = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    (collapsed, loras)
+}
+
 /// Encodes generation parameters into `sd-server`'s `<sd_cpp_extra_args>` prompt envelope.
 /// `sd-server` expects sampling parameters nested under `sample_params` (`sample_steps`,
-/// `sample_method`, and `guidance.txt_cfg`).
+/// `sample_method`, and `guidance.txt_cfg`) and LoRA weights under `lora` with absolute paths.
 pub fn build_sd_server_prompt_with_extra_args(inv: &SdCppInvocation) -> String {
+    let (clean_prompt, loras) =
+        extract_lora_tags_for_sd_server(&inv.prompt, inv.lora_model_dir.as_deref());
+
     let mut sample_params = serde_json::Map::new();
     sample_params.insert("sample_steps".to_string(), json!(inv.steps.max(1)));
     sample_params.insert(
@@ -134,6 +192,9 @@ pub fn build_sd_server_prompt_with_extra_args(inv: &SdCppInvocation) -> String {
         "sample_params".to_string(),
         serde_json::Value::Object(sample_params),
     );
+    if !loras.is_empty() {
+        extra.insert("lora".to_string(), json!(loras));
+    }
     if let Some(seed) = inv.seed {
         extra.insert("seed".to_string(), json!(seed));
     }
@@ -149,7 +210,7 @@ pub fn build_sd_server_prompt_with_extra_args(inv: &SdCppInvocation) -> String {
         extra.insert("negative_prompt".to_string(), json!(neg));
     }
     let extra_json = serde_json::Value::Object(extra).to_string();
-    format!("{}<sd_cpp_extra_args>{extra_json}</sd_cpp_extra_args>", inv.prompt)
+    format!("{clean_prompt}<sd_cpp_extra_args>{extra_json}</sd_cpp_extra_args>")
 }
 
 

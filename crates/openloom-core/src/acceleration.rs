@@ -205,10 +205,21 @@ pub fn resolve_studio_acceleration(
         StudioCacheMode::EasyCache
     };
 
-    let vae_tiling = pixels >= VAE_TILING_PIXEL_THRESHOLD
-        || exceeds_safe_gpu
-        || (hardware_class == HardwareClass::DiscreteGpuMid
-            && safe_gpu_bytes <= TIGHT_DGPU_SAFE_THRESHOLD);
+    let is_qwen_image_21 = family_lower.contains("qwen-image-2.1")
+        || family_lower.contains("qwen_image_2.1");
+    let vae_tiling = if is_qwen_image_21
+        && matches!(hardware_class, HardwareClass::UnifiedMemoryIgpu)
+        && pixels <= 1024 * 1024
+    {
+        // Real-hardware Intel Arc Vulkan A/B proved `--vae-tiling` on Qwen-Image-2.1's BF16 VAE
+        // produces 3-column horizontal white stripes and nearly doubles vae_decode time (22.0s -> 11.8s).
+        false
+    } else {
+        pixels >= VAE_TILING_PIXEL_THRESHOLD
+            || exceeds_safe_gpu
+            || (hardware_class == HardwareClass::DiscreteGpuMid
+                && safe_gpu_bytes <= TIGHT_DGPU_SAFE_THRESHOLD)
+    };
 
     // Keep `--model-args` plumbing available, but leave `qwen_image_2_1_prefix_cache` off by
     // default: S2 real-hardware benchmark showed Edit 2 regressed from 322.6s -> 378.0s (+55.4s).
@@ -405,6 +416,21 @@ mod tests {
         assert_eq!(q_4090.cache_mode, StudioCacheMode::EasyCache);
         assert_eq!(q_4090.placement, StudioPlacementMode::AllGpu);
         assert!(!q_4090.vae_tiling);
+
+        // Qwen-Image-2.1 on Arc UMA: keep vae_tiling OFF up to 1024x1024 even under tight safe GPU headroom
+        // to avoid the BF16 VAE tiled horizontal stripe artifact under Vulkan.
+        let q_arc_1024 = resolve_studio_acceleration(
+            Some(&arc),
+            "qwen-image-2.1",
+            true,
+            true,
+            10 * GIB,
+            1024,
+            1024,
+            4,
+        );
+        assert_eq!(q_arc_1024.cache_mode, StudioCacheMode::None);
+        assert!(!q_arc_1024.vae_tiling);
 
         // Oversized model on Arc: FullOffloadToCpu + vae_tiling.
         let big_arc = resolve_studio_acceleration(

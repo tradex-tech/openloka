@@ -416,6 +416,7 @@ async fn phase2_e2e_verify() {
         denoise_strength: None,
         collection_id: None,
         session_id: None,
+        use_accelerator_lora: None,
     };
     let t1 = Instant::now();
     let r1 = run_generate_image(&studio, &store, &runtime, &gen_req, &cancel, "e2e-sd-1", &sink)

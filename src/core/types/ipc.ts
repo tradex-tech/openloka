@@ -73,6 +73,8 @@ export type { SpeculativeMethod } from "./generated/SpeculativeMethod";
 export type { ThinkingBudget } from "./generated/ThinkingBudget";
 export type { OutpaintSpec } from "./generated/OutpaintSpec";
 export type { QuickEditOps } from "./generated/QuickEditOps";
+export type { StudioAcceleratorFile } from "./generated/StudioAcceleratorFile";
+export type { StudioAcceleratorPack } from "./generated/StudioAcceleratorPack";
 export type { StudioAsset } from "./generated/StudioAsset";
 export type { StudioCatalogComponent } from "./generated/StudioCatalogComponent";
 export type { StudioCatalogItem } from "./generated/StudioCatalogItem";

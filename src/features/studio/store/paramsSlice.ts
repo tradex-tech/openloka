@@ -5,6 +5,9 @@ import { toAppError, type StudioParamsSlice, type StudioSliceCreator } from "./t
 
 export const createParamsSlice: StudioSliceCreator<StudioParamsSlice> = (set, get) => ({
   installedModels: [],
+  acceleratorPacks: [],
+  useAcceleratorLora: true,
+  installingAcceleratorPackId: null,
   enhancingPrompt: false,
   prompt: "",
   negativePrompt: "",
@@ -37,6 +40,40 @@ export const createParamsSlice: StudioSliceCreator<StudioParamsSlice> = (set, ge
     if (pool.length > 0 && !pool.some((m) => m.family === curFam || m.id === curFam)) {
       const firstGen = pool.find((m) => m.role === "t2i" || m.role === "edit") ?? pool[0];
       get().selectModelFamily(firstGen.family);
+    }
+    void get().refreshAcceleratorPacks();
+  },
+
+  refreshAcceleratorPacks: async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const packs = await tauriClient.studioListAcceleratorPacks();
+      set({ acceleratorPacks: packs });
+    } catch {
+      // ignore on older mock runtimes
+    }
+  },
+
+  setUseAcceleratorLora: (useAcceleratorLora) => set({ useAcceleratorLora }),
+
+  installAcceleratorPack: async (packId) => {
+    if (!isTauriRuntime()) return;
+    try {
+      set({ lastError: null, noticeKey: null, installingAcceleratorPackId: packId });
+      await tauriClient.studioInstallAcceleratorPack(packId);
+    } catch (err) {
+      set({ lastError: toAppError(err), installingAcceleratorPackId: null });
+    }
+  },
+
+  removeAcceleratorPack: async (packId) => {
+    if (!isTauriRuntime()) return;
+    try {
+      set({ lastError: null });
+      await tauriClient.studioRemoveAcceleratorPack(packId);
+      await get().refreshAcceleratorPacks();
+    } catch (err) {
+      set({ lastError: toAppError(err) });
     }
   },
 

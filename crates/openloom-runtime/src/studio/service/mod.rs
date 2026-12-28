@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use openloom_core::{
-    AppError, MirrorId, StudioAsset, StudioDownloadTask, StudioRuntimeStatus, StudioSession,
+    AppError, MirrorId, StudioAcceleratorPack, StudioAsset, StudioDownloadTask,
+    StudioRuntimeStatus, StudioSession,
 };
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -166,6 +167,55 @@ impl StudioService {
     pub async fn finish_job(&self, job_id: &str) {
         self.active_jobs.lock().await.remove(job_id);
         self.active_pauses.lock().await.remove(job_id);
+    }
+
+    // ── Curated 4-Step Accelerator Packs (Lightning / LightX2V LoRA) ─────────
+
+    pub fn list_accelerator_packs(&self) -> Vec<StudioAcceleratorPack> {
+        let loras_dir = crate::studio::lora::resolve_studio_loras_dir();
+        crate::studio::accelerators::list_accelerator_packs(&loras_dir)
+    }
+
+    pub async fn start_install_accelerator_pack(
+        &self,
+        store: Store,
+        pack_id: String,
+        mirror: Option<MirrorId>,
+        sink: Arc<dyn EventSink>,
+    ) -> String {
+        let (job_id, cancel) = self.register_job().await;
+        let svc = self.clone();
+        let jid = job_id.clone();
+        tokio::spawn(async move {
+            let loras_dir = crate::studio::lora::resolve_studio_loras_dir();
+            let chosen_mirror = mirror.unwrap_or_else(|| svc.default_mirror(&store));
+            let token = svc.hf_token(&store);
+            let concurrency = store.get_download_concurrency();
+            let res = crate::studio::accelerators::install_accelerator_pack(
+                &loras_dir,
+                &pack_id,
+                chosen_mirror,
+                token.as_deref(),
+                concurrency,
+                &cancel,
+                &jid,
+                &sink,
+            )
+            .await;
+            svc.finish_job(&jid).await;
+            if let Err(err) = res {
+                sink.emit_json(
+                    "studio://job-error",
+                    serde_json::json!({ "jobId": jid, "error": err.to_payload() }),
+                );
+            }
+        });
+        job_id
+    }
+
+    pub fn remove_accelerator_pack(&self, pack_id: &str) -> Result<(), AppError> {
+        let loras_dir = crate::studio::lora::resolve_studio_loras_dir();
+        crate::studio::accelerators::remove_accelerator_pack(&loras_dir, pack_id)
     }
 
 

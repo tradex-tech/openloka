@@ -23,6 +23,7 @@ import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type {
   BackendKind,
   MirrorId,
+  StudioAcceleratorPack,
   StudioCatalogItem,
   StudioDownloadTask,
   StudioEngineStatus,
@@ -33,6 +34,7 @@ import type {
 import { useAppStore } from "@/features/settings/useAppStore";
 import { formatBytesCompact, isTauriRuntime } from "@/features/studio/studioUtils";
 import { ActiveDownloadButton, findActiveStudioTask } from "./downloadMatch";
+import { AcceleratorPacksCard } from "./AcceleratorPacksCard";
 import { EngineStatusToolbar } from "./EngineStatusToolbar";
 import { ImageRankingsBoard, VideoRankingsBoard } from "./ModelRankingsBoard";
 import { basenameOf, formatDownloads } from "./groupResults";
@@ -61,6 +63,8 @@ export function StudioModelCatalog({
   const [engine, setEngine] = useState<StudioEngineStatus | null>(null);
   const [installed, setInstalled] = useState<StudioModelRecord[]>([]);
   const [catalog, setCatalog] = useState<StudioCatalogItem[]>([]);
+  const [acceleratorPacks, setAcceleratorPacks] = useState<StudioAcceleratorPack[]>([]);
+  const [installingPackId, setInstallingPackId] = useState<string | null>(null);
   const [mirror, setMirror] = useState<MirrorId>(defaultMirror);
   const [recBackend, setRecBackend] = useState<BackendKind>("vulkan");
   const [busyJob, setBusyJob] = useState<StudioJobProgressEvent | null>(null);
@@ -79,16 +83,18 @@ export function StudioModelCatalog({
   const reload = useCallback(async () => {
     if (!isTauriRuntime()) return;
     try {
-      const [eng, list, cat, hw] = await Promise.all([
+      const [eng, list, cat, hw, packs] = await Promise.all([
         tauriClient.studioGetEngineStatus(),
         tauriClient.studioListModels(),
         tauriClient.studioGetCatalog(),
         tauriClient.getHardwareSnapshot(),
+        tauriClient.studioListAcceleratorPacks(),
       ]);
       setEngine(eng);
       setInstalled(list);
       setCatalog(cat);
       setRecBackend(hw.recommendedBackend);
+      setAcceleratorPacks(packs);
     } catch (err) {
       setErrorMsg(isAppErrorPayload(err) ? err.message : String(err));
     }
@@ -106,12 +112,14 @@ export function StudioModelCatalog({
       tauriClient.onStudioJobDone(() => {
         if (!disposed) {
           setBusyJob(null);
+          setInstallingPackId(null);
           void reload();
         }
       }),
       tauriClient.onStudioJobError((e) => {
         if (!disposed) {
           setBusyJob(null);
+          setInstallingPackId(null);
           setErrorMsg(e.error.message);
         }
       }),
@@ -452,6 +460,27 @@ export function StudioModelCatalog({
               </div>
             )}
           </Card>
+
+          <AcceleratorPacksCard
+            packs={acceleratorPacks}
+            domain={domain}
+            installingPackId={installingPackId}
+            busyJob={busyJob}
+            onInstall={(packId) => {
+              setInstallingPackId(packId);
+              setErrorMsg(null);
+              void tauriClient.studioInstallAcceleratorPack(packId, mirror).catch((err) => {
+                setInstallingPackId(null);
+                setErrorMsg(isAppErrorPayload(err) ? err.message : String(err));
+              });
+            }}
+            onRemove={(packId) => {
+              void tauriClient
+                .studioRemoveAcceleratorPack(packId)
+                .then(() => reload())
+                .catch((err) => setErrorMsg(isAppErrorPayload(err) ? err.message : String(err)));
+            }}
+          />
         </div>
       ) : (
         <div className="space-y-4">

@@ -513,6 +513,8 @@ pub fn build_sdcpp_args(inv: &SdCppInvocation) -> Vec<String> {
     if let Some(lora_dir) = &inv.lora_model_dir {
         args.push("--lora-model-dir".to_string());
         args.push(lora_dir.to_string_lossy().into_owned());
+        args.push("--lora-apply-mode".to_string());
+        args.push("auto".to_string());
     }
 
     if inv.vae_tiling {

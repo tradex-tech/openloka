@@ -1,3 +1,4 @@
+pub mod accelerators;
 pub mod catalog;
 pub mod edit;
 pub mod face_restore;

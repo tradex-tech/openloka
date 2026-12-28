@@ -7,6 +7,7 @@ import type {
   MirrorId,
   OcrResult,
   QuickEditOps,
+  StudioAcceleratorPack,
   StudioAsset,
   StudioAssetsUpdatedEvent,
   StudioCatalogItem,
@@ -291,6 +292,18 @@ export const studioClient = {
       pngBase64: params.pngBase64,
       timestampMs: params.timestampMs,
     });
+  },
+  studioListAcceleratorPacks(): Promise<StudioAcceleratorPack[]> {
+    return callIpc<StudioAcceleratorPack[]>("studio_list_accelerator_packs");
+  },
+  studioInstallAcceleratorPack(packId: string, mirror?: MirrorId | null): Promise<string> {
+    return callIpc<string>("studio_install_accelerator_pack", {
+      packId,
+      mirror: mirror ?? null,
+    });
+  },
+  studioRemoveAcceleratorPack(packId: string): Promise<void> {
+    return callIpc<void>("studio_remove_accelerator_pack", { packId });
   },
 
   // Studio events

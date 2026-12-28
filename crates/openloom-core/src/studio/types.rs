@@ -366,6 +366,8 @@ pub struct StudioGenerateRequest {
     pub collection_id: Option<String>,
     #[serde(default)]
     pub session_id: Option<String>,
+    #[serde(default)]
+    pub use_accelerator_lora: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -389,6 +391,8 @@ pub struct StudioGenerateVideoRequest {
     pub session_id: Option<String>,
     #[serde(default)]
     pub interpolate_factor: Option<u8>,
+    #[serde(default)]
+    pub use_accelerator_lora: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -408,6 +412,8 @@ pub struct StudioEditRequest {
     pub denoise_strength: Option<f32>,
     pub seed: Option<i64>,
     pub feather_px: Option<u32>,
+    #[serde(default)]
+    pub use_accelerator_lora: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

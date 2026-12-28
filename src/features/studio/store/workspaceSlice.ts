@@ -1,5 +1,6 @@
 import { tauriClient } from "@/core/ipc/tauriClient";
 import { getStudioModelCapability } from "@/features/models/studioCapability";
+import { findAcceleratorPackForFamily } from "../acceleratorMatch";
 import { isTauriRuntime } from "../studioUtils";
 import { toAppError, type StudioSliceCreator, type StudioWorkspaceSlice } from "./types";
 
@@ -83,11 +84,14 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
       tauriClient.onStudioJobDone((payload) => {
         const curJob = get().activeJob;
         if (!curJob || curJob.jobId !== payload.jobId) {
+          if (get().installingAcceleratorPackId) {
+            set({ installingAcceleratorPackId: null });
+          }
           void get().refreshModels();
           return;
         }
         const current = get().activeAsset;
-        const createdList = payload.assets;
+        const createdList = payload.assets ?? [];
         const created = createdList[0];
         if (created) {
           const wasEdit = get().promptMode === "edit" || get().activeTool !== "none";
@@ -641,6 +645,9 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
       set({ noticeKey: "studio.notice.noImageModelInstalled" });
       return;
     }
+    const matchedPack = findAcceleratorPackForFamily(s.acceleratorPacks, matched.family);
+    const useTurbo = Boolean(matchedPack?.installed && s.useAcceleratorLora);
+    const effectiveTotalSteps = useTurbo ? matchedPack!.recommendedSteps : s.steps;
     const colId =
       s.viewMode === "library" && !["all", "inbox", "favorites"].includes(s.libraryScope)
         ? s.libraryScope
@@ -654,14 +661,15 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
         referenceAssetId: s.referenceAsset?.id ?? null,
         width: s.width,
         height: s.height,
-        steps: s.steps,
-        cfgScale: s.cfgScale,
+        steps: effectiveTotalSteps,
+        cfgScale: useTurbo ? matchedPack!.recommendedCfg : s.cfgScale,
         sampler: s.sampler,
         seed: s.seedLocked && s.seed !== null ? BigInt(Math.round(s.seed)) : null,
         batchCount: s.batchCount,
         denoiseStrength: s.referenceAsset ? s.denoiseStrength : null,
         collectionId: colId,
         sessionId: s.activeSessionId,
+        useAcceleratorLora: useTurbo,
       });
       set({
         activeJob: {
@@ -669,7 +677,7 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
           phase: "loading_model",
           percent: 5,
           currentStep: 0,
-          totalSteps: s.steps,
+          totalSteps: effectiveTotalSteps,
           startedAtMs: Date.now(),
           modelLabel: matched.displayName,
           promptPreview: trimmed,
@@ -696,6 +704,9 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
       set({ noticeKey: "studio.video.noModelInstalled" });
       return;
     }
+    const matchedPack = findAcceleratorPackForFamily(s.acceleratorPacks, matched.family);
+    const useTurbo = Boolean(matchedPack?.installed && s.useAcceleratorLora);
+    const effectiveTotalSteps = useTurbo ? matchedPack!.recommendedSteps : s.steps;
     const colId =
       s.viewMode === "library" && !["all", "inbox", "favorites"].includes(s.libraryScope)
         ? s.libraryScope
@@ -711,12 +722,13 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
         height,
         frames,
         fps,
-        steps: s.steps,
-        cfgScale: s.cfgScale,
+        steps: effectiveTotalSteps,
+        cfgScale: useTurbo ? matchedPack!.recommendedCfg : s.cfgScale,
         seed: s.seedLocked && s.seed !== null ? BigInt(Math.round(s.seed)) : null,
         collectionId: colId,
         sessionId: s.activeSessionId,
         interpolateFactor: interpolateFactor && interpolateFactor > 1 ? interpolateFactor : null,
+        useAcceleratorLora: useTurbo,
       });
       set({
         activeJob: {
@@ -724,7 +736,7 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
           phase: "loading_model",
           percent: 5,
           currentStep: 0,
-          totalSteps: s.steps,
+          totalSteps: effectiveTotalSteps,
           startedAtMs: Date.now(),
           modelLabel: matched.displayName,
           promptPreview: trimmed,
@@ -785,6 +797,9 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
       const isMasked = Boolean(opts?.maskBase64);
       const effectiveDenoise =
         opts?.denoiseOverride ?? (isMasked ? s.inpaintDenoiseStrength : s.denoiseStrength);
+      const matchedPack = findAcceleratorPackForFamily(s.acceleratorPacks, matched.family);
+      const useTurbo = Boolean(matchedPack?.installed && s.useAcceleratorLora);
+      const effectiveTotalSteps = useTurbo ? matchedPack!.recommendedSteps : s.steps;
       const jobId = await tauriClient.studioEditImage({
         assetId: current.id,
         modelId: matched.id,
@@ -793,11 +808,12 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
         referenceAssetId: s.referenceAsset?.id ?? null,
         maskBase64: opts?.maskBase64 ?? null,
         outpaint: opts?.outpaint ?? null,
-        steps: s.steps,
-        cfgScale: s.cfgScale,
+        steps: effectiveTotalSteps,
+        cfgScale: useTurbo ? matchedPack!.recommendedCfg : s.cfgScale,
         denoiseStrength: effectiveDenoise,
         seed: s.seedLocked && s.seed !== null ? BigInt(Math.round(s.seed)) : null,
         featherPx: s.featherPx,
+        useAcceleratorLora: useTurbo,
       });
       set({
         activeJob: {
@@ -805,7 +821,7 @@ export const createWorkspaceSlice: StudioSliceCreator<StudioWorkspaceSlice> = (s
           phase: "loading_model",
           percent: 5,
           currentStep: 0,
-          totalSteps: s.steps,
+          totalSteps: effectiveTotalSteps,
           startedAtMs: Date.now(),
           modelLabel: matched.displayName,
           promptPreview: effectivePrompt,

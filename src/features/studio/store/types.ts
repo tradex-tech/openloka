@@ -7,6 +7,7 @@ import type {
   OcrResult,
   OutpaintSpec,
   QuickEditOps,
+  StudioAcceleratorPack,
   StudioAsset,
   StudioCollection,
   StudioMediaType,
@@ -109,6 +110,9 @@ export interface StudioLibrarySlice {
 
 export interface StudioParamsSlice {
   installedModels: StudioModelRecord[];
+  acceleratorPacks: StudioAcceleratorPack[];
+  useAcceleratorLora: boolean;
+  installingAcceleratorPackId: string | null;
   enhancingPrompt: boolean;
   prompt: string;
   negativePrompt: string;
@@ -130,6 +134,10 @@ export interface StudioParamsSlice {
   referenceAsset: StudioAsset | null;
 
   refreshModels: () => Promise<void>;
+  refreshAcceleratorPacks: () => Promise<void>;
+  setUseAcceleratorLora: (enabled: boolean) => void;
+  installAcceleratorPack: (packId: string) => Promise<void>;
+  removeAcceleratorPack: (packId: string) => Promise<void>;
   setPrompt: (v: string) => void;
   setNegativePrompt: (v: string) => void;
   setAspectRatio: (ratio: StudioAspectRatio) => void;

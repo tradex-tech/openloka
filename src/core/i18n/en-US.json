@@ -1023,6 +1023,19 @@
       "enterPromptFirst": "Enter a prompt description first.",
       "promptEnhanced": "Prompt enhanced using local LLM.",
       "noImageModelInstalled": "No image generation model installed yet. Open Models -> Image & Edit Models to download or scan one."
+    },
+    "accelerators": {
+      "title": "4-Step Accelerator Packs (Lightning LoRA)",
+      "subtitle": "Verified distilled adapters · Pinned to official Git LFS SHA-256",
+      "sha256Badge": "SHA-256 Verified",
+      "meta": "{{steps}} steps · CFG {{cfg}}",
+      "dualExpert": "Dual-expert pair (high / low noise)",
+      "installBtn": "Install",
+      "installed": "Installed",
+      "verifying": "Verifying...",
+      "pillShort": "{{steps}}-Step Turbo",
+      "installPill": "Install {{steps}}-Step Pack · {{size}}",
+      "toggleTooltip": "Toggle Lightning LoRA acceleration ({{steps}} steps · CFG {{cfg}} · {{hint}} · Official SHA-256 verified)"
     }
   },
   "rankings": {

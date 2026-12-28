@@ -1,11 +1,12 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Film, Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square, Upload, Wand2, X } from "lucide-react";
+import { Download, Film, Loader2, Paperclip, Plus, Send, SlidersHorizontal, Sparkles, Square, Upload, Wand2, X, Zap } from "lucide-react";
 import { Modal } from "@/core/components/Modal";
 import { SegmentedControl } from "@/core/components/SegmentedControl";
 import { SelectPopover } from "@/core/components/SelectPopover";
-import type { StudioAsset, StudioModelRecord, StudioQualityPreset } from "@/core/types/ipc";
+import type { StudioAcceleratorPack, StudioAsset, StudioModelRecord, StudioQualityPreset } from "@/core/types/ipc";
 import { getStudioModelCapability } from "@/features/models/studioCapability";
+import { findAcceleratorPackForFamily } from "./acceleratorMatch";
 import { buildSeamlessTextReplacePrompt } from "./retouchPresets";
 import { resolveAssetUrl, type StudioAspectRatio } from "./studioUtils";
 import { StudioParamsPopover } from "./StudioParamsPopover";
@@ -19,6 +20,11 @@ interface StudioPromptBarProps {
   batchCount: 1 | 2 | 4;
   selectedModelFamily: string;
   installedModels: StudioModelRecord[];
+  acceleratorPacks?: StudioAcceleratorPack[];
+  useAcceleratorLora?: boolean;
+  installingAcceleratorPackId?: string | null;
+  onToggleAcceleratorLora?: (enabled: boolean) => void;
+  onInstallAcceleratorPack?: (packId: string) => void;
   promptMode: StudioPromptSubmitMode;
   enhancingPrompt: boolean;
   width: number;
@@ -110,6 +116,11 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
   );
   const isVideoModel = matchedModel?.role === "video";
   const selectedValue = matchedModel?.family ?? modelOptions[0]?.family ?? "";
+  const matchedAccelerator =
+    matchedModel && props.acceleratorPacks
+      ? findAcceleratorPackForFamily(props.acceleratorPacks, matchedModel.family)
+      : undefined;
+  const acceleratorActive = Boolean(matchedAccelerator?.installed && props.useAcceleratorLora);
   const activeCap = matchedModel
     ? getStudioModelCapability(matchedModel.family, matchedModel.role)
     : "t2i";
@@ -659,6 +670,57 @@ export function StudioPromptBar(props: StudioPromptBarProps) {
                     props.onSelectModelFamily(val);
                   }}
                 />
+              )}
+
+              {/* Curated 4-step Lightning LoRA toggle / 1-click install pill */}
+              {matchedAccelerator && (
+                matchedAccelerator.installed ? (
+                  <button
+                    type="button"
+                    disabled={props.busy}
+                    onClick={() => props.onToggleAcceleratorLora?.(!props.useAcceleratorLora)}
+                    title={t("studio.accelerators.toggleTooltip", {
+                      steps: matchedAccelerator.recommendedSteps,
+                      cfg: matchedAccelerator.recommendedCfg,
+                      hint: matchedAccelerator.speedupHint,
+                    })}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+                      acceleratorActive
+                        ? "border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Zap className="h-3 w-3 shrink-0" />
+                    <span>
+                      {t("studio.accelerators.pillShort", {
+                        steps: matchedAccelerator.recommendedSteps,
+                      })}
+                    </span>
+                  </button>
+                ) : props.onInstallAcceleratorPack ? (
+                  <button
+                    type="button"
+                    disabled={props.busy || props.installingAcceleratorPackId === matchedAccelerator.id}
+                    onClick={() => props.onInstallAcceleratorPack?.(matchedAccelerator.id)}
+                    title={matchedAccelerator.speedupHint}
+                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--accent)]/45 bg-[var(--accent-soft)]/35 px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--accent-soft)]/70 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                  >
+                    {props.installingAcceleratorPackId === matchedAccelerator.id ? (
+                      <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                    ) : (
+                      <>
+                        <Zap className="h-3 w-3 shrink-0 text-[var(--accent)]" />
+                        <Download className="h-2.5 w-2.5 shrink-0" />
+                      </>
+                    )}
+                    <span>
+                      {t("studio.accelerators.installPill", {
+                        steps: matchedAccelerator.recommendedSteps,
+                        size: `${Math.round(Number(matchedAccelerator.totalSizeBytes) / (1024 * 1024))} MB`,
+                      })}
+                    </span>
+                  </button>
+                ) : null
               )}
 
               {/* Explicit Generate vs Edit / Img2Img toggle when an image is open on canvas */}

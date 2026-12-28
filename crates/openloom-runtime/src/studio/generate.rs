@@ -89,7 +89,9 @@ pub async fn run_generate_image(
     let hw_snap = create_hardware_probe().snapshot().await.ok();
 
     let loras_dir = crate::studio::lora::resolve_studio_loras_dir();
-    let lightning_lora = if req.steps.is_none() {
+    let allow_turbo = req.use_accelerator_lora == Some(true)
+        || (req.use_accelerator_lora.is_none() && req.steps.is_none());
+    let lightning_lora = if allow_turbo {
         crate::studio::lora::detect_matching_lightning_lora(&loras_dir, &model.family)
     } else {
         None

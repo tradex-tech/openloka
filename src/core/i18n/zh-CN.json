@@ -1023,6 +1023,19 @@
       "enterPromptFirst": "请先输入画面描述。",
       "promptEnhanced": "已通过本机 LLM 优化提示词。",
       "noImageModelInstalled": "尚未安装图像生成模型，请先至“模型库 -> 图像与编图模型”下载或扫描本地模型。"
+    },
+    "accelerators": {
+      "title": "4 步极速加速包（Lightning LoRA）",
+      "subtitle": "官方验证蒸馏权重 · 下载后强制比对 Git LFS SHA-256",
+      "sha256Badge": "SHA-256 强校验",
+      "meta": "{{steps}} 步 · CFG {{cfg}}",
+      "dualExpert": "双专家配对（high / low noise）",
+      "installBtn": "一键安装",
+      "installed": "已安装",
+      "verifying": "校验中...",
+      "pillShort": "{{steps}} 步极速",
+      "installPill": "安装 {{steps}} 步加速包 · {{size}}",
+      "toggleTooltip": "切换 Lightning LoRA 加速（{{steps}} 步 · CFG {{cfg}} · {{hint}} · 已通过官方 SHA-256 校验）"
     }
   },
   "rankings": {

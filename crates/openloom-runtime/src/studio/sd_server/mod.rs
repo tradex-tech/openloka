@@ -624,4 +624,42 @@ mod tests {
         assert!(prompt_env.contains("\"txt_cfg\":1.0"));
         assert!(prompt_env.contains("\"seed\":42"));
     }
+
+    #[test]
+    fn extracts_single_and_high_noise_lora_tags_into_extra_args_json() {
+        let mut inv = SdCppInvocation {
+            prompt: "cozy cafe <lora:qwen-image-2.1-lightning-4step:1.00> <lora:|high_noise|hi:0.80>"
+                .to_string(),
+            lora_model_dir: Some(PathBuf::from("C:/loras")),
+            steps: 4,
+            cfg_scale: 1.0,
+            sampler: Some("euler".to_string()),
+            seed: Some(42),
+            ..Default::default()
+        };
+        let env = build_sd_server_prompt_with_extra_args(&inv);
+        assert!(env.starts_with("cozy cafe<sd_cpp_extra_args>"));
+        assert!(!env.contains("<lora:"));
+        let json_str = env
+            .split("<sd_cpp_extra_args>")
+            .nth(1)
+            .and_then(|s| s.strip_suffix("</sd_cpp_extra_args>"))
+            .unwrap();
+        let val: serde_json::Value = serde_json::from_str(json_str).unwrap();
+        let loras = val["lora"].as_array().unwrap();
+        assert_eq!(loras.len(), 2);
+        assert_eq!(loras[0]["is_high_noise"], false);
+        assert_eq!(loras[0]["multiplier"], 1.0);
+        assert!(loras[0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("qwen-image-2.1-lightning-4step.safetensors"));
+        assert_eq!(loras[1]["is_high_noise"], true);
+        assert_eq!(loras[1]["multiplier"], 0.8);
+        assert!(loras[1]["path"].as_str().unwrap().ends_with("hi.safetensors"));
+
+        inv.prompt = "plain prompt".to_string();
+        let plain_env = build_sd_server_prompt_with_extra_args(&inv);
+        assert!(!plain_env.contains("\"lora\""));
+    }
 }
