@@ -6,8 +6,8 @@ Get OpenLoom running on Windows 10/11 (x64) in under 5 minutes.
 
 Download the latest release from **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)**:
 
-- **NSIS Installer (recommended)**: `OpenLoom_0.4.2_x64-setup.exe`
-- **Enterprise MSI Installer**: `OpenLoom_0.4.2_x64_en-US.msi`
+- **NSIS Installer (recommended)**: `OpenLoom_0.4.3_x64-setup.exe`
+- **Enterprise MSI Installer**: `OpenLoom_0.4.3_x64_en-US.msi`
 
 OpenLoom keeps its desktop shell lightweight by decoupling the `llama.cpp` inference binary from the installer.
 

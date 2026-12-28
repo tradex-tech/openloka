@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-28
+
+**Serial Multi-Model Comparison Benchmark Arena, Zero-PII Anonymous Hardware Scorecard & Verified Wan 2.2 A14B UMA Video Pipeline**.
+
+### Added
+- **Serial Multi-Model Benchmark Arena (`d3706a5`)**:
+  - Pure-core validation & deduplication (`1–6` models), 4 prompt presets (`Coding`, `Reasoning`, `Creative`, `Multilingual`), and rounded anonymous hardware specs (`crates/openloom-core/src/arena.rs`).
+  - SQLite migration `0009_benchmark_arena.sql` & `store/arena.rs`, single-GPU-safe serial `ArenaService` (`arena://entry-update`, `arena://token`, `arena://run-done`, auto-continue on error, cancellation, and idle VRAM restore), and 7 Tauri IPC commands (`src-tauri/src/commands/arena.rs`).
+  - New **Arena** topbar tab with collapsible history sidebar, metrics comparison table, 2-column side-by-side response cards with winner toggle and inline Markdown rendering, 3-locale i18n parity, `0` raw `<select>`, and `0` UI emojis.
+- **Zero-PII Anonymous Hardware Scorecard**:
+  - Exports strictly anonymized hardware specs (rounded GB capacities; zero hostnames, usernames, paths, prompts, outputs, or UUIDs) in 3 local formats via `ScorecardModal`: dark Bento **960px Visual SVG Card** (plus 2x client-side PNG download), **GitHub-Flavored Markdown**, and **JSON**.
+- **Isolated Real-Hardware Video E2E Harness**:
+  - Added ignored `video_wan22_e2e_verify` test verifying `Wan 2.2 A14B` + SHA-256-pinned dual-expert `lightx2v` 4-step LoRA + `RIFE ONNX 2x` + Windows Media Foundation H.264 `.mp4` end-to-end (`640x368`, 9 keyframes -> 17 frames @ 16fps in `225.4s` on Zenbook Intel Arc 140T; `ftyp/moov/avc1` valid, crisp thumbnail, frame-extraction lineage verified).
+
+### Fixed
+- **Wan 2.2 A14B UMA Out-of-Memory Root Cause (`f62dcb1`)**: Automatically enables `--mmap --params-backend diffusion=disk --segmented-compute on --max-vram <6|8> --batched-cfg off` for heavy/dual-expert video models on UMA or `<24 GiB` VRAM, eliminating Vulkan `ErrorOutOfDeviceMemory` staging buffer failures.
+- **Intel Arc Vulkan `conv3d` Frame-0 Scanlines & Video Thumbnails**: Added `--conv-direct auto,vae=off` for Vulkan Wan video pipelines and prioritized decoded middle keyframes for sharp thumbnails in RIFE `.mp4` mode.
+- **True 4-Step Distilled LightX2V Wan 2.2 Parameters**: Corrected `wan2.2-t2v-a14b-lightning-4step` and `wan2.2-i2v-a14b-lightning-4step` to `recommended_steps: 2`, `recommended_high_noise_steps: Some(2)` (4 total steps instead of 16 CFG passes), `recommended_cfg: 1.0`, `recommended_flow_shift: Some(5.0)`, and exact verified file sizes (`613,518,320` B).
+
 ## [0.4.2] - 2026-12-28
 
 **4-Step Lightning LoRA Accelerator Packs, Model Trust & Security Shield, Foundation vNext, AI Video Workbench, VLM + MCP, and Pro Studio Toolbox (`P1–P3`)**: brings all milestones since `v0.2.4` together into a single release.

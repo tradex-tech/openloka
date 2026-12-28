@@ -70,7 +70,7 @@ OpenLoom 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://ww
 | | |
 | :--- | :--- |
 | **Auto-Tiering 与极速加速引擎**<br>依硬件分级（`CUDA` / `Vulkan` / `UMA` / `CPU`）、**`NVMe 越级可跑`（`mmap` + `--cpu-moe` 三层流式加载突破物理 RAM 跑 80B–120B 稀疏 MoE）**、Windows Commit 与 Hard Page Fault 置换守护、15 秒 `llama-bench` 本机校准、`ThinkingBudget`（自动／关闭／精简／深度）、8 GiB NVMe KV 池缓存、SWA `--swa-full` 多轮缓存、`--slot-save-path` 磁盘前缀缓存与推测解码自动配对，开箱即达极速。 | **联邦模型库、安全防护与 LMArena 排行**<br>内置 LLM／生图／视频三领域 **LMArena 实时排行**与 **Pre-Flight 最佳版本理由**，整合 **Model Trust & Security Shield 五层零遥测安全防护**（来源信任分级、`chat_template` 注入扫描、ONNX 防穿越、流式官方 Git LFS SHA-256 强校验），搭配 `4 MiB` 免费多连接断点加速下载。 |
-| **Local Studio 2.0（零 Python 离线工坊）**<br>整合文生图／指令改图（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、**4-Step Lightning LoRA 一键加速包（最高 `6.72×` 提速，6 套 SHA-256 锁定官方包）**、**AI 视频工坊（`Wan 2.2 / Wan 2.1` T2V／I2V、RIFE ONNX `2x/3x` 补帧与原生 Windows H.264 `.mp4` 导出）**、`sd-server` 常驻热机、离线证件照 (P0)、离线 OCR (`PP-OCRv4`, P1)、人像修复 (`GFPGAN v1.4`, P2)、AI 无痕改字 (P3)、`RMBG-1.4`、`LaMa`、`Real-ESRGAN` 与 GPU 双向自动释放。 | **快慢双脑多模态与 MCP 对话工作室**<br>一体化无边框标题栏、零遮挡阅读界面、**项目分组侧边栏**、**快脑／自动／深脑** 路由切换、**VLM 视觉问答（自动配对 `mmproj`、贴图即时预热、`image_url` 优先）**、**Stdio MCP 工具沙盒（并行执行、每次调用须经明确批准与风险联动）**，并实时显示 TTFT / Decode / VRAM 体检条。 |
+| **Local Studio 2.0（零 Python 离线工坊）**<br>整合文生图／指令改图（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、**4-Step Lightning LoRA 一键加速包（最高 `6.72×` 提速，6 套 SHA-256 锁定官方包）**、**AI 视频工坊（`Wan 2.2 A14B` UMA 磁盘流式实机验证通过、`Wan 2.1` T2V／I2V、RIFE ONNX `2x/3x` 补帧与原生 Windows H.264 `.mp4` 导出）**、`sd-server` 常驻热机、离线证件照 (P0)、离线 OCR (`PP-OCRv4`, P1)、人像修复 (`GFPGAN v1.4`, P2)、AI 无痕改字 (P3)、`RMBG-1.4`、`LaMa`、`Real-ESRGAN` 与 GPU 双向自动释放。 | **快慢双脑多模态、对比评测与 MCP 对话工作室**<br>一体化无边框标题栏、项目分组侧边栏、**单机串行多模型对比评测 Arena 与零隐私匿名硬件跑分卡（SVG / PNG / Markdown / JSON）**、**快脑／自动／深脑** 路由切换、**VLM 视觉问答（自动配对 `mmproj`、贴图即时预热、`image_url` 优先）**、**Stdio MCP 工具沙盒（并行执行、明确批准与风险联动）**，并实时显示 TTFT / Decode / VRAM 体检条。 |
 | **Harness 等级本地 API 网关**<br>固定 `http://127.0.0.1:11435`，完整支持 Tool Calling 与 Thinking 流式输出，一键接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **热插拔引擎与 100% 零遥测**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支持一键回滚与 3 秒跑分），本地 SQLite WAL 存储、零硬件指纹上报，并通过 Windows Job Object 确保关闭时无残留进程。 |
 
 ---
@@ -109,8 +109,8 @@ OpenLoom 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 前往 **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)** 下载最新版本：
 
-- `OpenLoom_0.4.2_x64-setup.exe`（NSIS 安装包，推荐普通用户）
-- `OpenLoom_0.4.2_x64_en-US.msi`（MSI 安装包，适合企业环境部署）
+- `OpenLoom_0.4.3_x64-setup.exe`（NSIS 安装包，推荐普通用户）
+- `OpenLoom_0.4.3_x64_en-US.msi`（MSI 安装包，适合企业环境部署）
 
 ### 三步快速上手
 
@@ -181,8 +181,7 @@ openloom/
 | **v0.1.0 – v0.1.1**（已发布） | Windows x64 Auto-Tiering、热插拔 `llama.cpp`、MoE 混合卸载与 OOM 自愈、零拷贝模型库 ＋ Pre-Flight Fit、双主题 Bento 对话项目分组、OpenAI + Anthropic 本地 API 网关 |
 | **v0.2.0 – v0.2.4**（已发布） | **Local Studio 2.0 + 离线证件照 (P0)**（`sd-server` 常驻加速、`/v1/images/edits`、4 步 Lightning LoRA、`RMBG-1.4` 连接池、`LaMa`、`Real-ESRGAN`、单边扩图／指令局部重绘、GPU 双向仲裁）、**极速加速引擎（S1–S3）**（15 秒 `llama-bench` 校准、`--swa-full`、`--slot-save-path`、Windows Commit 守护、推测解码自动配对、快慢双脑 `openloom/auto`/`fast`/`deep`）、**`NVMe 越级可跑`（80B–120B 稀疏 MoE）**、LMArena 实时排行与 `4 MiB` 多连接断点下载器 |
 | **v0.2.5 – v0.3.0**（已发布） | **Pro Studio Toolbox P1–P3**（离线 `PP-OCRv4` OCR、`YuNet + GFPGAN v1.4` 人像修复、AI 无痕改字与精修预设）、**AI 视频工坊**（`Wan 2.2 / Wan 2.1` T2V／I2V、LMArena Video 排行与提取帧）、**VLM (`mmproj`) 多模态看图对话**与 **Stdio MCP Client 沙盒** |
-| **v0.4.0 – v0.4.2**（已发布） | **Foundation vNext**（能力探测、VLM 贴图预热、`ResourceGovernor`、`ThinkingBudget`、8 GiB NVMe KV 池、Hard Page Fault 守护、RIFE ONNX `2x/3x` 补帧、Windows Media Foundation H.264 `.mp4` 封装）、**Model Trust & Security Shield**（默认最严格 5 层本机安全防护）与 **4-Step Lightning LoRA 一键加速包**（6 套 SHA-256 官方包、`sd-server` 最高 `6.72×` 提速） |
-| **v0.4.x**（规划中） | 单机串行多模型同题对比评测（Serial Benchmark Arena）、零隐私匿名硬件跑分卡与 `Wan 2.2` 双专家 4 步 LoRA 实机出片验证 |
+| **v0.4.0 – v0.4.3**（已发布） | **Foundation vNext**、**Model Trust & Security Shield**（默认最严格 5 层本机安全防护）、**4-Step Lightning LoRA 一键加速包**（最高 `6.72×` 提速）、**单机串行多模型对比评测 Arena & 零隐私匿名硬件跑分卡**（960px SVG / 2× PNG / Markdown / JSON）与 **实机验证 `Wan 2.2 A14B` UMA 磁盘流式 + 双专家 4 步 LoRA + RIFE ONNX `.mp4`** |
 | **v0.5.0**（长期规划） | 本地离线项目知识库（`sqlite-vec` PDF / Word / Markdown RAG）、macOS（Metal / MLX / oMLX）与 Linux 正式构建 |
 
 ---
