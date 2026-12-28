@@ -50,7 +50,7 @@ export function SamplingPopover({
   };
 
   return (
-    <div className="bento-card animate-fade-in absolute bottom-full left-0 z-30 mb-2.5 w-full max-w-[460px] space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs shadow-xl">
+    <div className="bento-card animate-fade-in absolute bottom-full left-0 z-30 mb-2.5 w-full max-w-[500px] space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs shadow-xl">
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold text-[var(--text-primary)]">
           {t("chat.sampling")}
@@ -109,7 +109,7 @@ export function SamplingPopover({
           />
         </label>
         <label className="flex flex-col justify-end gap-1">
-          <span className="whitespace-nowrap text-[var(--text-muted)]">
+          <span className="leading-tight text-[var(--text-muted)]">
             {t("chat.maxTokens")}
           </span>
           <input

@@ -589,16 +589,20 @@ pub fn detect_sdcpp_phase(line: &str) -> Option<&'static str> {
     let lower = line.to_ascii_lowercase();
     if lower.contains("decode_first_stage")
         || lower.contains("vae decode")
+        || lower.contains("vae_decode")
         || lower.contains("decoding latent")
         || lower.contains("sampling completed")
     {
         Some("decoding_vae")
+    } else if lower.contains("sampling started") || lower.contains("generate_image") {
+        Some("generating")
     } else if lower.contains("loading model")
         || lower.contains("loading tensors")
         || lower.contains("loading diffusion")
         || lower.contains("loading llm")
         || lower.contains("loading vae")
         || lower.contains("loading clip")
+        || lower.contains("encode_prompt")
     {
         Some("loading_model")
     } else {
@@ -628,6 +632,7 @@ pub(crate) async fn stream_sdcpp_pipe_dynamic<R: tokio::io::AsyncRead + Unpin>(
     let mut last_step: Option<u32> = None;
     let mut last_job_id: Option<String> = None;
     let mut saw_step = false;
+    let mut in_sampling = false;
     let mut last_phase: Option<&'static str> = None;
 
     let mut process_segment = |seg: &str| -> bool {
@@ -638,9 +643,36 @@ pub(crate) async fn stream_sdcpp_pipe_dynamic<R: tokio::io::AsyncRead + Unpin>(
             last_job_id = Some(ctx.job_id.clone());
             last_step = None;
             saw_step = false;
+            in_sampling = false;
             last_phase = None;
         }
+        let seg_lower = seg.to_ascii_lowercase();
+        if seg_lower.contains("sampling started") {
+            in_sampling = true;
+            last_step = None;
+        }
         if let Some((cur, tot)) = parse_sdcpp_progress_line(seg) {
+            let looks_sampling_step =
+                in_sampling || seg_lower.contains("s/it") || seg_lower.contains("it/s");
+            if !looks_sampling_step && last_phase == Some("loading_model") {
+                let load_pct = 5.0 + (cur as f64 / tot.max(1) as f64) * 5.0;
+                if last_emit.elapsed() >= PROGRESS_THROTTLE {
+                    last_emit = Instant::now();
+                    sink.emit_json(
+                        "studio://job-progress",
+                        json!({
+                            "jobId": ctx.job_id,
+                            "phase": "loading_model",
+                            "currentStep": 0,
+                            "totalSteps": 0,
+                            "percent": load_pct.clamp(5.0, 10.0),
+                            "itemIndex": ctx.batch_item_index,
+                            "itemTotal": ctx.batch_item_total,
+                        }),
+                    );
+                }
+                return true;
+            }
             saw_step = true;
             let step_changed = last_step != Some(cur);
             if step_changed || last_emit.elapsed() >= PROGRESS_THROTTLE || cur == tot {
@@ -673,7 +705,10 @@ pub(crate) async fn stream_sdcpp_pipe_dynamic<R: tokio::io::AsyncRead + Unpin>(
             return true;
         }
         if let Some(phase) = detect_sdcpp_phase(seg) {
-            if phase == "loading_model" && !saw_step && last_phase != Some("loading_model") {
+            if phase == "generating" {
+                in_sampling = true;
+                last_phase = Some("generating");
+            } else if phase == "loading_model" && !saw_step && last_phase != Some("loading_model") {
                 last_phase = Some("loading_model");
                 sink.emit_json(
                     "studio://job-progress",
