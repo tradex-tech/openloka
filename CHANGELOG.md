@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-28
+
+**4-Step Lightning LoRA Accelerator Packs, Model Trust & Security Shield, Foundation vNext, AI Video Workbench, VLM + MCP, and Pro Studio Toolbox (`P1–P3`)**: brings all milestones since `v0.2.4` together into a single release.
+
 ### Added
+- **4-Step Lightning LoRA 1-Click Accelerator Packs (`v0.4.2`)**:
+  - Added 6 official Git LFS SHA-256-pinned accelerator packs (`Qwen-Image-2.1`, `Qwen-Image-Edit-2511`, `Qwen-Image-2512`, `SDXL`, and `Wan 2.2` dual-expert) from `lightx2v` / `ByteDance` with strict Qwen sub-family isolation, `SecurityGate` verified installation, **Accelerator Packs** management card, and a **4-Step Turbo** toggle in `StudioPromptBar`.
+  - Measured on Zenbook Arc 140T: `sd-cli` `351.49s -> 64.03s` (`5.49x`), `sd-server` **`52.28s`** (`6.72x`), instruction edit `372.4s -> 146.24s` (`2.55x`), and live `1024x1024` 4-step generation in `141.28s` with zero striping.
+- **Model Trust & Security Shield (`v0.4.1`)**:
+  - Added secure-by-default 5-layer zero-Python, zero-telemetry protection: source trust tiers & spoofing detection, extension whitelist & path sanitization, GGUF bounds & `chat_template` injection/nesting-depth scanning, ONNX `external_data` path traversal protection, streaming official Git LFS SHA-256 verification, safe chat-template override, and MCP risk escalation.
+- **Foundation vNext (`v0.4`)**:
+  - **Phase 1 Core Infrastructure**: Added `probe_cli_capabilities`, VLM `image_url`-first payloads with paste-time prewarm (`47.9–53.0s -> 0.90s`), 20 ms `TokenCoalescer`, parallel MCP tool execution, `ResourceGovernor`, `ExecutionBackend` + `smoke_probe()`, and modular decomposition of core runtime files.
+  - **Phase 2 Speed & Control Weapons**: Added `ThinkingBudget` (`Auto / Off / Concise / Deep`), 8 GiB LRU multi-project NVMe KV cache pool (`0007_kv_cache_and_perf.sql`), GPU shader/graph cache persistence, optional startup prewarm (default off), `OptimalVariantResolver` transparent fit reasons (`BEST_*` in `PreFlightPreviewModal`), SQLite `perf_profiles` + Windows Hard Page Fault Swap Guard, `sd-cli` attention selection (`diffusion=sage` on CUDA/ROCm, `off,diffusion=flash` on Vulkan), universal 18 MB zero-Python RIFE ONNX (`Off/2x/3x`) frame interpolation, native Windows Media Foundation H.264 `.mp4` muxer, dual-expert `TurboLora` slots, and empirical `DFlash/MTP` hardware-class ratio guard.
 - **Route C (`v0.2.5` AI Video Workbench — T2V / I2V, `Video` Domain & Live Video Rankings)**:
   - **Pure Core Video Profiles & DTOs (`crates/openloom-core`)**: Added `StudioPromptMode::Video`, `StudioGenerateVideoRequest`, optional video defaults (`default_frames`, `default_fps`, `max_safe_frames_uma`, `default_flow_shift`) on `StudioModelProfile` covering `Wan 2.2 TI2V 5B`, `Wan 2.2 A14B MoE`, `Wan 2.1 I2V 14B`, and `LTX-2 19B`, plus `RankedVideoRaw` / `RankedVideoItem` and `RankingsSnapshot.video` (`#[serde(default)]`).
   - **Live LMArena Video Rankings (`scripts/sync-rankings.mjs` + `data/rankings.json`)**: Synced official `text_to_video`, `image_to_video`, and `video_edit` Parquet datasets (`6` closed-source baselines + `4` open-weight video entries: `MiniMax H3`, `HunyuanVideo 1.5`, `LTX-2 19B`, `Wan 2.2 A14B MoE`) with real Elo numbers and `—` for missing sub-arenas.
@@ -25,7 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Raised `ONNX_POOL_MAX_SESSIONS` from `3` to `5`, added `AppError::NoFaceDetected`, reported all 5 Studio engines (`sd.cpp`, `onnx`, `realesrgan`, `ocr`, `face_restore`) in **Hardware & Engines**, and synced 3-locale i18n parity.
 
 ### Fixed
-- Positioned `McpToolPopover` and `SamplingPopover` above `ToolApprovalBanner` in `ChatPage` to prevent popover occlusion during active tool approvals, and synced the Settings **About** version badge to `v0.2.4`.
+- Fixed `Qwen-Image-2.1` BF16 VAE `--vae-tiling` white-stripe artifacts in `acceleration.rs` and `sd-server` JSON `"lora"` protocol handling in `sd_server/args.rs`.
+- Prevented `sd.cpp` model-loading tqdm bars from jumping generation progress prematurely to `92%` (`studio/sdcpp.rs`), and fixed `SamplingPopover` label wrapping (`max-w-[500px]`).
+- Positioned `McpToolPopover` and `SamplingPopover` above `ToolApprovalBanner` in `ChatPage` to prevent popover occlusion during active tool approvals, and centralized the UI version badge (`src/core/version.ts`).
 - Constrained side-panel Studio canvas viewport with explicit `aspect-ratio` wrapper and `overflow-hidden` so canvas images never overlap the top `EditToolbar` or bottom action bar while keeping OCR bounding boxes pixel-tight.
 - Tightened `RetouchPresetsSidePanel` spacing so all cards and tips fit cleanly at `1280×800` without scrolling.
 

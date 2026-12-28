@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { OpenLoomLogo } from "@/core/components/OpenLoomLogo";
+import { APP_VERSION } from "@/core/version";
 import { OomFallbackToast } from "@/features/runtime/OomFallbackToast";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
 import { useAppStore } from "@/features/settings/useAppStore";
@@ -190,7 +191,7 @@ export function AppLayout({
               {t("app.name")}
             </span>
             <span className="hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--text-muted)] sm:inline-flex">
-              v0.2.4
+              v{APP_VERSION}
             </span>
           </button>
         </div>

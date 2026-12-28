@@ -69,8 +69,8 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 | | |
 | :--- | :--- |
-| **Auto-Tiering 與極速加速引擎**<br>依硬體分級（`CUDA` / `Vulkan` / `UMA` / `CPU`）、**`NVMe 越級可跑`（`mmap` + `--cpu-moe` 三層串流突破實體 RAM 跑 80B–120B 稀疏 MoE）**、Windows Commit 守護、15 秒 `llama-bench` 本機校準、SWA `--swa-full` 多輪快取、`--slot-save-path` 磁碟前綴快取、線性量化偏好與原生推測解碼自動配對（`DFlash2`/`EAGLE-3`/`MTP`/`draft-simple`），開箱即達極速。 | **聯邦模型庫、LMArena 排行與預演**<br>內建 LLM 與生圖／改圖雙領域 **LMArena 即時排行**（本機評估硬體適配），整合 HuggingFace / `hf-mirror` / ModelScope 搜尋、`4 MiB` 免費多連線斷點加速下載與下載前預演。 |
-| **Local Studio 2.0（零 Python 離線工坊）**<br>整合文生圖／指令改圖（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、**AI 影片工坊（`Wan 2.2 / Wan 2.1` T2V／I2V、播放與影格擷取修圖）**、`sd-server` 常駐熱機、**離線證件照 (P0)**、**離線 OCR (`PP-OCRv4`, P1)**、**人像修復 (`GFPGAN v1.4`, P2)**、**AI 無痕改字與精修預設 (P3)**、`RMBG-1.4`、`LaMa`、`Real-ESRGAN` 與 GPU 雙向自動釋放。 | **快慢雙腦多模態與 MCP 對話工作室**<br>一體化無邊框標題列、零遮擋閱讀介面、**專案群組側邊欄**、**快腦／自動／深腦** 路由切換、**VLM 視覺問答（自動配對 `mmproj`、貼圖／拖放）**、**Stdio MCP 工具沙盒（每次呼叫須經明確核准）**，並即時顯示 TTFT / Decode / VRAM 體檢條。 |
+| **Auto-Tiering 與極速加速引擎**<br>依硬體分級（`CUDA` / `Vulkan` / `UMA` / `CPU`）、**`NVMe 越級可跑`（`mmap` + `--cpu-moe` 三層串流突破實體 RAM 跑 80B–120B 稀疏 MoE）**、Windows Commit 與 Hard Page Fault 置換守護、15 秒 `llama-bench` 本機校準、`ThinkingBudget`（自動／關閉／精簡／深度）、8 GiB NVMe KV 池快取、SWA `--swa-full` 多輪快取、`--slot-save-path` 磁碟前綴快取與推測解碼自動配對，開箱即達極速。 | **聯邦模型庫、安全防護與 LMArena 排行**<br>內建 LLM／生圖／影片三領域 **LMArena 即時排行**與 **Pre-Flight 最佳版本理由**，整合 **Model Trust & Security Shield 五層零遙測安全防護**（來源信任分級、`chat_template` 注入掃描、ONNX 防穿越、串流官方 Git LFS SHA-256 強校驗），搭配 `4 MiB` 免費多連線斷點加速下載。 |
+| **Local Studio 2.0（零 Python 離線工坊）**<br>整合文生圖／指令改圖（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、**4-Step Lightning LoRA 一鍵加速包（最高 `6.72×` 提速，6 套 SHA-256 鎖定官方包）**、**AI 影片工坊（`Wan 2.2 / Wan 2.1` T2V／I2V、RIFE ONNX `2x/3x` 補幀與原生 Windows H.264 `.mp4` 匯出）**、`sd-server` 常駐熱機、離線證件照 (P0)、離線 OCR (`PP-OCRv4`, P1)、人像修復 (`GFPGAN v1.4`, P2)、AI 無痕改字 (P3)、`RMBG-1.4`、`LaMa`、`Real-ESRGAN` 與 GPU 雙向自動釋放。 | **快慢雙腦多模態與 MCP 對話工作室**<br>一體化無邊框標題列、零遮擋閱讀介面、**專案群組側邊欄**、**快腦／自動／深腦** 路由切換、**VLM 視覺問答（自動配對 `mmproj`、貼圖即時預熱、`image_url` 優先）**、**Stdio MCP 工具沙盒（平行執行、每次呼叫須經明確核准與風險連動）**，並即時顯示 TTFT / Decode / VRAM 體檢條。 |
 | **Harness 等級本地 API 網關**<br>固定 `http://127.0.0.1:11435`，完整支援 Tool Calling 與 Thinking 串流，一鍵接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **熱插拔引擎與 100% 零遙測**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支援一鍵回滾與 3 秒跑分），本地 SQLite WAL 儲存、零硬體指紋上報，並透過 Windows Job Object 確保關閉時無殘留進程。 |
 
 ---
@@ -109,8 +109,8 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 前往 **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)** 下載最新版本：
 
-- `OpenLoom_0.2.4_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
-- `OpenLoom_0.2.4_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
+- `OpenLoom_0.4.2_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
+- `OpenLoom_0.4.2_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
 
 ### 三步驟快速上手
 
@@ -180,8 +180,10 @@ openloom/
 | :--- | :--- |
 | **v0.1.0 – v0.1.1**（已發布） | Windows x64 Auto-Tiering、熱插拔 `llama.cpp`、MoE 混合卸載與 OOM 自癒、零拷貝模型庫 ＋ Pre-Flight Fit、雙主題 Bento 對話專案群組、OpenAI + Anthropic 本地 API 網關 |
 | **v0.2.0 – v0.2.4**（已發布） | **Local Studio 2.0 + 離線證件照 (P0)**（`sd-server` 常駐加速、`/v1/images/edits`、4 步 Lightning LoRA、`RMBG-1.4` 連線池、`LaMa`、`Real-ESRGAN`、單邊擴圖／指令局部重繪、GPU 雙向仲裁）、**極速加速引擎（S1–S3）**（15 秒 `llama-bench` 校準、`--swa-full`、`--slot-save-path`、Windows Commit 守護、推測解碼自動配對、快慢雙腦 `openloom/auto`/`fast`/`deep`）、**`NVMe 越級可跑`（80B–120B 稀疏 MoE）**、LMArena 即時排行與 `4 MiB` 多連線斷點下載器 |
-| **v0.2.5**（規劃中） | Pro Studio 工具箱剩餘項目（PaddleOCR/RapidOCR 抽字、人像變清晰、AI 無痕改字）與 AI 影片工坊（T2V / I2V） |
-| **v0.3 – v0.5**（長期規劃） | VLM（`mmproj`）多模態看圖對話、MCP Client 沙盒擴充、單機串行對比評測、離線知識庫（RAG）、macOS 與 Linux 正式建置 |
+| **v0.2.5 – v0.3.0**（已發布） | **Pro Studio Toolbox P1–P3**（離線 `PP-OCRv4` OCR、`YuNet + GFPGAN v1.4` 人像修復、AI 無痕改字與精修預設）、**AI 影片工坊**（`Wan 2.2 / Wan 2.1` T2V／I2V、LMArena Video 排行與影格擷取）、**VLM (`mmproj`) 多模態看圖對話**與 **Stdio MCP Client 沙盒** |
+| **v0.4.0 – v0.4.2**（已發布） | **Foundation vNext**（能力探測、VLM 貼圖預熱、`ResourceGovernor`、`ThinkingBudget`、8 GiB NVMe KV 池、Hard Page Fault 守護、RIFE ONNX `2x/3x` 補幀、Windows Media Foundation H.264 `.mp4` 封裝）、**Model Trust & Security Shield**（預設最嚴格 5 層本機安全防護）與 **4-Step Lightning LoRA 一鍵加速包**（6 套 SHA-256 官方包、`sd-server` 最高 `6.72×` 提速） |
+| **v0.4.x**（規劃中） | 單機串行多模型同題對比評測（Serial Benchmark Arena）、零隱私匿名硬體跑分卡與 `Wan 2.2` 雙專家 4 步 LoRA 實機出片驗證 |
+| **v0.5.0**（長期規劃） | 本機離線專案知識庫（`sqlite-vec` PDF / Word / Markdown RAG）、macOS（Metal / MLX / oMLX）與 Linux 正式建置 |
 
 ---
 

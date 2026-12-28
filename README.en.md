@@ -69,8 +69,8 @@ Running local LLMs on everyday laptops usually hits three walls: **misdetected i
 
 | | |
 | :--- | :--- |
-| **Auto-Tiering & Speed Engine**<br>Hardware-class tuning (`CUDA` / `Vulkan` / `UMA` / `CPU`), **`NVMe Stretch` (`mmap` + `--cpu-moe` three-tier streaming for 80B–120B sparse MoE beyond physical RAM)**, Windows Commit Limit Guard, 15s `llama-bench` auto-calibration, SWA `--swa-full` cache reuse, `--slot-save-path` disk prefix cache, linear quant preference, and auto-paired native speculative decoding (`DFlash2`/`EAGLE-3`/`MTP`/`draft-simple`). | **Federated Model Hub, LMArena Rankings & Pre-Flight**<br>Built-in live **LMArena rankings** for both LLMs and Image/Edit models evaluated locally on your hardware, plus HuggingFace / `hf-mirror` / ModelScope search, free `4 MiB` multi-connection resumable downloads, and header previews. |
-| **Local Studio 2.0 (Zero-Python Offline Studio)**<br>T2I & instruction editing (`Qwen-Image-2.1`, `FLUX.2 [klein]`, `Z-Image-Turbo`), **AI Video Workbench (`Wan 2.2 / Wan 2.1` T2V/I2V, playback & frame extraction to edit)**, hot-resident `sd-server`, **offline ID Photo Studio (P0)**, **offline OCR (`PP-OCRv4`, P1)**, **Face Restore (`GFPGAN v1.4`, P2)**, **AI Seamless Text Replace & Retouch Presets (P3)**, `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, and bidirectional GPU release. | **Dual-Brain Multimodal & MCP Chat Studio**<br>Frameless unified titlebar, zero-occlusion reading layout, **Projects / Groups** sidebar, **Fast | Auto | Deep** routing pill, **VLM vision chat (auto-paired `mmproj`, paste/drop images)**, **sandboxed stdio MCP client (explicit per-call approval)**, and live TTFT / Decode / VRAM metrics. |
+| **Auto-Tiering & Speed Engine**<br>Hardware-class tuning (`CUDA` / `Vulkan` / `UMA` / `CPU`), **`NVMe Stretch` (`mmap` + `--cpu-moe` three-tier streaming for 80B–120B sparse MoE beyond physical RAM)**, Windows Commit & Hard Page Fault Swap Guards, 15s `llama-bench` auto-calibration, `ThinkingBudget` (`Auto / Off / Concise / Deep`), 8 GiB NVMe KV cache pool, SWA `--swa-full` cache reuse, `--slot-save-path` disk prefix cache, and auto-paired speculative decoding. | **Federated Model Hub, Security Shield & LMArena Rankings**<br>Built-in live **LMArena rankings** across LLM, Image/Edit, and Video with transparent **Pre-Flight** fit reasons, **Model Trust & Security Shield** (5-layer zero-telemetry defense: source trust tiers, `chat_template` scanning, ONNX path-traversal guards, streaming official Git LFS SHA-256 verification), and free `4 MiB` resumable chunked downloads. |
+| **Local Studio 2.0 (Zero-Python Offline Studio)**<br>T2I & instruction editing (`Qwen-Image-2.1`, `FLUX.2 [klein]`, `Z-Image-Turbo`), **4-Step Lightning LoRA 1-Click Accelerator Packs (up to `6.72x` faster, 6 SHA-256-pinned official packs)**, **AI Video Workbench (`Wan 2.2 / Wan 2.1` T2V/I2V, RIFE ONNX `2x/3x` frame interpolation & native Windows H.264 `.mp4` export)**, hot-resident `sd-server`, offline ID Photo Studio (P0), offline OCR (`PP-OCRv4`, P1), Face Restore (`GFPGAN v1.4`, P2), AI Seamless Text Replace (P3), `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, and bidirectional GPU release. | **Dual-Brain Multimodal & MCP Chat Studio**<br>Frameless unified titlebar, zero-occlusion reading layout, **Projects / Groups** sidebar, **Fast | Auto | Deep** routing pill, **VLM vision chat (auto-paired `mmproj`, paste-time prewarm, `image_url`-first)**, **sandboxed stdio MCP client (parallel execution, explicit per-call approval & risk escalation)**, and live TTFT / Decode / VRAM metrics. |
 | **Harness-Grade Local API Gateway**<br>Runs on `http://127.0.0.1:11435` with full Tool Calling & Thinking SSE translation for **Cursor, OpenCode, CC Switch, Claude Code, and Magpie**. | **Hot-Pluggable Engines & 100% Zero Telemetry**<br>Decoupled `llama.cpp`, `sd.cpp`, ONNX Runtime, and Real-ESRGAN (with rollback & 3s benchmark), local SQLite WAL storage, zero fingerprinting, and Windows Job Object cleanup. |
 
 ---
@@ -109,8 +109,8 @@ Never. OpenLoom is **100% local-first with zero telemetry**. All conversations, 
 
 Download the latest installer from **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)**:
 
-- `OpenLoom_0.2.4_x64-setup.exe` (NSIS installer, recommended)
-- `OpenLoom_0.2.4_x64_en-US.msi` (MSI enterprise installer)
+- `OpenLoom_0.4.2_x64-setup.exe` (NSIS installer, recommended)
+- `OpenLoom_0.4.2_x64_en-US.msi` (MSI enterprise installer)
 
 ### First Run (3 Steps)
 
@@ -180,8 +180,10 @@ openloom/
 | :--- | :--- |
 | **v0.1.0 – v0.1.1** *(Released)* | Windows x64 Auto-Tiering, hot-pluggable `llama.cpp`, MoE hybrid offloading & OOM recovery, zero-copy Model Hub + Pre-Flight Fit, Dual-Theme Bento UI with Chat Projects/Groups, OpenAI + Anthropic local gateway |
 | **v0.2.0 – v0.2.4** *(Released)* | **Local Studio 2.0 + Offline ID Photo Studio (P0)** (`sd-server` residency, `/v1/images/edits`, 4-step Lightning LoRA, pooled `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, Outpaint & Masked Inpaint, GPU arbiter), **Universal Speed Engine (S1–S3)** (15s `llama-bench` calibration, `--swa-full`, `--slot-save-path`, Windows Commit Guard, auto-paired speculative decoding, Dual-Brain `openloom/auto`/`fast`/`deep`), **`NVMe Stretch` (80B–120B sparse MoE)**, live LMArena rankings, and `4 MiB` chunked downloader |
-| **v0.2.5** *(Upcoming)* | Remaining Pro Studio Toolbox items (PaddleOCR/RapidOCR, Face Restore, AI seamless text replace) and AI Video Workbench (T2V / I2V) |
-| **v0.3 – v0.5** *(Planned)* | VLM (`mmproj`) multimodal chat, MCP Client sandbox, serial comparison benchmark, offline RAG, and macOS / Linux builds |
+| **v0.2.5 – v0.3.0** *(Released)* | **Pro Studio Toolbox P1–P3** (offline `PP-OCRv4` OCR, `YuNet + GFPGAN v1.4` Face Restore, AI Seamless Text Replace & Retouch Presets), **AI Video Workbench** (`Wan 2.2 / Wan 2.1` T2V/I2V, LMArena Video rankings & frame extraction), **VLM (`mmproj`) multimodal chat**, and **sandboxed stdio MCP client** |
+| **v0.4.0 – v0.4.2** *(Released)* | **Foundation vNext** (CLI capability probing, VLM paste-time prewarm, `ResourceGovernor`, `ThinkingBudget`, 8 GiB NVMe KV cache pool, Hard Page Fault Swap Guard, RIFE ONNX `2x/3x` interpolation, native Windows Media Foundation H.264 `.mp4` muxer), **Model Trust & Security Shield** (secure-by-default 5-layer defense), and **4-Step Lightning LoRA 1-Click Accelerator Packs** (6 SHA-256-pinned packs, up to `6.72x` faster on `sd-server`) |
+| **v0.4.x** *(Upcoming)* | Serial multi-model comparison benchmark arena, zero-PII anonymous hardware scorecard, and real-hardware `Wan 2.2` dual-expert 4-step LoRA video verification |
+| **v0.5.0** *(Planned)* | Offline project knowledge base (`sqlite-vec` PDF / Word / Markdown RAG), plus formal macOS (Metal / MLX / oMLX) and Linux builds |
 
 ---
 

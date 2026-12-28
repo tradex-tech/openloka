@@ -6,6 +6,7 @@ import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { OpenLoomLogo } from "@/core/components/OpenLoomLogo";
+import { APP_VERSION } from "@/core/version";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type { DualBrainConfig, DualBrainMode, MirrorId, ModelRecord } from "@/core/types/ipc";
@@ -481,7 +482,7 @@ export function SettingsPage() {
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   {t("settings.aboutTitle")}
                 </h3>
-                <Badge className="font-mono">v0.2.4</Badge>
+                <Badge className="font-mono">v{APP_VERSION}</Badge>
                 <Badge>Apache-2.0</Badge>
               </div>
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
