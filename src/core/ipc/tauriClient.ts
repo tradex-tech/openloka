@@ -1,4 +1,5 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { arenaClient } from "./arenaClient";
 import { chatClient } from "./chatClient";
 import { isAppErrorPayload } from "./invoke";
 import { mcpClient } from "./mcpClient";
@@ -16,6 +17,7 @@ export const tauriClient = {
   ...systemClient,
   ...modelsClient,
   ...chatClient,
+  ...arenaClient,
   ...mcpClient,
   ...studioClient,
   listen<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {

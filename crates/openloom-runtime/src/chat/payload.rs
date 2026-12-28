@@ -124,7 +124,7 @@ pub(super) fn make_auto_title(content: &str) -> String {
 }
 
 
-pub(super) fn sample_memory(sys: &mut System, peak_ram_mb: &mut u32, peak_vram_mb: &mut Option<u32>) {
+pub(crate) fn sample_memory(sys: &mut System, peak_ram_mb: &mut u32, peak_vram_mb: &mut Option<u32>) {
     sys.refresh_memory();
     let ram_mb = (sys.used_memory() / (1024 * 1024)) as u32;
     if ram_mb > *peak_ram_mb {

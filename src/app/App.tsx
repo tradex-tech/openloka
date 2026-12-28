@@ -23,6 +23,9 @@ const HardwareEnginesPage = lazy(() =>
 const ApiGatewayPage = lazy(() =>
   import("@/features/gateway/ApiGatewayPage").then((m) => ({ default: m.ApiGatewayPage })),
 );
+const ArenaPage = lazy(() =>
+  import("@/features/arena/ArenaPage").then((m) => ({ default: m.ArenaPage })),
+);
 const SettingsPage = lazy(() =>
   import("@/features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
@@ -34,6 +37,7 @@ export function App() {
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [chatSidebarOpen, setChatSidebarOpen] = useState(true);
   const [studioSidebarOpen, setStudioSidebarOpen] = useState(true);
+  const [benchmarkSidebarOpen, setBenchmarkSidebarOpen] = useState(true);
 
   const hydrateFromBackend = useAppStore((s) => s.hydrateFromBackend);
   const theme = useAppStore((s) => s.theme);
@@ -85,6 +89,9 @@ export function App() {
       } else if (key === "b" && activeNav === "studio") {
         e.preventDefault();
         setStudioSidebarOpen((v) => !v);
+      } else if (key === "b" && activeNav === "benchmark") {
+        e.preventDefault();
+        setBenchmarkSidebarOpen((v) => !v);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -97,10 +104,17 @@ export function App() {
     setLauncherOpen(true);
   };
 
-  const currentSidebarOpen = activeNav === "studio" ? studioSidebarOpen : chatSidebarOpen;
+  const currentSidebarOpen =
+    activeNav === "studio"
+      ? studioSidebarOpen
+      : activeNav === "benchmark"
+        ? benchmarkSidebarOpen
+        : chatSidebarOpen;
   const handleToggleSidebar = () => {
     if (activeNav === "studio") {
       setStudioSidebarOpen((v) => !v);
+    } else if (activeNav === "benchmark") {
+      setBenchmarkSidebarOpen((v) => !v);
     } else {
       setChatSidebarOpen((v) => !v);
     }
@@ -144,6 +158,15 @@ export function App() {
           />
         )}
         {activeNav === "hardware" && <HardwareEnginesPage />}
+        {activeNav === "benchmark" && (
+          <ArenaPage
+            sidebarOpen={benchmarkSidebarOpen}
+            onOpenModels={() => {
+              setModelsDomain("llm");
+              setActiveNav("models");
+            }}
+          />
+        )}
         {activeNav === "gateway" && <ApiGatewayPage />}
         {activeNav === "settings" && <SettingsPage />}
       </Suspense>

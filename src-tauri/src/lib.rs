@@ -8,8 +8,8 @@ use openloom_runtime::engine::manager::EngineManager;
 use openloom_runtime::hub::downloader::DownloadManager;
 use openloom_runtime::store::resolve_db_path;
 use openloom_runtime::{
-    init_logging, ActiveProcessSlot, ChatService, GatewayServer, McpManager, ResourceGovernor,
-    RuntimeController, Store, StudioService, WorkloadKind,
+    init_logging, ActiveProcessSlot, ArenaService, ChatService, GatewayServer, McpManager,
+    ResourceGovernor, RuntimeController, Store, StudioService, WorkloadKind,
 };
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -27,6 +27,7 @@ pub struct AppState {
     pub runtime: RuntimeController,
     pub gateway: GatewayServer,
     pub chat: ChatService,
+    pub arena: ArenaService,
     pub studio: StudioService,
     pub mcp: Arc<McpManager>,
     pub governor: ResourceGovernor,
@@ -60,6 +61,7 @@ pub fn run() {
     let runtime = RuntimeController::new(active_process).with_governor(governor.clone());
     let gateway = GatewayServer::new(store.clone(), runtime.clone());
     let chat = ChatService::new();
+    let arena = ArenaService::new();
     let studio = StudioService::new();
     let mcp = Arc::new(McpManager::new());
     let mcp_exit = Arc::clone(&mcp);
@@ -82,6 +84,7 @@ pub fn run() {
         runtime,
         gateway,
         chat,
+        arena,
         studio,
         mcp,
         governor,
@@ -420,6 +423,14 @@ pub fn run() {
             commands::mcp::mcp_list_statuses,
             commands::mcp::mcp_list_tools,
             commands::mcp::mcp_resolve_tool_approval,
+            // Arena
+            commands::arena::arena_get_presets,
+            commands::arena::arena_start_run,
+            commands::arena::arena_cancel_run,
+            commands::arena::arena_list_runs,
+            commands::arena::arena_set_winner,
+            commands::arena::arena_delete_run,
+            commands::arena::arena_build_scorecard,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLoom desktop application");

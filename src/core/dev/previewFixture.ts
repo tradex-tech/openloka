@@ -1,5 +1,6 @@
 import type { NavId } from "@/app/navRegistry";
 import type { StudioAsset, StudioModelRecord, StudioSession } from "@/core/types/ipc";
+import { useArenaStore } from "@/features/arena/useArenaStore";
 import { useChatStore } from "@/features/chat/useChatStore";
 import { useMcpStore } from "@/features/mcp/useMcpStore";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
@@ -88,8 +89,155 @@ export function applyDevPreviewIfRequested(
     const dom = params.get("domain");
     setModelsDomain(dom === "llm" ? "llm" : dom === "video" ? "video" : "image");
     setActiveNav("models");
-  } else if (tab === "chat" || tab === "hardware" || tab === "gateway" || tab === "settings" || tab === "studio") {
+  } else if (
+    tab === "chat" ||
+    tab === "hardware" ||
+    tab === "benchmark" ||
+    tab === "gateway" ||
+    tab === "settings" ||
+    tab === "studio"
+  ) {
     setActiveNav(tab);
+  }
+
+  if (tab === "benchmark") {
+    const hw = {
+      schemaVersion: "1.0",
+      openloomVersion: "0.4.2",
+      osFamily: "Windows",
+      arch: "x86_64",
+      cpuModel: "Intel(R) Core(TM) Ultra 9 285H",
+      cpuPhysicalCores: 16,
+      cpuPCores: 6,
+      ramTotalGb: 31,
+      gpuVendor: "Intel",
+      gpuName: "Intel(R) Arc(TM) 140T GPU",
+      gpuIsIntegrated: true,
+      gpuVramGb: 18.0,
+      hardwareClass: "unified_memory_igpu" as const,
+    };
+    const sampleRun = {
+      id: "preview-arena-run-1",
+      createdAt: Date.now(),
+      prompt:
+        "Write a clean Rust function that merges overlapping integer intervals, explain its time and space complexity in two bullet points, and include one concise unit test.",
+      systemPrompt: null,
+      maxTokens: 512,
+      temperature: 0.2,
+      thinkingBudget: "off" as const,
+      winnerModelId: "m-gemma-26b",
+      hardwareSummary: hw,
+      entries: [
+        {
+          id: "e-qwen4b",
+          runId: "preview-arena-run-1",
+          modelId: "m-qwen-4b",
+          modelName: "Qwen3-4B-Instruct",
+          quant: "Q4_K_M",
+          fileSizeBytes: 2_500_000_000,
+          backend: "vulkan" as const,
+          engineVersion: "b13733",
+          status: "done" as const,
+          loadTimeMs: 2850,
+          ttftMs: 210,
+          promptTokens: 42,
+          completionTokens: 164,
+          promptTokensPerSec: 182.4,
+          decodeTokensPerSec: 22.8,
+          durationMs: 7420,
+          peakVramMb: 3420,
+          peakRamMb: 10820,
+          thinkingText: null,
+          outputText:
+            "```rust\npub fn merge_intervals(mut iv: Vec<[i32; 2]>) -> Vec<[i32; 2]> {\n    iv.sort_unstable_by_key(|x| x[0]);\n    let mut out: Vec<[i32; 2]> = Vec::new();\n    for [s, e] in iv {\n        if let Some(last) = out.last_mut().filter(|l| s <= l[1]) {\n            last[1] = last[1].max(e);\n        } else {\n            out.push([s, e]);\n        }\n    }\n    out\n}\n```\n- Time: O(n log n) due to sorting.\n- Space: O(n) for the merged output vector.",
+          errorMessage: null,
+        },
+        {
+          id: "e-qwen8b",
+          runId: "preview-arena-run-1",
+          modelId: "m-qwen-8b",
+          modelName: "Qwen3VL-8B-Instruct",
+          quant: "Q4_K_M",
+          fileSizeBytes: 5_030_000_000,
+          backend: "vulkan" as const,
+          engineVersion: "b13733",
+          status: "done" as const,
+          loadTimeMs: 6120,
+          ttftMs: 390,
+          promptTokens: 42,
+          completionTokens: 188,
+          promptTokensPerSec: 94.5,
+          decodeTokensPerSec: 12.6,
+          durationMs: 15280,
+          peakVramMb: 6840,
+          peakRamMb: 14210,
+          thinkingText: null,
+          outputText:
+            "Here is an iterative interval merger in idiomatic Rust:\n- Sort ranges by start index (`O(n log n)`).\n- Merge adjacent or overlapping bounds in one linear pass (`O(n)` extra space).",
+          errorMessage: null,
+        },
+        {
+          id: "e-gemma26b",
+          runId: "preview-arena-run-1",
+          modelId: "m-gemma-26b",
+          modelName: "Gemma-4-26B-A4B-It",
+          quant: "UD-IQ4_XS",
+          fileSizeBytes: 13_600_000_000,
+          backend: "vulkan" as const,
+          engineVersion: "b13733",
+          status: "done" as const,
+          loadTimeMs: 13720,
+          ttftMs: 740,
+          promptTokens: 42,
+          completionTokens: 212,
+          promptTokensPerSec: 38.2,
+          decodeTokensPerSec: 8.6,
+          durationMs: 25410,
+          peakVramMb: 10960,
+          peakRamMb: 19450,
+          thinkingText: "Sort intervals by start coordinate, then fold overlapping pairs into the output vector.",
+          outputText:
+            "```rust\npub fn merge(mut ranges: Vec<(i32, i32)>) -> Vec<(i32, i32)> {\n    if ranges.is_empty() { return ranges; }\n    ranges.sort_unstable_by_key(|r| r.0);\n    let mut merged = vec![ranges[0]];\n    for &(s, e) in &ranges[1..] {\n        let last = merged.last_mut().unwrap();\n        if s <= last.1 { last.1 = last.1.max(e); } else { merged.push((s, e)); }\n    }\n    merged\n}\n```\n- Time complexity: `O(n log n)` dominated by sorting.\n- Space complexity: `O(n)` in the worst case with disjoint ranges.",
+          errorMessage: null,
+        },
+      ],
+    };
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400"><rect width="960" height="400" rx="18" fill="#0b101b" stroke="#1f2937" stroke-width="2"/><text x="36" y="46" fill="#f8fafc" font-family="Inter,Segoe UI,sans-serif" font-size="22" font-weight="700">OpenLoom Hardware Scorecard</text><text x="924" y="44" text-anchor="end" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="13">v0.4.2 · 2026-12-28</text><rect x="36" y="66" width="888" height="58" rx="12" fill="#0f172a" stroke="#1e293b"/><text x="54" y="90" fill="#e2e8f0" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Intel(R) Arc(TM) 140T GPU (18.0 GB UMA)</text><text x="54" y="111" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">Intel Core Ultra 9 285H · 31 GB RAM · Windows</text><text x="36" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">MODEL / QUANT</text><text x="330" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">DECODE SPEED (tok/s)</text><text x="908" y="148" text-anchor="end" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">TTFT · PREFILL · VRAM</text><rect x="36" y="158" width="888" height="52" rx="10" fill="#111827" stroke="#10b98166"/><text x="52" y="180" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3-4B-Instruct</text><text x="52" y="198" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 2.3 GB · vulkan</text><rect x="330" y="179" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="179" width="200" height="10" rx="5" fill="#10b981"/><text x="544" y="188" fill="#34d399" font-family="monospace" font-size="12" font-weight="700">22.8 t/s</text><text x="908" y="188" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">210 ms · 182.4 t/s · 3420 MiB</text><rect x="36" y="220" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="242" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3VL-8B-Instruct</text><text x="52" y="260" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 4.7 GB · vulkan</text><rect x="330" y="241" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="241" width="110" height="10" rx="5" fill="#3b82f6"/><text x="544" y="250" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">12.6 t/s</text><text x="908" y="250" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">390 ms · 94.5 t/s · 6840 MiB</text><rect x="36" y="282" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="304" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Gemma-4-26B-A4B-It</text><text x="52" y="322" fill="#94a3b8" font-family="monospace" font-size="11">UD-IQ4_XS · 12.7 GB · vulkan</text><rect x="330" y="303" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="303" width="75" height="10" rx="5" fill="#3b82f6"/><text x="544" y="312" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">8.6 t/s</text><text x="908" y="312" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">740 ms · 38.2 t/s · 10960 MiB</text><text x="36" y="378" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11">100% Local · Zero Telemetry · Zero PII</text></svg>`;
+    useArenaStore.setState({
+      runs: [sampleRun],
+      activeRunId: sampleRun.id,
+      scorecardOpen: state === "scorecard",
+      scorecardBundle: {
+        scorecard: {
+          schemaVersion: "1.0",
+          generatedDate: "2026-12-28",
+          openloomVersion: "0.4.2",
+          hardware: hw,
+          maxTokens: 512,
+          thinkingBudget: "off",
+          entries: sampleRun.entries.map((e) => ({
+            modelName: e.modelName,
+            quant: e.quant,
+            fileSizeGb: Math.round((e.fileSizeBytes / 1073741824) * 10) / 10,
+            backend: e.backend,
+            engineVersion: e.engineVersion,
+            loadTimeMs: e.loadTimeMs,
+            ttftMs: e.ttftMs,
+            promptTokens: e.promptTokens,
+            completionTokens: e.completionTokens,
+            promptTokensPerSec: e.promptTokensPerSec,
+            decodeTokensPerSec: e.decodeTokensPerSec,
+            peakVramMb: e.peakVramMb,
+            peakRamMb: e.peakRamMb,
+          })),
+          privacyGuarantee: "Zero PII",
+        },
+        markdown:
+          "## OpenLoom Anonymous Hardware Scorecard\n\n- **GPU**: Intel(R) Arc(TM) 140T GPU (18.0 GB UMA)\n- **CPU**: Intel Core Ultra 9 285H (16 cores, 6 P-cores) | **RAM**: 31 GB\n\n| Model | Quant | Decode | TTFT |\n| :--- | :--- | ---: | ---: |\n| Qwen3-4B-Instruct | `Q4_K_M` | **22.8 t/s** | 210 ms |\n| Qwen3VL-8B-Instruct | `Q4_K_M` | **12.6 t/s** | 390 ms |\n| Gemma-4-26B-A4B-It | `UD-IQ4_XS` | **8.6 t/s** | 740 ms |",
+        svg,
+      },
+    });
+    return;
   }
 
   const now = BigInt(Date.now());

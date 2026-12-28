@@ -6,10 +6,18 @@ interface ModalProps {
   title: string;
   onClose: () => void;
   closeLabel: string;
+  maxWidthClass?: string;
   children: ReactNode;
 }
 
-export function Modal({ open, title, onClose, closeLabel, children }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  onClose,
+  closeLabel,
+  maxWidthClass = "max-w-2xl",
+  children,
+}: ModalProps) {
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -30,7 +38,9 @@ export function Modal({ open, title, onClose, closeLabel, children }: ModalProps
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bento-card max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-2xl">
+      <div
+        className={`bento-card max-h-[88vh] w-full ${maxWidthClass} overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-2xl`}
+      >
         <div className="mb-4 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
           <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
             {title}

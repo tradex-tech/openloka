@@ -1,5 +1,14 @@
 // Re-exports auto-generated DTOs from `openloom-core` (`cargo test -p openloom-core --features ts`).
+export type { AnonymousHardwareScorecard } from "./generated/AnonymousHardwareScorecard";
+export type { AnonymousHardwareSpec } from "./generated/AnonymousHardwareSpec";
+export type { AnonymousScorecardEntry } from "./generated/AnonymousScorecardEntry";
 export type { AppErrorPayload } from "./generated/AppErrorPayload";
+export type { ArenaEntry } from "./generated/ArenaEntry";
+export type { ArenaEntryStatus } from "./generated/ArenaEntryStatus";
+export type { ArenaPromptPreset } from "./generated/ArenaPromptPreset";
+export type { ArenaRun } from "./generated/ArenaRun";
+export type { ArenaRunRequest } from "./generated/ArenaRunRequest";
+export type { ArenaScorecardBundle } from "./generated/ArenaScorecardBundle";
 export type { AuditFinding } from "./generated/AuditFinding";
 export type { AuditSeverity } from "./generated/AuditSeverity";
 export type { SecurityAuditReport } from "./generated/SecurityAuditReport";
@@ -140,4 +149,20 @@ export interface StudioAssetsUpdatedEvent {
 export interface StudioJobPreviewEvent {
   jobId: string;
   dataUrl: string;
+}
+
+export interface ArenaEntryUpdateEvent {
+  runId: string;
+  entry: import("./generated/ArenaEntry").ArenaEntry;
+}
+
+export interface ArenaTokenEvent {
+  runId: string;
+  entryId: string;
+  contentDelta: string;
+  thinkingDelta: string;
+}
+
+export interface ArenaRunDoneEvent {
+  runId: string;
 }

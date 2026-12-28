@@ -166,7 +166,7 @@ export function AppLayout({
       >
         {/* Left: Chat sidebar toggle + Brand (single occurrence in window) */}
         <div data-tauri-drag-region className="flex min-w-0 items-center gap-2">
-          {(activeNav === "chat" || activeNav === "studio") && (
+          {(activeNav === "chat" || activeNav === "studio" || activeNav === "benchmark") && (
             <button
               type="button"
               onClick={onToggleSidebar}

@@ -1,3 +1,4 @@
+pub mod arena;
 pub mod chat;
 pub mod engine;
 pub mod events;
@@ -10,6 +11,7 @@ pub mod mcp;
 pub mod store;
 pub mod studio;
 
+pub use arena::ArenaService;
 pub use chat::ChatService;
 pub use engine::controller::RuntimeController;
 pub use engine::{

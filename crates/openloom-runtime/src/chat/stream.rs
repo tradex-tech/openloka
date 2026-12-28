@@ -164,20 +164,20 @@ fn partial_suffix_len(text: &str, tag: &str) -> usize {
 }
 
 
-pub(super) fn round1(v: f64) -> f64 {
+pub(crate) fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
 #[derive(Debug, Default)]
-pub(super) struct StreamTimings {
-    pub(super) prompt_n: Option<u32>,
-    pub(super) predicted_n: Option<u32>,
-    pub(super) prompt_per_second: Option<f64>,
-    pub(super) predicted_per_second: Option<f64>,
+pub(crate) struct StreamTimings {
+    pub(crate) prompt_n: Option<u32>,
+    pub(crate) predicted_n: Option<u32>,
+    pub(crate) prompt_per_second: Option<f64>,
+    pub(crate) predicted_per_second: Option<f64>,
 }
 
 impl StreamTimings {
-    pub(super) fn update_from_json(&mut self, val: &Value) {
+    pub(crate) fn update_from_json(&mut self, val: &Value) {
         let Some(t) = val.get("timings") else {
             return;
         };

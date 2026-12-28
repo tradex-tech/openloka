@@ -1,6 +1,6 @@
 mod benchmark;
-mod payload;
-mod stream;
+pub(crate) mod payload;
+pub(crate) mod stream;
 #[cfg(test)]
 mod tests;
 

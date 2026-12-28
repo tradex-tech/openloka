@@ -1,3 +1,4 @@
+pub mod arena;
 pub mod chat;
 pub mod engines;
 pub mod mcp;
@@ -51,6 +52,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         8,
         "0008_model_security",
         include_str!("migrations/0008_model_security.sql"),
+    ),
+    (
+        9,
+        "0009_benchmark_arena",
+        include_str!("migrations/0009_benchmark_arena.sql"),
     ),
 ];
 
@@ -271,7 +277,7 @@ mod tests {
                     .map_err(|e| AppError::Database(e.to_string()))
             })
             .unwrap();
-        assert_eq!(mig_count, 8);
+        assert_eq!(mig_count, 9);
 
         drop(s2);
         let _ = fs::remove_dir_all(&dir);
