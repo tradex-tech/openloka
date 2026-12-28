@@ -201,21 +201,21 @@ pub fn detect_matching_turbo_lora(
                 low_noise: InstalledLightningLora {
                     name: lo_name.clone(),
                     path: lo_path.clone(),
-                    recommended_steps: 4,
-                    recommended_cfg: 3.5,
+                    recommended_steps: 2,
+                    recommended_cfg: 1.0,
                     weight: 1.0,
                 },
                 high_noise: Some(InstalledLightningLora {
                     name: hi_name.clone(),
                     path: hi_path.clone(),
-                    recommended_steps: 4,
-                    recommended_cfg: 3.5,
+                    recommended_steps: 2,
+                    recommended_cfg: 1.0,
                     weight: 1.0,
                 }),
-                recommended_steps: 4,
-                recommended_high_noise_steps: Some(4),
-                recommended_cfg: 3.5,
-                recommended_flow_shift: Some(3.0),
+                recommended_steps: 2,
+                recommended_high_noise_steps: Some(2),
+                recommended_cfg: 1.0,
+                recommended_flow_shift: Some(5.0),
             });
         }
     }
@@ -299,9 +299,9 @@ mod tests {
 
         let turbo = detect_matching_turbo_lora(&tmp, "wan2.2-t2v-a14b")
             .expect("expected wan2.2 dual-expert turbo lora");
-        assert_eq!(turbo.recommended_steps, 4);
-        assert_eq!(turbo.recommended_high_noise_steps, Some(4));
-        assert_eq!(turbo.recommended_flow_shift, Some(3.0));
+        assert_eq!(turbo.recommended_steps, 2);
+        assert_eq!(turbo.recommended_high_noise_steps, Some(2));
+        assert_eq!(turbo.recommended_flow_shift, Some(5.0));
         assert_eq!(
             turbo.format_prompt_tags(),
             "<lora:wan22-lightx2v-low_noise-4step:1.00><lora:|high_noise|wan22-lightx2v-high_noise-4step:1.00>"

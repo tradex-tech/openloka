@@ -49,6 +49,12 @@ pub struct VideoCliInvocation<'a> {
     pub attn_type: Option<&'a str>,
     pub lora_model_dir: Option<&'a Path>,
     pub offload_to_cpu: bool,
+    pub mmap: bool,
+    pub params_backend: Option<&'a str>,
+    pub segmented_compute: Option<&'a str>,
+    pub max_vram_gib: Option<u32>,
+    pub batched_cfg_off: bool,
+    pub conv_direct_override: Option<&'a str>,
     pub preview_path: Option<&'a Path>,
     pub output_path: &'a Path,
 }
@@ -136,6 +142,29 @@ pub fn build_sdcpp_video_args(inv: &VideoCliInvocation<'_>) -> Vec<String> {
     args.push("--temporal-tiling".to_string());
     if inv.offload_to_cpu {
         args.push("--offload-to-cpu".to_string());
+    }
+    if inv.mmap {
+        args.push("--mmap".to_string());
+    }
+    if let Some(pb) = inv.params_backend.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--params-backend".to_string());
+        args.push(pb.to_string());
+    }
+    if let Some(seg) = inv.segmented_compute.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--segmented-compute".to_string());
+        args.push(seg.to_string());
+    }
+    if let Some(vram) = inv.max_vram_gib.filter(|&v| v > 0) {
+        args.push("--max-vram".to_string());
+        args.push(vram.to_string());
+    }
+    if inv.batched_cfg_off {
+        args.push("--batched-cfg".to_string());
+        args.push("off".to_string());
+    }
+    if let Some(cd) = inv.conv_direct_override.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--conv-direct".to_string());
+        args.push(cd.to_string());
     }
 
     if let Some(preview) = inv.preview_path {
@@ -354,6 +383,19 @@ pub async fn run_generate_video(
     };
     let tmp_preview = tmp_dir.join("preview.png");
 
+    let is_heavy_video_model = components.contains_key("high_noise_diffusion")
+        || model.total_size_bytes > 10 * 1024 * 1024 * 1024;
+    let total_ram_gib = hw
+        .as_ref()
+        .map(|s| s.total_ram_bytes / (1024 * 1024 * 1024))
+        .unwrap_or(16);
+    let use_disk_streaming = is_heavy_video_model && is_uma_or_tight;
+    let max_vram_gib = use_disk_streaming.then_some(if total_ram_gib >= 24 { 8 } else { 6 });
+    let is_vulkan_wan = profile.family.starts_with("wan")
+        && hw
+            .as_ref()
+            .is_some_and(|s| s.recommended_backend == openloom_core::BackendKind::Vulkan);
+
     let primary_path = PathBuf::from(&model.primary_path);
     let inv = VideoCliInvocation {
         primary_path: &primary_path,
@@ -374,6 +416,12 @@ pub async fn run_generate_video(
         attn_type: attn_type.as_deref(),
         lora_model_dir: turbo_lora.as_ref().map(|_| loras_dir.as_path()),
         offload_to_cpu: is_uma_or_tight,
+        mmap: use_disk_streaming,
+        params_backend: use_disk_streaming.then_some("diffusion=disk"),
+        segmented_compute: use_disk_streaming.then_some("on"),
+        max_vram_gib,
+        batched_cfg_off: use_disk_streaming,
+        conv_direct_override: is_vulkan_wan.then_some("auto,vae=off"),
         preview_path: Some(&tmp_preview),
         output_path: &tmp_out,
     };
@@ -386,7 +434,7 @@ pub async fn run_generate_video(
         return Err(err);
     }
 
-    let (final_tmp, out_ext, mime_type, final_frames_count) = if use_rife_mp4 {
+    let (final_tmp, out_ext, mime_type, final_frames_count, keyframe_thumb) = if use_rife_mp4 {
         let mut frame_paths: Vec<PathBuf> = fs::read_dir(&tmp_dir)?
             .flatten()
             .map(|e| e.path())
@@ -403,6 +451,10 @@ pub async fn run_generate_video(
                 "sd-cli did not produce any PNG frames for RIFE interpolation".to_string(),
             ));
         }
+        let mid_thumb = frame_paths
+            .get(frame_paths.len() / 2)
+            .cloned()
+            .or_else(|| frame_paths.first().cloned());
         let mut key_imgs = Vec::with_capacity(frame_paths.len());
         for p in &frame_paths {
             let img = image::ImageReader::open(p)
@@ -434,9 +486,9 @@ pub async fn run_generate_video(
             let _ = fs::remove_dir_all(&tmp_dir);
             return Err(err);
         }
-        (tmp_mp4, "mp4", "video/mp4", count)
+        (tmp_mp4, "mp4", "video/mp4", count, mid_thumb)
     } else {
-        (tmp_out, "webm", "video/webm", render_frames)
+        (tmp_out, "webm", "video/webm", render_frames, None)
     };
     let frames = final_frames_count;
 
@@ -464,11 +516,11 @@ pub async fn run_generate_video(
         let _ = fs::remove_file(&final_tmp);
     }
 
-    let thumb_source = if tmp_preview.exists() {
-        Some(tmp_preview.as_path())
-    } else {
-        init_image.as_deref()
-    };
+    let thumb_source = keyframe_thumb
+        .as_deref()
+        .filter(|p| p.exists())
+        .or_else(|| tmp_preview.exists().then_some(tmp_preview.as_path()))
+        .or(init_image.as_deref());
     let thumb_path = thumb_source
         .and_then(|src| StudioStorage::generate_thumbnail(src, &thumbs, &asset_id, 384).ok())
         .map(|p| p.to_string_lossy().into_owned());
@@ -626,6 +678,12 @@ mod tests {
             attn_type: Some("off,diffusion=flash"),
             lora_model_dir: Some(Path::new("C:\\m\\loras")),
             offload_to_cpu: true,
+            mmap: true,
+            params_backend: Some("diffusion=disk"),
+            segmented_compute: Some("on"),
+            max_vram_gib: Some(8),
+            batched_cfg_off: true,
+            conv_direct_override: Some("auto,vae=off"),
             preview_path: None,
             output_path: &out,
         };
@@ -643,6 +701,12 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["--lora-model-dir", "C:\\m\\loras"]));
         assert!(args.contains(&"--temporal-tiling".to_string()));
         assert!(args.contains(&"--offload-to-cpu".to_string()));
+        assert!(args.contains(&"--mmap".to_string()));
+        assert!(args.windows(2).any(|w| w == ["--params-backend", "diffusion=disk"]));
+        assert!(args.windows(2).any(|w| w == ["--segmented-compute", "on"]));
+        assert!(args.windows(2).any(|w| w == ["--max-vram", "8"]));
+        assert!(args.windows(2).any(|w| w == ["--batched-cfg", "off"]));
+        assert!(args.windows(2).any(|w| w == ["--conv-direct", "auto,vae=off"]));
     }
 
     #[test]
