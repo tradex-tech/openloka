@@ -15,7 +15,7 @@
   <a href="#系統架構"><img alt="Stack: Tauri v2 + Rust + React" src="https://img.shields.io/badge/Stack-Tauri%20v2%20%7C%20Rust%20%7C%20React-orange.svg"></a>
 </p>
 
-> **專為一般筆電與個人電腦打造的本地優先、零遙測桌面 AI 運行底座與創作工坊 —— 自動硬體分層規劃、MoE 混合卸載、熱插拔 `llama.cpp` 引擎、離線 Local Studio 2.0 影像工坊、硬體感知 LMArena 排行榜，並內建統一的 OpenAI + Anthropic 本地 API 網關。**
+> **專為一般筆電與個人電腦打造的本地優先、零遙測桌面 AI 運行底座與創作工坊 —— 自動硬體分層與 UMA 全 GPU 直讀加速、零顯存爭搶商用級三軌離線專案知識庫 RAG、熱插拔 `llama.cpp` 引擎、零 Python 離線 Local Studio 2.0 影像與影片工坊、硬體感知 LMArena 排行榜，並內建統一的 OpenAI + Anthropic 本地 API 網關。**
 
 <p align="center">
   <picture>
@@ -58,7 +58,8 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 | 常見痛點 | 一般本地工具 | OpenLoom |
 | :--- | :--- | :--- |
-| **核顯 / 30B MoE 容易爆顯存或變龜速** | 誤判 WDDM 共享顯存上限，直接 OOM 或掉回純 CPU | 精準偵測 **Intel Arc 核顯與 P-Core**，自動混跑 GPU + RAM 並在 OOM 時自動降檔重試 |
+| **核顯 / 26B–30B MoE 容易爆顯存或變龜速** | 誤判 WDDM 共享顯存上限，雙份 `mmap` 抖動或掉回慢速 `--cpu-moe` | 精準偵測 **Intel Arc 核顯與 P-Core**，啟用 **UMA 全 GPU 直讀（`--load-mode none --moe-cache-fit`，Prefill 快 `5.9x`、Decode 快 `+63%`）** 並在超界時三層串流 |
+| **開本地知識庫就把大模型擠出顯存、表格被切碎亂編數據** | Embedding/Reranker 搶佔 GPU 顯存、缺乏表頭保留與防幻覺門檻 | **CPU P-Core 零顯存爭搶雙階段檢索精排（`< 150 ms`）**、Excel/PDF 凍結表頭母子切片、掃描件自動離線 OCR 與嚴謹依據防幻覺拒答 |
 | **硬碟被多套工具重複塞爆** | Ollama、LM Studio 與其他工具各自存一份模型 | **零拷貝唯讀接管**本機資料夾與既有 Ollama / LM Studio 模型，絕不重複佔空間 |
 | **抓十幾 GB 模型像開盲盒** | 下載完才發現電腦根本跑不動 | **Pre-Flight Fit** 下載前僅讀 ≤ 8 MiB 檔頭，提前算出精準記憶體配置與體驗評級 |
 | **引擎更新總要等主程式發版** | 推理核心綁死在安裝包裡，無法自行回滾 | **熱插拔 `llama.cpp`**，支援 SHA-256 官方一鍵安裝、多版本切換與離線 `.zip` 匯入 |
@@ -69,9 +70,9 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 | | |
 | :--- | :--- |
-| **Auto-Tiering 與極速加速引擎**<br>依硬體分級（`CUDA` / `Vulkan` / `UMA` / `CPU`）、**`NVMe 越級可跑`（`mmap` + `--cpu-moe` 三層串流突破實體 RAM 跑 80B–120B 稀疏 MoE）**、Windows Commit 與 Hard Page Fault 置換守護、15 秒 `llama-bench` 本機校準、`ThinkingBudget`（自動／關閉／精簡／深度）、8 GiB NVMe KV 池快取、SWA `--swa-full` 多輪快取、`--slot-save-path` 磁碟前綴快取與推測解碼自動配對，開箱即達極速。 | **聯邦模型庫、安全防護與 LMArena 排行**<br>內建 LLM／生圖／影片三領域 **LMArena 即時排行**與 **Pre-Flight 最佳版本理由**，整合 **Model Trust & Security Shield 五層零遙測安全防護**（來源信任分級、`chat_template` 注入掃描、ONNX 防穿越、串流官方 Git LFS SHA-256 強校驗），搭配 `4 MiB` 免費多連線斷點加速下載。 |
-| **Local Studio 2.0（零 Python 離線工坊）**<br>整合文生圖／指令改圖（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、**4-Step Lightning LoRA 一鍵加速包（最高 `6.72×` 提速，6 套 SHA-256 鎖定官方包）**、**AI 影片工坊（`Wan 2.2 A14B` UMA 磁碟串流實機驗證通過、`Wan 2.1` T2V／I2V、RIFE ONNX `2x/3x` 補幀與原生 Windows H.264 `.mp4` 匯出）**、`sd-server` 常駐熱機、離線證件照 (P0)、離線 OCR (`PP-OCRv4`, P1)、人像修復 (`GFPGAN v1.4`, P2)、AI 無痕改字 (P3)、`RMBG-1.4`、`LaMa`、`Real-ESRGAN` 與 GPU 雙向自動釋放。 | **快慢雙腦多模態、對比評測與 MCP 對話工作室**<br>一體化無邊框標題列、專案群組側邊欄、**單機串行多模型對比評測 Arena 與零隱私匿名硬體跑分卡（SVG / PNG / Markdown / JSON）**、**快腦／自動／深腦** 路由切換、**VLM 視覺問答（自動配對 `mmproj`、貼圖即時預熱、`image_url` 優先）**、**Stdio MCP 工具沙盒（平行執行、明確核准與風險連動）**，並即時顯示 TTFT / Decode / VRAM 體檢條。 |
-| **Harness 等級本地 API 網關**<br>固定 `http://127.0.0.1:11435`，完整支援 Tool Calling 與 Thinking 串流，一鍵接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **熱插拔引擎與 100% 零遙測**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支援一鍵回滾與 3 秒跑分），本地 SQLite WAL 儲存、零硬體指紋上報，並透過 Windows Job Object 確保關閉時無殘留進程。 |
+| **Auto-Tiering 與極速加速引擎**<br>依硬體分級（`CUDA` / `Vulkan` / `UMA` / `CPU`）、**UMA 全 GPU 直讀（`--load-mode none --moe-cache-fit`，`Gemma-4-26B` 實測 Prefill 快 `5.9x` 達 `281.5 t/s`、Decode 快 `+63%` 達 `14.18 t/s`）**、**`NVMe 越級可跑`（80B–120B 稀疏 MoE 三層串流）**、長文高精度非對稱 **`-ctk q8_0 -ctv iq4_nl`** KV 量化、**4 套 SHA-256 LLM 投機解碼加速包（綁定 5 秒實測守門員 `>= 1.15x` 才啟用）**、Windows Commit 守護、15 秒 `llama-bench` 校準、`ThinkingBudget` 與 8 GiB NVMe KV 池快取。 | **商用級三軌零顯存爭搶離線專案知識庫（RAG）**<br>內建 100% `Apache-2.0` 雙引擎（`IBM Granite-97M-Multilingual-R2` + `mMARCO-mMiniLMv2-L12` INT8）固定運行於 **CPU P-Core 副通道（主 GPU 模型 `0` 顯存驅逐）**；純 Rust 解析 **PDF 表格與掃描件自動接力離線 `PP-OCRv4`、Excel `.xlsx/.csv` 凍結表頭、Word `.docx` 與各語言程式碼**；自動切換 **Tier 1 全文 KV 直通 / Tier 2 `FTS5+f16` RRF + Cross-Encoder 精排（`< 150 ms`） / Tier 3 內建 4 步 Agentic 跨文件查證**，具備嚴謹依據防幻覺拒答與母區塊表格高亮溯源預覽。 |
+| **Local Studio 2.0（零 Python 離線影像／影片工坊）**<br>整合文生圖／指令改圖（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、**4-Step Lightning LoRA 一鍵加速包（最高 `6.72×` 提速，6 套 SHA-256 官方包）**、**`TaylorSeer` 高保真 DiT 特徵快取（`30.85 dB` PSNR，`1.44×` 提速）**、**`sd-server` 秒級無損保活取消（`/sdcpp/v1/jobs/<id>/cancel`，取消後 `< 1s` 熱機重繪免重載）**、**AI 影片工坊（`Wan 2.2 A14B` UMA 磁碟串流、RIFE ONNX `2x/3x` 補幀與原生 H.264 `.mp4`）**、離線證件照 (P0)、離線 OCR (P1)、人像修復 (P2)、AI 無痕改字 (P3)、`RMBG-1.4`、`LaMa`、`Real-ESRGAN` 與三通道 `ResourceGovernor` 仲裁。 | **聯邦模型庫、安全防護、雙腦評測與 MCP 工作室**<br>內建 LLM／生圖／影片三領域 **LMArena 即時排行**與 **Pre-Flight 最佳版本理由**、**Model Trust & Security Shield 五層零遙測防護**（來源信任分級、`chat_template` 注入掃描、ONNX 防穿越、串流 SHA-256 強校驗、未信任知識庫文件強制外部 MCP 人工核准）、**單機串行多模型對比評測 Arena 與零隱私匿名硬體跑分卡**、**快腦／自動／深腦** 路由、**VLM 看圖預熱** 與 `4 MiB` 多連線斷點下載。 |
+| **Harness 等級本地 API 網關**<br>固定 `http://127.0.0.1:11435`，同時相容 OpenAI 與 Anthropic Messages（完整支援 Tool Calling、Thinking 串流與零顯存爭搶 `openloom/embed` `POST /v1/embeddings`），一鍵接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **熱插拔引擎與 100% 零遙測**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支援一鍵回滾與 3 秒跑分），本地 SQLite WAL 儲存、零硬體指紋上報，並透過 Windows Job Object 確保關閉時無殘留進程。 |
 
 ---
 
@@ -80,7 +81,13 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 <details>
 <summary><b>沒有 NVIDIA 獨立顯卡（例如 Intel Core Ultra / Arc 核顯筆電）可以順跑本地大模型嗎？</b></summary>
 
-可以。OpenLoom 專為一般筆電優化，會自動識別 Intel Arc 共享顯存上限與 P-Core 效能核，並優先採用 Vulkan 後端與 `q8_0` KV Cache 量化。32GB 記憶體的 Intel Arc 筆電實測可順跑 8B–14B 模型，並透過 MoE 混合卸載運行如 `Qwen3-Coder-30B-A3B` 等大型模型。
+可以。OpenLoom 專為一般筆電優化，會自動識別 Intel Arc WDDM 共享顯存上限與 P-Core 效能核，並啟用 **UMA 全 GPU 直讀（`--load-mode none --moe-cache-fit`）** 與長文非對稱 `q8_0 / iq4_nl` KV 量化。32GB 記憶體的 Intel Arc 140T 筆電實測不僅能極速運行 8B–14B 模型，更能全 GPU 直讀流暢運行 `Gemma-4-26B-A4B`（Prefill `281 tok/s`、Decode `14.18 tok/s`）與 30B+ 稀疏 MoE 模型。
+</details>
+
+<details>
+<summary><b>專案知識庫（RAG）支援哪些檔案？檢索時會把顯卡上的大模型擠掉或亂編數字嗎？</b></summary>
+
+完全不會擠佔顯存。OpenLoom 專案知識庫將 `Apache-2.0` 雙階段多語 Embedding 與 Cross-Encoder Reranker 固定運行於 **CPU P-Core 副通道（`+0.0 MiB` GPU 顯存佔用）**，主 GPU 上的大模型全程熱駐留零切換等待；原生純 Rust 支援 **PDF（含多欄表格與掃描件自動離線 OCR）、Excel（`.xlsx/.xls/.ods/.csv` 凍結表頭）、Word（`.docx`）、Markdown 與各語言程式碼**，並提供「嚴謹依據模式」——文件中無依據時直接拒答，絕不瞎編數據。
 </details>
 
 <details>
@@ -109,8 +116,8 @@ OpenLoom 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 前往 **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)** 下載最新版本：
 
-- `OpenLoom_0.4.3_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
-- `OpenLoom_0.4.3_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
+- `OpenLoom_0.5.0_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
+- `OpenLoom_0.5.0_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
 
 ### 三步驟快速上手
 
@@ -166,10 +173,10 @@ OpenLoom 採用嚴格單向依賴的 **三層 Cargo Workspace** 搭配 **Feature
 ```text
 openloom/
 ├── crates/
-│   ├── openloom-core/      # 純核心領域邏輯：GGUF 解析、Auto-Tiering 規劃、Studio 能力與編輯策略、LMArena 排行 DTO、適配打分、TS 型別匯出（ts-rs）
-│   └── openloom-runtime/   # 硬體探測（DXGI/PDH/P-Core）、EngineRegistry、4 MiB 多連線下載與預演、Local Studio（catalog/、service/、sd-server、ONNX、Real-ESRGAN）、Axum 網關、SQLite WAL
+│   ├── openloom-core/      # 純核心領域邏輯：GGUF 解析、Auto-Tiering 與 UMA 直讀規劃、三軌專案知識庫（rag/）、投機與生圖加速包目錄、LMArena 排行與跑分卡 DTO、TS 型別匯出（ts-rs）
+│   └── openloom-runtime/   # 硬體探測（DXGI/PDH/P-Core）、三通道 ResourceGovernor 與 CpuPcore ONNX 池（fabric/）、純 Rust 多格式文件解析與雙階段混合精排（rag/）、4 MiB 多連線下載、Local Studio（sd-server、ONNX、Real-ESRGAN）、Axum 網關、SQLite WAL
 ├── src-tauri/              # 薄層 Tauri v2 殼層：IPC 指令、系統匣常駐、單實例保護、Windows Job Object 進程守護
-└── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next（模組化 core/ipc/ 與 features/studio/，繁中 / 簡中 / 英文）
+└── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next（模組化 core/ipc/、features/chat/rag/ 與 features/studio/，繁中 / 簡中 / 英文）
 ```
 
 ---
@@ -182,7 +189,8 @@ openloom/
 | **v0.2.0 – v0.2.4**（已發布） | **Local Studio 2.0 + 離線證件照 (P0)**（`sd-server` 常駐加速、`/v1/images/edits`、4 步 Lightning LoRA、`RMBG-1.4` 連線池、`LaMa`、`Real-ESRGAN`、單邊擴圖／指令局部重繪、GPU 雙向仲裁）、**極速加速引擎（S1–S3）**（15 秒 `llama-bench` 校準、`--swa-full`、`--slot-save-path`、Windows Commit 守護、推測解碼自動配對、快慢雙腦 `openloom/auto`/`fast`/`deep`）、**`NVMe 越級可跑`（80B–120B 稀疏 MoE）**、LMArena 即時排行與 `4 MiB` 多連線斷點下載器 |
 | **v0.2.5 – v0.3.0**（已發布） | **Pro Studio Toolbox P1–P3**（離線 `PP-OCRv4` OCR、`YuNet + GFPGAN v1.4` 人像修復、AI 無痕改字與精修預設）、**AI 影片工坊**（`Wan 2.2 / Wan 2.1` T2V／I2V、LMArena Video 排行與影格擷取）、**VLM (`mmproj`) 多模態看圖對話**與 **Stdio MCP Client 沙盒** |
 | **v0.4.0 – v0.4.3**（已發布） | **Foundation vNext**、**Model Trust & Security Shield**（預設最嚴格 5 層本機安全防護）、**4-Step Lightning LoRA 一鍵加速包**（最高 `6.72×` 提速）、**單機串行多模型對比評測 Arena & 零隱私匿名硬體跑分卡**（960px SVG / 2× PNG / Markdown / JSON）與 **實機驗證 `Wan 2.2 A14B` UMA 磁碟串流 + 雙專家 4 步 LoRA + RIFE ONNX `.mp4`** |
-| **v0.5.0**（長期規劃） | 本機離線專案知識庫（`sqlite-vec` PDF / Word / Markdown RAG）、macOS（Metal / MLX / oMLX）與 Linux 正式建置 |
+| **v0.5.0**（已發布） | **商用級三軌零顯存爭搶離線專案知識庫 RAG**（100% `Apache-2.0` `Granite-97M-R2 + mMARCO-mMiniLMv2` `CpuPcore` `< 150 ms` 混合精排、PDF 表格 + 掃描件自動離線 OCR、Excel `calamine` 凍結表頭、Word `.docx`、Agentic 4 步查證、嚴謹防幻覺拒答、母區塊溯源預覽、Gateway `POST /v1/embeddings`）、**UMA 全 GPU 直讀突破**（`--load-mode none --moe-cache-fit`，`Gemma-4-26B` Prefill `5.9×`、Decode `+63%`）、**`sd.cpp` `TaylorSeer`（`30.85 dB`）+ 秒級保活中斷**、**4 套 SHA-256 LLM 投機加速包 + 5 秒實測守門員**與統一三通道 `ResourceGovernor` 架構清創 |
+| **v0.6.0**（長期規劃） | macOS（Apple Silicon Metal / MLX）與 Linux 正式安裝包建置、超界稀疏 MoE（`> 實體 RAM`）非同步跨層預取研究 |
 
 ---
 

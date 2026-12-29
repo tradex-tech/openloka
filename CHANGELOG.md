@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+**Commercial 3-Tier Zero-VRAM-Contention Offline Project Knowledge Base (RAG), UMA Full-GPU Direct Breakthrough (`5.9x` Prefill / `+63%` Decode), `sd.cpp` TaylorSeer + Sub-Second Hot Cancel, 1-Click LLM Speculative Drafter Packs & Unified 3-Lane ResourceGovernor**.
+
+### Added
+- **Commercial 3-Tier Zero-VRAM Offline Project Knowledge Base RAG (`Apache-2.0 / MIT`)**:
+  - **Empirical Dual-Engine Lock (`CpuPcore`, `+0.0 MiB` GPU VRAM)**: Locked 100% `Apache-2.0` SHA-256-pinned `IBM Granite-Embedding-97M-Multilingual-R2 (INT8)` (`384`-dim) + `mMARCO-mMiniLMv2-L12-H384 (INT8)` (`~247 MiB` total) pinned to physical CPU P-Cores so resident 26B+ GPU LLMs experience zero eviction; includes `warm_rag_engine_cpu_pcore()` one-shot INT8 PrePack warmup cutting first-query latency from `3.23s` to **`131–144 ms`** across prose, 60-row spreadsheets, and code.
+  - **Pure-Rust Enterprise Parsers (`MIT / Apache-2.0`, zero `AGPL`)**: Native parsing for PDF (multi-column table reconstruction + automatic scanned/textless PDF page rasterization relayed to offline `PP-OCRv4 ONNX`), Excel/ODS/CSV (`calamine` with frozen header rows preserved on every parent/child chunk), Word (`.docx`), Markdown, and source code with exact `Lstart-Lend` line ranges.
+  - **3-Tier Adaptive Router, Strict Grounding & Security Integration**: SQLite migration `0010_project_rag.sql` (`FTS5` + `f16` vector BLOBs); Tier 1 lossless Full-Context KV (`<= 6,000 tok`), Tier 2 `FTS5 BM25 + SIMD f16 RRF -> Cross-Encoder Reranker` (`<= 180 ms` kill gate), and Tier 3 zero-process-overhead Agentic KB verification tools (`kb_search`, `kb_list_documents`, `kb_read_section`, `kb_query_table`, capped at 4 steps); Strict Grounding anti-hallucination abstention (`rerank_prob < 0.35`); KV-prefix-safe `<project_knowledge untrusted="true">` last-turn injection escalating external MCP tool calls to mandatory human approval; and asymmetric `-ctk q8_0 -ctv iq4_nl` KV quantization on `>= 24K` contexts.
+  - **Chat Knowledge Drawer, Citation Chips & Gateway Embeddings**: Slide-over **Project Knowledge Base** Bento drawer, inline clickable `[S1]` badges, `CitationChipsBar`, table-row-highlighting `CitationPreviewModal`, 9 `rag_*` Tauri IPC commands, and zero-VRAM `openloom/embed` on `GET /v1/models` & `POST /v1/embeddings` (`float` & `base64`).
+- **UMA Full-GPU Direct Breakthrough (`5.9x` Prefill & `+63%` Decode)**:
+  - Upgraded `openloom-core` Auto-Tiering Planner on `UnifiedMemoryIgpu` (e.g. 32 GB Intel Core Ultra / Arc 140T) to replace conservative `--cpu-moe` and double-`mmap` page thrashing (`69.6s` load) with **`-ngl 99 --moe-cache-fit` / `--load-mode none`** (`19.6s` load, **`267–281 tok/s` prefill = `5.6x–5.9x` faster**, **`14.18 tok/s` decode = `+63%` faster** on `Gemma-4-26B-A4B`).
+- **1-Click LLM Speculative Drafter Packs & 5-Second Empirical Speedup Gate**:
+  - Added 4 SHA-256-pinned official Dense (14B–70B) Drafter packs (`llm_accelerators.rs`), `4 MiB` resumable `SecurityGate` installer, 5-second Empirical Speedup Gate (`>= 1.15x` net speedup & `<= +350 ms` TTFT delta required to auto-enable; sparse MoE ngram/unverified speculation blocked), and cross-domain normalized `<UnifiedAcceleratorPacksCard />` across LLM, Image, and Video.
+- **Studio `TaylorSeer` High-PSNR Caching & Sub-Second Non-Destructive Cancel**:
+  - Replaced lossy `easycache` (`26.33 dB`) with per-request `StudioCacheMode::TaylorSeer` (`threshold=0.16,warmup=3`, **`30.85 dB` PSNR** at `1.40x–1.44x` sampling speedup) and wired `/sdcpp/v1/capabilities` + `/sdcpp/v1/jobs/<id>/cancel` so cancelling mid-render preserves `sd-server` VRAM weights (`< 1s` hot resume vs `52s` cold reload).
+
+### Changed
+- **Unified 3-Lane `ResourceGovernor` & Modular Decomposition**: Consolidated `fabric/{onnx_pool.rs, onnx_installer.rs, download_stream.rs}` (`CpuPcore` vs `PrimaryGpuDirectMl`), eliminated `ExternalGpuReleaseFn` callback coupling, and decomposed oversized backend and frontend modules (`sdcpp/`, `edit/`, `gateway/anthropic/`, `sd_server/`, `planner/`, `chat/`, `rankings/`, `prompt-bar/`) so all refactored and new modules remain strictly `<= 450` lines.
+
 ## [0.4.3] - 2026-12-28
 
 **Serial Multi-Model Comparison Benchmark Arena, Zero-PII Anonymous Hardware Scorecard & Verified Wan 2.2 A14B UMA Video Pipeline**.

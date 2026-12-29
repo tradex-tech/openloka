@@ -6,8 +6,8 @@ Get OpenLoom running on Windows 10/11 (x64) in under 5 minutes.
 
 Download the latest release from **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)**:
 
-- **NSIS Installer (recommended)**: `OpenLoom_0.4.3_x64-setup.exe`
-- **Enterprise MSI Installer**: `OpenLoom_0.4.3_x64_en-US.msi`
+- **NSIS Installer (recommended)**: `OpenLoom_0.5.0_x64-setup.exe`
+- **Enterprise MSI Installer**: `OpenLoom_0.5.0_x64_en-US.msi`
 
 OpenLoom keeps its desktop shell lightweight by decoupling the `llama.cpp` inference binary from the installer.
 
@@ -44,13 +44,17 @@ Click the **Active Model Status Pill** in the top-right corner of the window:
 4. Click **Start Model**.
    - Once you configure a **Fast** and **Deep** model in **Settings → Dual-Brain Routing**, Chat also shows a **`Fast | Auto | Deep`** segmented pill for instant routing.
 
-## 5. Organize Chats with Projects
+## 5. Organize Chats with Projects & Offline Knowledge Base (RAG)
 
 In the **Chat** tab:
 
 - Press **`Ctrl+B`** (or click the top-left toggle icon) to collapse/expand the sidebar.
 - Click the **New Project** folder icon to group related chats together.
 - **Drag and drop** any conversation into a project folder (or hover a row → move icon).
+- Click **Knowledge** in the bottom composer toolbar to open the **Project Knowledge Base** drawer:
+  - Import or sync enterprise files & folders (**PDF** including tables & scanned pages via built-in offline OCR, header-preserving **Excel `.xlsx/.csv`**, **Word `.docx`**, **Markdown**, and source code).
+  - Retrieval and Cross-Encoder reranking run strictly on **CPU P-Cores (`0` GPU VRAM contention)** so your loaded LLM never unloads.
+  - Toggle **Strict Grounding Mode** when auditing contracts or financials to block unsupported guesses, and click any inline `[S1]` badge or bottom source chip to inspect the full highlighted parent block.
 - Each project can define a **Default System Prompt** inherited by every conversation inside it unless overridden.
 - Deleting a project safely moves all its chats back to ungrouped **Chats** — nothing is lost.
 - Press **`Ctrl+N`** anytime to start a new chat.

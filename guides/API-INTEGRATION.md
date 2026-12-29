@@ -18,6 +18,7 @@ Once you assign a **Fast** and **Deep** model in **Settings → Dual-Brain Routi
 | `openloom/auto` | Deterministic heuristic router dispatches simple prompts to **Fast** and complex reasoning / refactoring prompts to **Deep** (with automatic Hot-Swap Handoff on 16–32 GB laptops) |
 | `openloom/fast` | Always routes to your configured **Fast** resident model |
 | `openloom/deep` | Always routes to your configured **Deep** model |
+| `openloom/embed` | Serves 384-dim L2-normalized multilingual embeddings (`IBM Granite-Embedding-97M-Multilingual-R2 INT8`, `Apache-2.0`) on `POST /v1/embeddings` (`float` or `base64`) via CPU P-Cores with **zero GPU VRAM contention** |
 
 ## Recommended Background Settings
 

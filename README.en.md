@@ -15,7 +15,7 @@
   <a href="#architecture"><img alt="Stack: Tauri v2 + Rust + React" src="https://img.shields.io/badge/Stack-Tauri%20v2%20%7C%20Rust%20%7C%20React-orange.svg"></a>
 </p>
 
-> **A local-first, zero-telemetry desktop AI runtime & creative studio built for everyday laptops — automatic hardware tiering, MoE hybrid offloading, hot-pluggable `llama.cpp` engines, offline Local Studio 2.0 image workflows, hardware-aware LMArena rankings, and a unified OpenAI + Anthropic local API gateway.**
+> **A local-first, zero-telemetry desktop AI runtime & creative studio built for everyday laptops — automatic hardware tiering with UMA Full-GPU Direct acceleration, zero-VRAM-contention commercial 3-tier offline Project Knowledge Base RAG, hot-pluggable `llama.cpp` engines, zero-Python offline Local Studio 2.0 image & video workflows, hardware-aware LMArena rankings, and a unified OpenAI + Anthropic local API gateway.**
 
 <p align="center">
   <picture>
@@ -58,7 +58,8 @@ Running local LLMs on everyday laptops usually hits three walls: **misdetected i
 
 | Common Pain Point | Typical Local Tools | OpenLoom |
 | :--- | :--- | :--- |
-| **iGPU / 30B MoE crashes with OOM or runs slowly** | Misread WDDM shared memory limits, crash, or drop to CPU | Detects **Intel Arc iGPU & P-Cores**, splits MoE layers across GPU + RAM, and auto-recovers on OOM |
+| **iGPU / 26B–30B MoE crashes with OOM or runs slowly** | Misread WDDM shared memory limits, double-`mmap` thrash, or drop to slow `--cpu-moe` | Detects **Intel Arc iGPU & P-Cores**, unlocks **UMA Full-GPU Direct (`--load-mode none --moe-cache-fit`, `5.9x` faster prefill & `+63%` faster decode)**, and streams oversized MoE across 3 tiers |
+| **Local RAG evicts your LLM from VRAM & mangles tables** | Embedding/Reranker steals GPU VRAM; shattered spreadsheet headers cause hallucinated numbers | **CPU P-Core zero-VRAM two-stage hybrid retrieval + Cross-Encoder rerank (`< 150 ms`)**, header-preserving Excel/PDF chunks, automatic offline OCR on scanned PDFs, and Strict Grounding abstention |
 | **Disk space wasted by duplicate copies** | Ollama, LM Studio, and other apps store separate copies | **Zero-copy read-only reuse** of local folders and existing Ollama / LM Studio models |
 | **Downloading 15+ GB models blindly** | Find out it doesn't fit only after download finishes | **Pre-Flight Fit** inspects remote GGUF headers in ≤ 8 MiB to show exact memory fit before download |
 | **Waiting for app updates to update `llama.cpp`** | Engine binary bundled inside the installer | **Hot-pluggable `llama.cpp`** with SHA-256 verification, version rollback, and offline `.zip` import |
@@ -69,9 +70,9 @@ Running local LLMs on everyday laptops usually hits three walls: **misdetected i
 
 | | |
 | :--- | :--- |
-| **Auto-Tiering & Speed Engine**<br>Hardware-class tuning (`CUDA` / `Vulkan` / `UMA` / `CPU`), **`NVMe Stretch` (`mmap` + `--cpu-moe` three-tier streaming for 80B–120B sparse MoE beyond physical RAM)**, Windows Commit & Hard Page Fault Swap Guards, 15s `llama-bench` auto-calibration, `ThinkingBudget` (`Auto / Off / Concise / Deep`), 8 GiB NVMe KV cache pool, SWA `--swa-full` cache reuse, `--slot-save-path` disk prefix cache, and auto-paired speculative decoding. | **Federated Model Hub, Security Shield & LMArena Rankings**<br>Built-in live **LMArena rankings** across LLM, Image/Edit, and Video with transparent **Pre-Flight** fit reasons, **Model Trust & Security Shield** (5-layer zero-telemetry defense: source trust tiers, `chat_template` scanning, ONNX path-traversal guards, streaming official Git LFS SHA-256 verification), and free `4 MiB` resumable chunked downloads. |
-| **Local Studio 2.0 (Zero-Python Offline Studio)**<br>T2I & instruction editing (`Qwen-Image-2.1`, `FLUX.2 [klein]`, `Z-Image-Turbo`), **4-Step Lightning LoRA 1-Click Accelerator Packs (up to `6.72x` faster, 6 SHA-256-pinned official packs)**, **AI Video Workbench (`Wan 2.2 A14B` UMA disk-streaming verified on real hardware, `Wan 2.1` T2V/I2V, RIFE ONNX `2x/3x` frame interpolation & native Windows H.264 `.mp4` export)**, hot-resident `sd-server`, offline ID Photo Studio (P0), offline OCR (`PP-OCRv4`, P1), Face Restore (`GFPGAN v1.4`, P2), AI Seamless Text Replace (P3), `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, and bidirectional GPU release. | **Dual-Brain Multimodal, Arena & MCP Chat Studio**<br>Frameless unified titlebar, **Projects / Groups** sidebar, **Serial Multi-Model Benchmark Arena & Zero-PII Anonymous Hardware Scorecard (SVG / PNG / Markdown / JSON)**, **Fast | Auto | Deep** routing pill, **VLM vision chat (auto-paired `mmproj`, paste-time prewarm, `image_url`-first)**, **sandboxed stdio MCP client (parallel execution, explicit approval & risk escalation)**, and live TTFT / Decode / VRAM metrics. |
-| **Harness-Grade Local API Gateway**<br>Runs on `http://127.0.0.1:11435` with full Tool Calling & Thinking SSE translation for **Cursor, OpenCode, CC Switch, Claude Code, and Magpie**. | **Hot-Pluggable Engines & 100% Zero Telemetry**<br>Decoupled `llama.cpp`, `sd.cpp`, ONNX Runtime, and Real-ESRGAN (with rollback & 3s benchmark), local SQLite WAL storage, zero fingerprinting, and Windows Job Object cleanup. |
+| **Auto-Tiering & Speed Engine**<br>Hardware-class tuning (`CUDA` / `Vulkan` / `UMA` / `CPU`), **UMA Full-GPU Direct (`--load-mode none --moe-cache-fit`, measured `5.9x` faster prefill at `281.5 t/s` & `+63%` faster decode at `14.18 t/s` on `Gemma-4-26B`)**, **`NVMe Stretch` (80B–120B sparse MoE 3-tier streaming)**, long-context asymmetric **`-ctk q8_0 -ctv iq4_nl`** KV cache, **4 SHA-256-pinned LLM Speculative Drafter Packs (guarded by a 5s Empirical Speedup Gate `>= 1.15x`)**, Windows Commit Guard, 15s `llama-bench` calibration, `ThinkingBudget`, and 8 GiB NVMe KV slot pool. | **Commercial 3-Tier Zero-VRAM Offline Project Knowledge Base (RAG)**<br>100% `Apache-2.0` dual ONNX engine (`IBM Granite-97M-Multilingual-R2` + `mMARCO-mMiniLMv2-L12` INT8) pinned to **CPU P-Cores (`+0.0 MiB` GPU VRAM contention — resident 26B LLM stays 100% hot)**; pure-Rust parsing for **PDF tables & scanned PDFs (auto-relayed to offline `PP-OCRv4`), header-preserving Excel `.xlsx/.csv`, Word `.docx`, Markdown & code**; adaptive **Tier 1 Full-Context KV / Tier 2 `FTS5+f16` RRF + Cross-Encoder Rerank (`< 150 ms`) / Tier 3 4-step Agentic KB verification tools**, Strict Grounding anti-hallucination abstention, and clickable parent-block table-highlighting citation previews. |
+| **Local Studio 2.0 (Zero-Python Image & Video Studio)**<br>T2I & instruction editing (`Qwen-Image-2.1`, `FLUX.2 [klein]`, `Z-Image-Turbo`), **4-Step Lightning LoRA 1-Click Accelerator Packs (up to `6.72x` faster, 6 SHA-256-pinned official packs)**, **`TaylorSeer` high-PSNR DiT feature caching (`30.85 dB`, `1.44x` faster)**, **non-destructive sub-second `sd-server` cancel (`/sdcpp/v1/jobs/<id>/cancel`, `< 1s` hot resume without reloading weights)**, **AI Video Workbench (`Wan 2.2 A14B` UMA disk streaming, RIFE ONNX `2x/3x` & native H.264 `.mp4`)**, offline ID Photo Studio (P0), offline OCR (P1), Face Restore (P2), AI Seamless Text Replace (P3), `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, and 3-lane `ResourceGovernor` arbitration. | **Federated Model Hub, Security Shield, Arena & MCP Studio**<br>Built-in live **LMArena rankings** across LLM, Image/Edit, and Video with **Pre-Flight** fit reasons, **Model Trust & Security Shield** (5-layer zero-telemetry defense: source trust tiers, `chat_template` scanning, ONNX path-traversal guards, streaming SHA-256 verification, and untrusted RAG documents enforcing explicit human MCP approval), **Serial Multi-Model Benchmark Arena & Zero-PII Anonymous Hardware Scorecard**, **Fast | Auto | Deep** routing, **VLM paste-time prewarm**, and `4 MiB` resumable chunked downloads. |
+| **Harness-Grade Local API Gateway**<br>Runs on `http://127.0.0.1:11435` serving both OpenAI and Anthropic Messages (full Tool Calling, Thinking SSE translation, and zero-VRAM-contention `openloom/embed` `POST /v1/embeddings`) for **Cursor, OpenCode, CC Switch, Claude Code, and Magpie**. | **Hot-Pluggable Engines & 100% Zero Telemetry**<br>Decoupled `llama.cpp`, `sd.cpp`, ONNX Runtime, and Real-ESRGAN (with rollback & 3s benchmark), local SQLite WAL storage, zero fingerprinting, and Windows Job Object cleanup. |
 
 ---
 
@@ -80,7 +81,13 @@ Running local LLMs on everyday laptops usually hits three walls: **misdetected i
 <details>
 <summary><b>Can I run local LLMs smoothly without a discrete NVIDIA GPU (e.g. Intel Core Ultra / Arc laptops)?</b></summary>
 
-Yes. OpenLoom is built specifically for everyday hybrid laptops — detecting Intel Arc WDDM shared GPU memory and P-Cores automatically while defaulting to Vulkan and `q8_0` KV cache quantization. A 32GB Intel Arc laptop runs 8B–14B models comfortably and handles large MoE models like `Qwen3-Coder-30B-A3B` via hybrid GPU + RAM offloading.
+Yes. OpenLoom is built specifically for everyday hybrid laptops — detecting Intel Arc WDDM shared GPU memory and P-Cores automatically while enabling **UMA Full-GPU Direct (`--load-mode none --moe-cache-fit`)** and asymmetric `q8_0 / iq4_nl` long-context KV quantization. A 32GB Intel Arc 140T laptop runs 8B–14B models effortlessly and runs `Gemma-4-26B-A4B` directly on iGPU at **`281 tok/s` prefill and `14.18 tok/s` decode**, as well as 30B+ sparse MoE models.
+</details>
+
+<details>
+<summary><b>What document formats does Project Knowledge Base (RAG) support, and does it evict my loaded GPU LLM?</b></summary>
+
+Zero GPU VRAM is touched. OpenLoom pins its `Apache-2.0` multilingual Embedding and Cross-Encoder Reranker models strictly to **CPU P-Cores (`+0.0 MiB` GPU VRAM)** so your active LLM stays 100% resident on the GPU. Pure-Rust parsers ingest **PDFs (including multi-column tables and scanned PDFs via built-in offline `PP-OCRv4`), header-preserving Excel spreadsheets (`.xlsx/.xls/.ods/.csv`), Word (`.docx`), Markdown, and source code** — with an optional **Strict Grounding** mode that explicitly abstains rather than hallucinating unsupported figures.
 </details>
 
 <details>
@@ -109,8 +116,8 @@ Never. OpenLoom is **100% local-first with zero telemetry**. All conversations, 
 
 Download the latest installer from **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)**:
 
-- `OpenLoom_0.4.3_x64-setup.exe` (NSIS installer, recommended)
-- `OpenLoom_0.4.3_x64_en-US.msi` (MSI enterprise installer)
+- `OpenLoom_0.5.0_x64-setup.exe` (NSIS installer, recommended)
+- `OpenLoom_0.5.0_x64_en-US.msi` (MSI enterprise installer)
 
 ### First Run (3 Steps)
 
@@ -166,10 +173,10 @@ OpenLoom follows a strict unidirectional **3-Crate Cargo Workspace** paired with
 ```text
 openloom/
 ├── crates/
-│   ├── openloom-core/      # Pure domain logic: GGUF parser, Auto-Tiering planner, Studio capability & edit strategy, LMArena ranking DTOs, fit scoring, TS bindings (ts-rs)
-│   └── openloom-runtime/   # Hardware probing (DXGI/PDH/P-Core), EngineRegistry, 4 MiB chunked downloader & Pre-Flight, Local Studio (catalog/, service/, sd-server, ONNX, Real-ESRGAN), Axum Gateway, SQLite WAL
+│   ├── openloom-core/      # Pure domain logic: GGUF parser, Auto-Tiering & UMA Direct planner, 3-Tier Project RAG (rag/), LLM & Studio accelerator catalogs, LMArena & Scorecard DTOs, TS bindings (ts-rs)
+│   └── openloom-runtime/   # Hardware probing (DXGI/PDH/P-Core), 3-lane ResourceGovernor & CpuPcore ONNX pool (fabric/), pure-Rust document parsers & hybrid Cross-Encoder reranker (rag/), 4 MiB chunked downloader, Local Studio (sd-server, ONNX, Real-ESRGAN), Axum Gateway, SQLite WAL
 ├── src-tauri/              # Thin Tauri v2 shell: IPC commands, System Tray, single-instance guard, Job Object lifecycle
-└── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next (modular core/ipc/ & features/studio/, zh-TW / zh-CN / en-US)
+└── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next (modular core/ipc/, features/chat/rag/ & features/studio/, zh-TW / zh-CN / en-US)
 ```
 
 ---
@@ -182,7 +189,8 @@ openloom/
 | **v0.2.0 – v0.2.4** *(Released)* | **Local Studio 2.0 + Offline ID Photo Studio (P0)** (`sd-server` residency, `/v1/images/edits`, 4-step Lightning LoRA, pooled `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, Outpaint & Masked Inpaint, GPU arbiter), **Universal Speed Engine (S1–S3)** (15s `llama-bench` calibration, `--swa-full`, `--slot-save-path`, Windows Commit Guard, auto-paired speculative decoding, Dual-Brain `openloom/auto`/`fast`/`deep`), **`NVMe Stretch` (80B–120B sparse MoE)**, live LMArena rankings, and `4 MiB` chunked downloader |
 | **v0.2.5 – v0.3.0** *(Released)* | **Pro Studio Toolbox P1–P3** (offline `PP-OCRv4` OCR, `YuNet + GFPGAN v1.4` Face Restore, AI Seamless Text Replace & Retouch Presets), **AI Video Workbench** (`Wan 2.2 / Wan 2.1` T2V/I2V, LMArena Video rankings & frame extraction), **VLM (`mmproj`) multimodal chat**, and **sandboxed stdio MCP client** |
 | **v0.4.0 – v0.4.3** *(Released)* | **Foundation vNext**, **Model Trust & Security Shield** (secure-by-default 5-layer defense), **4-Step Lightning LoRA 1-Click Accelerator Packs** (up to `6.72x` faster), **Serial Multi-Model Benchmark Arena & Zero-PII Anonymous Hardware Scorecard** (960px SVG / 2x PNG / Markdown / JSON), and **real-hardware verified `Wan 2.2 A14B` UMA disk streaming + dual-expert 4-step LoRA + RIFE ONNX `.mp4`** |
-| **v0.5.0** *(Planned)* | Offline project knowledge base (`sqlite-vec` PDF / Word / Markdown RAG), plus formal macOS (Metal / MLX / oMLX) and Linux builds |
+| **v0.5.0** *(Released)* | **Commercial 3-Tier Zero-VRAM Offline Project Knowledge Base RAG** (100% `Apache-2.0` `Granite-97M-R2 + mMARCO-mMiniLMv2` `CpuPcore` `< 150 ms` hybrid rerank, PDF tables + scanned PDF offline OCR, Excel `calamine` header preservation, Word `.docx`, 4-step Agentic KB verification tools, Strict Grounding abstention, clickable parent-block previews, Gateway `POST /v1/embeddings`), **UMA Full-GPU Direct Breakthrough** (`--load-mode none --moe-cache-fit`, `5.9x` prefill & `+63%` decode on `Gemma-4-26B`), **`sd.cpp` `TaylorSeer` (`30.85 dB`) + sub-second hot cancel**, **4 SHA-256 LLM Speculative Drafter Packs + 5s Empirical Speedup Gate**, and unified 3-lane `ResourceGovernor` architecture |
+| **v0.6.0** *(Planned)* | Formal macOS (Apple Silicon Metal / MLX) and Linux installer builds, plus async cross-layer prefetching research for ultra-large (`> Physical RAM`) sparse MoE |
 
 ---
 
