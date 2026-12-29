@@ -32,6 +32,13 @@ import type {
 } from "@/core/types/ipc";
 import { callIpc } from "./invoke";
 
+function safeListen<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
+  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+    return Promise.resolve(() => {});
+  }
+  return listen<T>(event, (e) => handler(e.payload));
+}
+
 export const studioClient = {
   studioListCollections(): Promise<StudioCollection[]> {
     return callIpc<StudioCollection[]>("studio_list_collections");
@@ -308,24 +315,24 @@ export const studioClient = {
 
   // Studio events
   onStudioJobProgress(handler: (payload: StudioJobProgressEvent) => void): Promise<UnlistenFn> {
-    return listen<StudioJobProgressEvent>("studio://job-progress", (e) => handler(e.payload));
+    return safeListen<StudioJobProgressEvent>("studio://job-progress", handler);
   },
   onStudioJobDone(handler: (payload: StudioJobDoneEvent) => void): Promise<UnlistenFn> {
-    return listen<StudioJobDoneEvent>("studio://job-done", (e) => handler(e.payload));
+    return safeListen<StudioJobDoneEvent>("studio://job-done", handler);
   },
   onStudioJobError(handler: (payload: StudioJobErrorEvent) => void): Promise<UnlistenFn> {
-    return listen<StudioJobErrorEvent>("studio://job-error", (e) => handler(e.payload));
+    return safeListen<StudioJobErrorEvent>("studio://job-error", handler);
   },
   onStudioAssetsUpdated(handler: (payload: StudioAssetsUpdatedEvent) => void): Promise<UnlistenFn> {
-    return listen<StudioAssetsUpdatedEvent>("studio://assets-updated", (e) => handler(e.payload));
+    return safeListen<StudioAssetsUpdatedEvent>("studio://assets-updated", handler);
   },
   onStudioDownloadProgress(handler: (payload: StudioDownloadTask) => void): Promise<UnlistenFn> {
-    return listen<StudioDownloadTask>("studio://download-progress", (e) => handler(e.payload));
+    return safeListen<StudioDownloadTask>("studio://download-progress", handler);
   },
   onStudioJobPreview(handler: (payload: StudioJobPreviewEvent) => void): Promise<UnlistenFn> {
-    return listen<StudioJobPreviewEvent>("studio://job-preview", (e) => handler(e.payload));
+    return safeListen<StudioJobPreviewEvent>("studio://job-preview", handler);
   },
   onStudioRuntimeStatus(handler: (payload: StudioRuntimeStatus) => void): Promise<UnlistenFn> {
-    return listen<StudioRuntimeStatus>("studio://runtime-status", (e) => handler(e.payload));
+    return safeListen<StudioRuntimeStatus>("studio://runtime-status", handler);
   },
 };

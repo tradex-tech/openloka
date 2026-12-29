@@ -105,6 +105,8 @@ pub enum KvCacheType {
     F16,
     #[serde(rename = "q8_0")]
     Q8_0,
+    #[serde(rename = "iq4_nl")]
+    Iq4Nl,
     #[serde(rename = "q4_0")]
     Q4_0,
 }
@@ -114,6 +116,7 @@ impl KvCacheType {
         match self {
             KvCacheType::F16 => "f16",
             KvCacheType::Q8_0 => "q8_0",
+            KvCacheType::Iq4Nl => "iq4_nl",
             KvCacheType::Q4_0 => "q4_0",
         }
     }
@@ -122,6 +125,7 @@ impl KvCacheType {
         match self {
             KvCacheType::F16 => 2.0,
             KvCacheType::Q8_0 => 1.0625,
+            KvCacheType::Iq4Nl => 0.5625,
             KvCacheType::Q4_0 => 0.5625,
         }
     }
@@ -338,6 +342,8 @@ pub struct PlanOverrides {
     pub cpu_moe_all: Option<bool>,
     pub flash_attention: Option<bool>,
     pub kv_cache_type: Option<KvCacheType>,
+    #[serde(default)]
+    pub kv_cache_type_v: Option<KvCacheType>,
     pub threads: Option<u32>,
     pub threads_batch: Option<u32>,
     pub batch_size: Option<u32>,
@@ -404,6 +410,8 @@ pub struct LaunchPlan {
     pub fallback_level: u8,
     pub draft_model_path: Option<String>,
     #[serde(default)]
+    pub moe_cache_fit: bool,
+    #[serde(default)]
     pub moe_cache_mib: Option<u32>,
     #[serde(default)]
     pub moe_cache_cpu_share: Option<f32>,
@@ -413,6 +421,8 @@ pub struct LaunchPlan {
     pub spec_draft_n_max: Option<u32>,
     #[serde(default)]
     pub spec_draft_p_min: Option<f32>,
+    #[serde(default)]
+    pub spec_draft_kv_type: Option<KvCacheType>,
     #[serde(default)]
     pub slot_save_path: Option<String>,
     #[serde(default)]
@@ -771,6 +781,8 @@ pub struct MessageRecord {
     pub metrics: Option<ChatMetrics>,
     #[serde(default)]
     pub attachments: Vec<crate::vision::ChatImageAttachment>,
+    #[serde(default)]
+    pub citations: Vec<crate::rag::RagCitation>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub created_at: i64,
 }

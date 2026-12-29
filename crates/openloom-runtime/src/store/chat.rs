@@ -1,5 +1,6 @@
 use openloom_core::{
     AppError, ChatImageAttachment, ChatMetrics, Conversation, MessageRecord, MessageRole, Project,
+    RagCitation,
 };
 use rusqlite::OptionalExtension;
 use uuid::Uuid;
@@ -303,7 +304,7 @@ impl Store {
                     "SELECT id, conversation_id, role, content, thinking_content, model_id,
                             ttft_ms, duration_ms, prompt_tokens, completion_tokens,
                             tokens_per_sec, peak_vram_mb, peak_ram_mb, created_at,
-                            attachments_json
+                            attachments_json, citations_json
                      FROM messages
                      WHERE conversation_id = ?1
                      ORDER BY created_at ASC, rowid ASC",
@@ -348,6 +349,30 @@ impl Store {
         metrics: Option<&ChatMetrics>,
         attachments: &[ChatImageAttachment],
     ) -> Result<MessageRecord, AppError> {
+        self.insert_message_full(
+            conversation_id,
+            role,
+            content,
+            thinking_content,
+            model_id,
+            metrics,
+            attachments,
+            &[],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_message_full(
+        &self,
+        conversation_id: &str,
+        role: MessageRole,
+        content: &str,
+        thinking_content: Option<&str>,
+        model_id: Option<&str>,
+        metrics: Option<&ChatMetrics>,
+        attachments: &[ChatImageAttachment],
+        citations: &[RagCitation],
+    ) -> Result<MessageRecord, AppError> {
         let id = Uuid::new_v4().to_string();
         let now = current_timestamp_ms();
         let attachments_json: Option<String> = if attachments.is_empty() {
@@ -355,6 +380,14 @@ impl Store {
         } else {
             Some(
                 serde_json::to_string(attachments)
+                    .map_err(|e| AppError::InvalidArgument(e.to_string()))?,
+            )
+        };
+        let citations_json: Option<String> = if citations.is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::to_string(citations)
                     .map_err(|e| AppError::InvalidArgument(e.to_string()))?,
             )
         };
@@ -367,6 +400,7 @@ impl Store {
             model_id: model_id.map(str::to_string),
             metrics: metrics.cloned(),
             attachments: attachments.to_vec(),
+            citations: citations.to_vec(),
             created_at: now,
         };
 
@@ -378,8 +412,9 @@ impl Store {
                 "INSERT INTO messages (
                     id, conversation_id, role, content, thinking_content, model_id,
                     ttft_ms, duration_ms, prompt_tokens, completion_tokens,
-                    tokens_per_sec, peak_vram_mb, peak_ram_mb, created_at, attachments_json
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                    tokens_per_sec, peak_vram_mb, peak_ram_mb, created_at,
+                    attachments_json, citations_json
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 rusqlite::params![
                     id,
                     conversation_id,
@@ -396,6 +431,7 @@ impl Store {
                     metrics.and_then(|m| m.peak_ram_mb.map(|v| v as i64)),
                     now,
                     attachments_json,
+                    citations_json,
                 ],
             )
             .map_err(|e| AppError::Database(e.to_string()))?;
@@ -463,6 +499,11 @@ fn map_message_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageRecord> {
         .as_deref()
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_default();
+    let citations_json: Option<String> = row.get(15).ok().flatten();
+    let citations: Vec<RagCitation> = citations_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default();
 
     Ok(MessageRecord {
         id: row.get(0)?,
@@ -473,6 +514,7 @@ fn map_message_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageRecord> {
         model_id: row.get(5)?,
         metrics,
         attachments,
+        citations,
         created_at: row.get(13)?,
     })
 }

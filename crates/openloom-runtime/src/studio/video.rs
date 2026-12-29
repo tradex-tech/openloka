@@ -55,6 +55,8 @@ pub struct VideoCliInvocation<'a> {
     pub max_vram_gib: Option<u32>,
     pub batched_cfg_off: bool,
     pub conv_direct_override: Option<&'a str>,
+    pub cache_mode: Option<&'a str>,
+    pub cache_option: Option<&'a str>,
     pub preview_path: Option<&'a Path>,
     pub output_path: &'a Path,
 }
@@ -165,6 +167,14 @@ pub fn build_sdcpp_video_args(inv: &VideoCliInvocation<'_>) -> Vec<String> {
     if let Some(cd) = inv.conv_direct_override.map(str::trim).filter(|s| !s.is_empty()) {
         args.push("--conv-direct".to_string());
         args.push(cd.to_string());
+    }
+    if let Some(cm) = inv.cache_mode.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--cache-mode".to_string());
+        args.push(cm.to_string());
+        if let Some(co) = inv.cache_option.map(str::trim).filter(|s| !s.is_empty()) {
+            args.push("--cache-option".to_string());
+            args.push(co.to_string());
+        }
     }
 
     if let Some(preview) = inv.preview_path {
@@ -395,6 +405,11 @@ pub async fn run_generate_video(
         && hw
             .as_ref()
             .is_some_and(|s| s.recommended_backend == openloom_core::BackendKind::Vulkan);
+    let total_sampling_steps = steps.saturating_add(high_noise_steps.unwrap_or(0));
+    let use_video_taylorseer = total_sampling_steps > 6
+        && hw
+            .as_ref()
+            .is_some_and(|s| s.recommended_backend != openloom_core::BackendKind::Cpu);
 
     let primary_path = PathBuf::from(&model.primary_path);
     let inv = VideoCliInvocation {
@@ -422,6 +437,8 @@ pub async fn run_generate_video(
         max_vram_gib,
         batched_cfg_off: use_disk_streaming,
         conv_direct_override: is_vulkan_wan.then_some("auto,vae=off"),
+        cache_mode: use_video_taylorseer.then_some("taylorseer"),
+        cache_option: use_video_taylorseer.then_some(openloom_core::TAYLORSEER_DEFAULT_OPTION),
         preview_path: Some(&tmp_preview),
         output_path: &tmp_out,
     };
@@ -684,6 +701,8 @@ mod tests {
             max_vram_gib: Some(8),
             batched_cfg_off: true,
             conv_direct_override: Some("auto,vae=off"),
+            cache_mode: None,
+            cache_option: None,
             preview_path: None,
             output_path: &out,
         };

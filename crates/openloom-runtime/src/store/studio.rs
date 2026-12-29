@@ -645,6 +645,7 @@ impl Store {
 mod tests {
     use super::*;
 
+    #[allow(clippy::too_many_arguments)]
     fn sample_asset(
         id: &str,
         root_id: &str,

@@ -36,17 +36,48 @@ pub fn plan_moe_tiering(
     safe_gpu_bytes: u64,
     safe_ram_bytes: u64,
 ) -> (MemoryTierMode, Vec<String>, Option<KvCacheType>, Option<String>) {
-    if is_moe && full_need_bytes > safe_ram_bytes {
+    plan_moe_tiering_for_uma(
+        is_moe,
+        false,
+        0,
+        is_moe && full_need_bytes > safe_ram_bytes,
+        full_need_bytes,
+        safe_gpu_bytes,
+    )
+}
+
+/// UMA-aware memory tier and `--load-mode` resolver.
+///
+/// Phase 0 (`V5-003`) empirical Zenbook benchmark (`Gemma-4-26B-A4B 12.97 GiB` on `32 GB` Arc 140T UMA):
+/// - Default `--load-mode auto` (`mmap`) with `-ngl 99` duplicates the 13 GiB GGUF across both the
+///   OS file cache and Vulkan UMA `DEVICE_LOCAL` RAM (`26 GiB` total), causing a `69.60s` page-fault storm.
+/// - `--load-mode none` reads weights directly into UMA Vulkan buffers once (`19.60s` load, `281.5 t/s`
+///   Code Prefill = `5.91x`, `14.12 t/s` Decode = `+63%`).
+/// - True `NvmeStretchMoE` (`nvme_stretch_active == true`, where model exceeds physical RAM) continues
+///   using `--load-mode mmap` so cold experts page cleanly from NVMe without exhausting Commit Limit.
+pub fn plan_moe_tiering_for_uma(
+    is_moe: bool,
+    is_unified_memory: bool,
+    gpu_layers: u32,
+    nvme_stretch_active: bool,
+    full_need_bytes: u64,
+    safe_gpu_bytes: u64,
+) -> (MemoryTierMode, Vec<String>, Option<KvCacheType>, Option<String>) {
+    if is_moe && nvme_stretch_active {
         (
             MemoryTierMode::NvmeStretchMoE,
             Vec::new(),
             Some(KvCacheType::Q4_0),
             Some("mmap".to_string()),
         )
-    } else if full_need_bytes <= safe_gpu_bytes && safe_gpu_bytes > 0 {
-        (MemoryTierMode::GpuResident, Vec::new(), None, None)
     } else {
-        (MemoryTierMode::HybridRamMoE, Vec::new(), None, None)
+        let direct_uma_load =
+            (is_unified_memory && gpu_layers > 0).then(|| "none".to_string());
+        if full_need_bytes <= safe_gpu_bytes && safe_gpu_bytes > 0 {
+            (MemoryTierMode::GpuResident, Vec::new(), None, direct_uma_load)
+        } else {
+            (MemoryTierMode::HybridRamMoE, Vec::new(), None, direct_uma_load)
+        }
     }
 }
 

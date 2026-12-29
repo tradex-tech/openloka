@@ -213,6 +213,7 @@ pub async fn run_generate_image(
             offload_to_cpu: accel.placement.offload_to_cpu(),
             backend_override: accel.placement.backend_override().map(str::to_string),
             cache_mode: accel.cache_mode.as_cli_value().map(str::to_string),
+            cache_option: accel.cache_option.clone(),
             model_args: accel.model_args.clone(),
             lora_model_dir: lightning_lora.as_ref().map(|_| loras_dir.clone()),
             vae_tiling: accel.vae_tiling,

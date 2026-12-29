@@ -9,13 +9,13 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::events::EventSink;
 
-/// Execution lane classifying whether a workload contends for exclusive GPU VRAM
-/// or can stay resident concurrently on CPU/NPU.
+/// Physical execution lane classifying whether a workload contends for exclusive GPU VRAM,
+/// runs isolated on physical P-Core CPU threads (`+0.0 MiB` GPU VRAM), or streams from NVMe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ComputeLane {
     GpuExclusive,
-    CpuLight,
-    NpuLight,
+    AuxCpuPcore,
+    DiskStream,
 }
 
 /// Logical runtime subsystem managed by `ResourceGovernor`.
@@ -23,14 +23,22 @@ pub enum ComputeLane {
 pub enum WorkloadKind {
     Llm,
     StudioDiffusion,
-    OnnxTools,
+    /// GPU-backed DirectML ONNX sessions (`RMBG-1.4`, `RIFE`, `GFPGAN`) evicted on heavy GPU switches.
+    OnnxGpu,
+    /// Zero-VRAM-contention P-Core CPU ONNX sessions (`PP-OCRv4`, future RAG Embedding/Reranker).
+    OnnxAuxCpu,
+    /// Oversized NVMe-streamed models monitored for Windows Commit & Hard Page Fault budgets.
+    DiskStreamModel,
 }
 
 impl WorkloadKind {
     pub fn lane(self) -> ComputeLane {
         match self {
-            WorkloadKind::Llm | WorkloadKind::StudioDiffusion => ComputeLane::GpuExclusive,
-            WorkloadKind::OnnxTools => ComputeLane::CpuLight,
+            WorkloadKind::Llm | WorkloadKind::StudioDiffusion | WorkloadKind::OnnxGpu => {
+                ComputeLane::GpuExclusive
+            }
+            WorkloadKind::OnnxAuxCpu => ComputeLane::AuxCpuPcore,
+            WorkloadKind::DiskStreamModel => ComputeLane::DiskStream,
         }
     }
 }
@@ -48,11 +56,17 @@ pub struct GpuLeaseGuard {
     _guard: OwnedMutexGuard<()>,
 }
 
+/// RAII lease serializing 6-P-Core `AuxCpuPcore` ONNX workloads without touching `GpuExclusive`.
+pub struct AuxCpuLeaseGuard {
+    _guard: OwnedMutexGuard<()>,
+}
+
 /// Lean unified coordinator for heavy GPU mutual exclusion, graceful eviction,
 /// and a single shared idle reaper across LLM, Studio Diffusion, and ONNX pools.
 #[derive(Clone, Default)]
 pub struct ResourceGovernor {
     gpu_lock: Arc<Mutex<()>>,
+    aux_cpu_lock: Arc<Mutex<()>>,
     evictors: Arc<Mutex<HashMap<WorkloadKind, EvictCallback>>>,
     idle_checks: Arc<Mutex<Vec<(WorkloadKind, IdleCheckCallback)>>>,
     active_gpu_holder: Arc<Mutex<Option<WorkloadKind>>>,
@@ -119,6 +133,13 @@ impl ResourceGovernor {
         GpuLeaseGuard { _guard: guard }
     }
 
+    /// Acquires the zero-VRAM-contention `AuxCpuPcore` lane (6 P-Cores), preventing CPU thread
+    /// oversubscription across concurrent ONNX jobs while keeping `GpuExclusive` 100% untouched.
+    pub async fn acquire_aux_cpu(&self, _requester: WorkloadKind) -> AuxCpuLeaseGuard {
+        let guard = Arc::clone(&self.aux_cpu_lock).lock_owned().await;
+        AuxCpuLeaseGuard { _guard: guard }
+    }
+
     /// Evicts every registered subsystem (GPU and lightweight pools) and clears GPU ownership.
     pub async fn release_all(&self, sink: Arc<dyn EventSink>) {
         let callbacks: Vec<EvictCallback> = {
@@ -182,12 +203,13 @@ mod tests {
     use crate::events::NoopEventSink;
 
     #[tokio::test]
-    async fn evict_other_gpu_holders_skips_light_onnx_tools() {
+    async fn evict_other_gpu_holders_evicts_gpu_onnx_but_preserves_aux_cpu_pcore() {
         let gov = ResourceGovernor::new();
         let sink: Arc<dyn EventSink> = Arc::new(NoopEventSink);
         let llm_evicted = Arc::new(AtomicBool::new(false));
         let sd_evicted = Arc::new(AtomicBool::new(false));
-        let onnx_evicted = Arc::new(AtomicBool::new(false));
+        let onnx_gpu_evicted = Arc::new(AtomicBool::new(false));
+        let onnx_aux_evicted = Arc::new(AtomicBool::new(false));
 
         let l = Arc::clone(&llm_evicted);
         gov.register_evictor(
@@ -211,11 +233,22 @@ mod tests {
             }),
         )
         .await;
-        let o = Arc::clone(&onnx_evicted);
+        let og = Arc::clone(&onnx_gpu_evicted);
         gov.register_evictor(
-            WorkloadKind::OnnxTools,
+            WorkloadKind::OnnxGpu,
             Arc::new(move |_| {
-                let flag = Arc::clone(&o);
+                let flag = Arc::clone(&og);
+                Box::pin(async move {
+                    flag.store(true, Ordering::SeqCst);
+                })
+            }),
+        )
+        .await;
+        let oa = Arc::clone(&onnx_aux_evicted);
+        gov.register_evictor(
+            WorkloadKind::OnnxAuxCpu,
+            Arc::new(move |_| {
+                let flag = Arc::clone(&oa);
                 Box::pin(async move {
                     flag.store(true, Ordering::SeqCst);
                 })
@@ -228,12 +261,16 @@ mod tests {
             .await;
         assert!(!llm_evicted.load(Ordering::SeqCst));
         assert!(sd_evicted.load(Ordering::SeqCst));
-        assert!(!onnx_evicted.load(Ordering::SeqCst));
+        assert!(onnx_gpu_evicted.load(Ordering::SeqCst));
+        assert!(
+            !onnx_aux_evicted.load(Ordering::SeqCst),
+            "AuxCpuPcore lane must survive heavy GPU switches with 0% eviction"
+        );
         assert_eq!(gov.active_gpu_holder().await, Some(WorkloadKind::Llm));
 
         gov.release_all(sink).await;
         assert!(llm_evicted.load(Ordering::SeqCst));
-        assert!(onnx_evicted.load(Ordering::SeqCst));
+        assert!(onnx_aux_evicted.load(Ordering::SeqCst));
         assert_eq!(gov.active_gpu_holder().await, None);
     }
 
@@ -250,7 +287,7 @@ mod tests {
         )
         .await;
         gov.register_idle_check(
-            WorkloadKind::OnnxTools,
+            WorkloadKind::OnnxAuxCpu,
             Arc::new(|_| Box::pin(async { true })),
         )
         .await;

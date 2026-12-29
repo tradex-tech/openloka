@@ -26,6 +26,7 @@ pub fn classify_oom(stderr_tail: &str) -> bool {
 /// - Level 2 -> `None`
 pub fn downgrade_plan(plan: &LaunchPlan, meta: &GgufMetadata) -> Option<LaunchPlan> {
     let mut next = plan.clone();
+    next.moe_cache_fit = false;
 
     match plan.fallback_level {
         0 => {

@@ -39,6 +39,27 @@ pub fn query_primary_gpu_vram_usage() -> Option<(u64, u64)> {
     }
 }
 
+/// Returns the cached physical P-Core count (minimum 1) used to pin `AuxAccelerator` CPU ONNX
+/// sessions (`intra_threads`) so hybrid E-Cores do not introduce barrier straggler latency.
+pub fn recommended_p_core_threads() -> usize {
+    static P_CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *P_CORES.get_or_init(|| {
+        let sys = System::new();
+        let fallback = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
+        let physical = sys.physical_core_count().unwrap_or(fallback).max(1);
+        #[cfg(windows)]
+        {
+            windows::detect_p_core_count(physical).max(1)
+        }
+        #[cfg(not(windows))]
+        {
+            physical
+        }
+    })
+}
+
 const MIN_PROCESS_REPORT_BYTES: u64 = 32 * 1024 * 1024; // 32 MiB
 
 const EXCLUDED_PROCESS_NAMES: &[&str] = &[

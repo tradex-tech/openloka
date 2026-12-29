@@ -11,6 +11,7 @@ import type {
 import { DownloadQueue } from "./DownloadQueue";
 import { findActiveLlmTask } from "./downloadMatch";
 import { HardwareBudgetBanner } from "./HardwareBudgetBanner";
+import { LlmAcceleratorPacksPanel } from "./LlmAcceleratorPacksPanel";
 import { LocalScanPanel } from "./LocalScanPanel";
 import { PreFlightPreviewModal } from "./PreFlightPreviewModal";
 import { RemoteSearch } from "./RemoteSearch";
@@ -220,6 +221,7 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
         />
       ) : (
         <>
+          <LlmAcceleratorPacksPanel />
           {tab === "local" && <LocalScanPanel onSelectModelToLaunch={onLaunchModel} />}
           {tab === "discover" && (
             <RemoteSearch

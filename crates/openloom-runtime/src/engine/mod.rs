@@ -1,12 +1,19 @@
 pub mod calibrate;
 pub mod capabilities;
 pub mod controller;
+#[cfg(test)]
+mod controller_tests;
 pub mod dual_brain;
 pub mod job;
+pub mod lifecycle;
 pub mod llamacpp;
+pub mod llm_accelerators;
+#[cfg(test)]
+mod llm_accelerators_tests;
 pub mod manager;
 pub mod moe_guard;
 pub mod speculative;
+pub mod wake;
 
 use job::ChildJobGuard;
 

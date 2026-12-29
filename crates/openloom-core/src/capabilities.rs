@@ -10,11 +10,13 @@ pub struct LlamaCliCapabilities {
     pub cache_reuse: bool,
     pub swa_full: bool,
     pub moe_cache: bool,
+    pub moe_cache_fit: bool,
     pub slot_save_path: bool,
     pub tensor_override: bool,
     pub load_mode: bool,
     pub mmproj: bool,
     pub speculative: bool,
+    pub draft_kv_quant: bool,
     pub dflash: bool,
     pub mtp: bool,
     pub image_max_tokens: bool,
@@ -27,11 +29,13 @@ impl LlamaCliCapabilities {
             cache_reuse: true,
             swa_full: true,
             moe_cache: true,
+            moe_cache_fit: true,
             slot_save_path: true,
             tensor_override: true,
             load_mode: true,
             mmproj: true,
             speculative: true,
+            draft_kv_quant: true,
             dflash: true,
             mtp: true,
             image_max_tokens: true,
@@ -51,6 +55,7 @@ impl Default for LlamaCliCapabilities {
 pub struct SdCliCapabilities {
     pub attn_type_sage: bool,
     pub cache_mode: bool,
+    pub cache_option: bool,
     pub lora_model_dir: bool,
     pub high_noise_diffusion_model: bool,
     pub video_gen: bool,
@@ -62,6 +67,7 @@ impl SdCliCapabilities {
         Self {
             attn_type_sage: true,
             cache_mode: true,
+            cache_option: true,
             lora_model_dir: true,
             high_noise_diffusion_model: true,
             video_gen: true,
@@ -82,11 +88,13 @@ pub fn parse_llama_help_capabilities(help: &str) -> LlamaCliCapabilities {
         cache_reuse: lower.contains("--cache-reuse"),
         swa_full: lower.contains("--swa-full"),
         moe_cache: lower.contains("--moe-cache-mib"),
+        moe_cache_fit: lower.contains("--moe-cache-fit"),
         slot_save_path: lower.contains("--slot-save-path"),
         tensor_override: lower.contains("--override-tensor") || lower.contains(" -ot"),
         load_mode: lower.contains("--load-mode"),
         mmproj: lower.contains("--mmproj"),
         speculative: lower.contains("--spec-type"),
+        draft_kv_quant: lower.contains("-ctkd") || lower.contains("--spec-draft-type-k"),
         dflash: lower.contains("draft-dflash"),
         mtp: lower.contains("draft-mtp"),
         image_max_tokens: lower.contains("--image-max-tokens"),
@@ -99,6 +107,7 @@ pub fn parse_sd_help_capabilities(help: &str) -> SdCliCapabilities {
     SdCliCapabilities {
         attn_type_sage: lower.contains("--attn-type") || lower.contains("--sage-attn"),
         cache_mode: lower.contains("--cache-mode"),
+        cache_option: lower.contains("--cache-option"),
         lora_model_dir: lower.contains("--lora-model-dir"),
         high_noise_diffusion_model: lower.contains("--high-noise-diffusion-model"),
         video_gen: lower.contains("vid_gen"),
@@ -124,6 +133,10 @@ pub fn apply_llama_capabilities(
         plan.moe_cache_mib = None;
         plan.moe_cache_cpu_share = None;
         gated.push("--moe-cache");
+    }
+    if !caps.moe_cache_fit && plan.moe_cache_fit {
+        plan.moe_cache_fit = false;
+        gated.push("--moe-cache-fit");
     }
     if !caps.slot_save_path && plan.slot_save_path.is_some() {
         plan.slot_save_path = None;
@@ -151,7 +164,11 @@ pub fn apply_llama_capabilities(
         plan.spec_type = None;
         plan.spec_draft_n_max = None;
         plan.spec_draft_p_min = None;
+        plan.spec_draft_kv_type = None;
         gated.push("--spec-type");
+    } else if !caps.draft_kv_quant && plan.spec_draft_kv_type.is_some() {
+        plan.spec_draft_kv_type = None;
+        gated.push("-ctkd");
     }
     gated
 }
@@ -241,11 +258,13 @@ mod tests {
             --cache-reuse N
             --swa-full
             --moe-cache-mib N
+            --moe-cache-fit
             --slot-save-path DIR
             -ot, --override-tensor EXPR
             --load-mode MODE
             -mm, --mmproj FILE
             --spec-type none,draft-simple,draft-mtp,draft-dflash
+            -ctkd, --spec-draft-type-k TYPE
             --image-max-tokens N
         ";
         assert_eq!(parse_llama_help_capabilities(help), LlamaCliCapabilities::all_enabled());
@@ -273,7 +292,8 @@ mod tests {
             --attn-type auto|flash|sage|sage2|int8|off
             --lora-model-dir <dir>
             --high-noise-diffusion-model <path>
-            --cache-mode easycache|ucache
+            --cache-mode easycache|ucache|taylorseer
+            --cache-option <opt>
         ";
         assert_eq!(parse_sd_help_capabilities(help), SdCliCapabilities::all_enabled());
     }

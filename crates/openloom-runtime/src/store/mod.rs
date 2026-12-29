@@ -3,6 +3,8 @@ pub mod chat;
 pub mod engines;
 pub mod mcp;
 pub mod models;
+pub mod rag;
+mod rag_queries;
 pub mod settings;
 pub mod studio;
 
@@ -57,6 +59,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         9,
         "0009_benchmark_arena",
         include_str!("migrations/0009_benchmark_arena.sql"),
+    ),
+    (
+        10,
+        "0010_project_rag",
+        include_str!("migrations/0010_project_rag.sql"),
     ),
 ];
 
@@ -277,7 +284,7 @@ mod tests {
                     .map_err(|e| AppError::Database(e.to_string()))
             })
             .unwrap();
-        assert_eq!(mig_count, 9);
+        assert_eq!(mig_count, 10);
 
         drop(s2);
         let _ = fs::remove_dir_all(&dir);

@@ -3,10 +3,12 @@ import type { StudioAsset, StudioModelRecord, StudioSession } from "@/core/types
 import { useArenaStore } from "@/features/arena/useArenaStore";
 import { useChatStore } from "@/features/chat/useChatStore";
 import { useMcpStore } from "@/features/mcp/useMcpStore";
+import { useLlmAcceleratorsStore } from "@/features/models/LlmAcceleratorPacksPanel";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
 import { useAppStore } from "@/features/settings/useAppStore";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { useStudioStore, type StudioActiveTool } from "@/features/studio/useStudioStore";
+import { applyChatRagPreview } from "./previewRagFixture";
 
 const SAMPLE_ARTWORK_SVG = encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="768" viewBox="0 0 1024 768">
@@ -89,6 +91,144 @@ export function applyDevPreviewIfRequested(
     const dom = params.get("domain");
     setModelsDomain(dom === "llm" ? "llm" : dom === "video" ? "video" : "image");
     setActiveNav("models");
+    useLlmAcceleratorsStore.setState({
+      models: [
+        {
+          id: "preview-qwen3-14b",
+          displayName: "Qwen3-14B-Instruct (Q4_K_M)",
+          path: "C:\\models\\Qwen3-14B-Q4_K_M.gguf",
+          sourceType: "downloaded",
+          directoryId: null,
+          architecture: "qwen3",
+          quantLabel: "Q4_K_M",
+          quantQualityTier: "balanced_recommended",
+          fileSizeBytes: 8_988_000_000,
+          shardCount: 1,
+          isMoe: false,
+          blockCount: 48,
+          expertCount: null,
+          maxContextLen: 32768,
+          metadata: null,
+          lastUsedAt: null,
+          createdAt: Date.now(),
+          trustTier: "verified",
+          sha256Verified: true,
+          templateAuditStatus: "clean",
+          forceSafeTemplate: false,
+        },
+        {
+          id: "preview-gemma3-12b",
+          displayName: "Gemma-3-12B-It (Q4_K_M)",
+          path: "C:\\models\\gemma-3-12b-it-Q4_K_M.gguf",
+          sourceType: "downloaded",
+          directoryId: null,
+          architecture: "gemma3",
+          quantLabel: "Q4_K_M",
+          quantQualityTier: "balanced_recommended",
+          fileSizeBytes: 7_840_000_000,
+          shardCount: 1,
+          isMoe: false,
+          blockCount: 48,
+          expertCount: null,
+          maxContextLen: 32768,
+          metadata: null,
+          lastUsedAt: null,
+          createdAt: Date.now(),
+          trustTier: "verified",
+          sha256Verified: true,
+          templateAuditStatus: "clean",
+          forceSafeTemplate: false,
+        },
+      ],
+      packs: [
+        {
+          id: "qwen3-0.6b-drafter-q4km",
+          displayName: "Qwen3 0.6B Speculative Drafter (Q4_K_M)",
+          targetFamily: "Qwen3 Dense",
+          targetArch: "qwen3",
+          targetMinParamsLabel: "14B / 32B Dense",
+          publisher: "unsloth",
+          trustTier: "verified",
+          repoId: "unsloth/Qwen3-0.6B-GGUF",
+          remotePath: "Qwen3-0.6B-Q4_K_M.gguf",
+          localFilename: "qwen3-0.6b-drafter-q4_k_m.gguf",
+          sizeBytes: 396_705_472,
+          expectedSha256: "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+          method: "draft_simple",
+          recommendedDraftNMax: 6,
+          speedupHint: "~1.3x–1.7x Code/JSON",
+          installed: true,
+        },
+        {
+          id: "qwen2.5-coder-0.5b-drafter-q4km",
+          displayName: "Qwen2.5-Coder 0.5B Official Drafter (Q4_K_M)",
+          targetFamily: "Qwen2.5 / Coder Dense",
+          targetArch: "qwen2",
+          targetMinParamsLabel: "14B / 32B / 72B Dense",
+          publisher: "Qwen",
+          trustTier: "verified",
+          repoId: "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF",
+          remotePath: "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+          localFilename: "qwen2.5-coder-0.5b-drafter-q4_k_m.gguf",
+          sizeBytes: 491_400_064,
+          expectedSha256: "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32",
+          method: "draft_simple",
+          recommendedDraftNMax: 6,
+          speedupHint: "~1.4x–2.0x Coding",
+          installed: false,
+        },
+        {
+          id: "gemma3-1b-drafter-q4km",
+          displayName: "Gemma 3 1B Speculative Drafter (Q4_K_M)",
+          targetFamily: "Gemma 3 Dense",
+          targetArch: "gemma3",
+          targetMinParamsLabel: "12B / 27B Dense",
+          publisher: "unsloth",
+          trustTier: "verified",
+          repoId: "unsloth/gemma-3-1b-it-GGUF",
+          remotePath: "gemma-3-1b-it-Q4_K_M.gguf",
+          localFilename: "gemma-3-1b-drafter-q4_k_m.gguf",
+          sizeBytes: 806_058_272,
+          expectedSha256: "8270790f3ab69fdfe860b7b64008d9a19986d8df7e407bb018184caa08798ebd",
+          method: "draft_simple",
+          recommendedDraftNMax: 6,
+          speedupHint: "~1.3x–1.7x Dense",
+          installed: true,
+        },
+      ],
+      verdicts: [
+        {
+          targetModelId: "preview-qwen3-14b",
+          targetModelName: "Qwen3-14B-Instruct",
+          packId: "qwen3-0.6b-drafter-q4km",
+          draftFilename: "qwen3-0.6b-drafter-q4_k_m.gguf",
+          hardwareFp: "preview-arc140t",
+          baselineDecodeTps: 10.2,
+          speculativeDecodeTps: 14.9,
+          speedupRatio: 1.46,
+          baselineTtftMs: 280,
+          speculativeTtftMs: 390,
+          ttftDeltaMs: 110,
+          passed: true,
+          measuredAtMs: Date.now(),
+        },
+        {
+          targetModelId: "preview-gemma3-12b",
+          targetModelName: "Gemma-3-12B-It",
+          packId: "gemma3-1b-drafter-q4km",
+          draftFilename: "gemma-3-1b-drafter-q4_k_m.gguf",
+          hardwareFp: "preview-arc140t",
+          baselineDecodeTps: 11.4,
+          speculativeDecodeTps: 11.8,
+          speedupRatio: 1.04,
+          baselineTtftMs: 290,
+          speculativeTtftMs: 410,
+          ttftDeltaMs: 120,
+          passed: false,
+          measuredAtMs: Date.now(),
+        },
+      ],
+    });
   } else if (
     tab === "chat" ||
     tab === "hardware" ||
@@ -103,7 +243,7 @@ export function applyDevPreviewIfRequested(
   if (tab === "benchmark") {
     const hw = {
       schemaVersion: "1.0",
-      openloomVersion: "0.4.3",
+      openloomVersion: "0.5.0",
       osFamily: "Windows",
       arch: "x86_64",
       cpuModel: "Intel(R) Core(TM) Ultra 9 285H",
@@ -202,7 +342,7 @@ export function applyDevPreviewIfRequested(
         },
       ],
     };
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400"><rect width="960" height="400" rx="18" fill="#0b101b" stroke="#1f2937" stroke-width="2"/><text x="36" y="46" fill="#f8fafc" font-family="Inter,Segoe UI,sans-serif" font-size="22" font-weight="700">OpenLoom Hardware Scorecard</text><text x="924" y="44" text-anchor="end" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="13">v0.4.3 · 2026-12-28</text><rect x="36" y="66" width="888" height="58" rx="12" fill="#0f172a" stroke="#1e293b"/><text x="54" y="90" fill="#e2e8f0" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Intel(R) Arc(TM) 140T GPU (18.0 GB UMA)</text><text x="54" y="111" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">Intel Core Ultra 9 285H · 31 GB RAM · Windows</text><text x="36" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">MODEL / QUANT</text><text x="330" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">DECODE SPEED (tok/s)</text><text x="908" y="148" text-anchor="end" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">TTFT · PREFILL · VRAM</text><rect x="36" y="158" width="888" height="52" rx="10" fill="#111827" stroke="#10b98166"/><text x="52" y="180" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3-4B-Instruct</text><text x="52" y="198" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 2.3 GB · vulkan</text><rect x="330" y="179" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="179" width="200" height="10" rx="5" fill="#10b981"/><text x="544" y="188" fill="#34d399" font-family="monospace" font-size="12" font-weight="700">22.8 t/s</text><text x="908" y="188" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">210 ms · 182.4 t/s · 3420 MiB</text><rect x="36" y="220" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="242" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3VL-8B-Instruct</text><text x="52" y="260" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 4.7 GB · vulkan</text><rect x="330" y="241" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="241" width="110" height="10" rx="5" fill="#3b82f6"/><text x="544" y="250" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">12.6 t/s</text><text x="908" y="250" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">390 ms · 94.5 t/s · 6840 MiB</text><rect x="36" y="282" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="304" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Gemma-4-26B-A4B-It</text><text x="52" y="322" fill="#94a3b8" font-family="monospace" font-size="11">UD-IQ4_XS · 12.7 GB · vulkan</text><rect x="330" y="303" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="303" width="75" height="10" rx="5" fill="#3b82f6"/><text x="544" y="312" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">8.6 t/s</text><text x="908" y="312" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">740 ms · 38.2 t/s · 10960 MiB</text><text x="36" y="378" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11">100% Local · Zero Telemetry · Zero PII</text></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400"><rect width="960" height="400" rx="18" fill="#0b101b" stroke="#1f2937" stroke-width="2"/><text x="36" y="46" fill="#f8fafc" font-family="Inter,Segoe UI,sans-serif" font-size="22" font-weight="700">OpenLoom Hardware Scorecard</text><text x="924" y="44" text-anchor="end" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="13">v0.5.0 · 2026-12-29</text><rect x="36" y="66" width="888" height="58" rx="12" fill="#0f172a" stroke="#1e293b"/><text x="54" y="90" fill="#e2e8f0" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Intel(R) Arc(TM) 140T GPU (18.0 GB UMA)</text><text x="54" y="111" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">Intel Core Ultra 9 285H · 31 GB RAM · Windows</text><text x="36" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">MODEL / QUANT</text><text x="330" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">DECODE SPEED (tok/s)</text><text x="908" y="148" text-anchor="end" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">TTFT · PREFILL · VRAM</text><rect x="36" y="158" width="888" height="52" rx="10" fill="#111827" stroke="#10b98166"/><text x="52" y="180" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3-4B-Instruct</text><text x="52" y="198" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 2.3 GB · vulkan</text><rect x="330" y="179" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="179" width="200" height="10" rx="5" fill="#10b981"/><text x="544" y="188" fill="#34d399" font-family="monospace" font-size="12" font-weight="700">22.8 t/s</text><text x="908" y="188" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">210 ms · 182.4 t/s · 3420 MiB</text><rect x="36" y="220" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="242" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3VL-8B-Instruct</text><text x="52" y="260" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 4.7 GB · vulkan</text><rect x="330" y="241" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="241" width="110" height="10" rx="5" fill="#3b82f6"/><text x="544" y="250" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">12.6 t/s</text><text x="908" y="250" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">390 ms · 94.5 t/s · 6840 MiB</text><rect x="36" y="282" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="304" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Gemma-4-26B-A4B-It</text><text x="52" y="322" fill="#94a3b8" font-family="monospace" font-size="11">UD-IQ4_XS · 12.7 GB · vulkan</text><rect x="330" y="303" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="303" width="75" height="10" rx="5" fill="#3b82f6"/><text x="544" y="312" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">8.6 t/s</text><text x="908" y="312" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">740 ms · 38.2 t/s · 10960 MiB</text><text x="36" y="378" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11">100% Local · Zero Telemetry · Zero PII</text></svg>`;
     useArenaStore.setState({
       runs: [sampleRun],
       activeRunId: sampleRun.id,
@@ -211,7 +351,7 @@ export function applyDevPreviewIfRequested(
         scorecard: {
           schemaVersion: "1.0",
           generatedDate: "2026-12-28",
-          openloomVersion: "0.4.3",
+          openloomVersion: "0.5.0",
           hardware: hw,
           maxTokens: 512,
           thinkingBudget: "off",
@@ -406,6 +546,10 @@ export function applyDevPreviewIfRequested(
     });
   }
 
+  if (tab === "chat" && applyChatRagPreview(state)) {
+    return;
+  }
+
   if (isVlmMcp) {
     useRuntimeStore.setState({
       status: {
@@ -449,6 +593,7 @@ export function applyDevPreviewIfRequested(
               name: "sunset-study.svg",
             },
           ],
+          citations: [],
           createdAt: Date.now() - 5000,
         },
         {
@@ -469,6 +614,7 @@ export function applyDevPreviewIfRequested(
             peakRamMb: 12480,
           },
           attachments: [],
+          citations: [],
           createdAt: Date.now() - 2000,
         },
       ],

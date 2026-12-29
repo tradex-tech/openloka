@@ -9,7 +9,7 @@ use openloom_runtime::hub::downloader::DownloadManager;
 use openloom_runtime::store::resolve_db_path;
 use openloom_runtime::{
     init_logging, ActiveProcessSlot, ArenaService, ChatService, GatewayServer, McpManager,
-    ResourceGovernor, RuntimeController, Store, StudioService, WorkloadKind,
+    RagService, ResourceGovernor, RuntimeController, Store, StudioService, WorkloadKind,
 };
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -29,6 +29,7 @@ pub struct AppState {
     pub chat: ChatService,
     pub arena: ArenaService,
     pub studio: StudioService,
+    pub rag: RagService,
     pub mcp: Arc<McpManager>,
     pub governor: ResourceGovernor,
 }
@@ -58,8 +59,9 @@ pub fn run() {
     let active_process = ActiveProcessSlot::new();
     let exit_slot = active_process.clone();
     let governor = ResourceGovernor::new();
+    let rag = RagService::new(governor.clone());
     let runtime = RuntimeController::new(active_process).with_governor(governor.clone());
-    let gateway = GatewayServer::new(store.clone(), runtime.clone());
+    let gateway = GatewayServer::new(store.clone(), runtime.clone()).with_rag(rag.clone());
     let chat = ChatService::new();
     let arena = ArenaService::new();
     let studio = StudioService::new();
@@ -86,6 +88,7 @@ pub fn run() {
         chat,
         arena,
         studio,
+        rag,
         mcp,
         governor,
     };
@@ -239,20 +242,30 @@ pub fn run() {
 
                 gov_init
                     .register_evictor(
-                        WorkloadKind::OnnxTools,
+                        WorkloadKind::OnnxGpu,
                         Arc::new(|_| {
                             Box::pin(async move {
-                                openloom_runtime::studio::onnx_runtime::evict_all_onnx_sessions();
+                                openloom_runtime::fabric::evict_gpu_onnx_sessions();
+                            })
+                        }),
+                    )
+                    .await;
+                gov_init
+                    .register_evictor(
+                        WorkloadKind::OnnxAuxCpu,
+                        Arc::new(|_| {
+                            Box::pin(async move {
+                                openloom_runtime::fabric::evict_all_onnx_sessions();
                             })
                         }),
                     )
                     .await;
                 gov_init
                     .register_idle_check(
-                        WorkloadKind::OnnxTools,
+                        WorkloadKind::OnnxAuxCpu,
                         Arc::new(|_| {
                             Box::pin(async move {
-                                openloom_runtime::studio::onnx_runtime::reap_idle_onnx_sessions() > 0
+                                openloom_runtime::fabric::reap_idle_onnx_sessions() > 0
                             })
                         }),
                     )
@@ -431,6 +444,22 @@ pub fn run() {
             commands::arena::arena_set_winner,
             commands::arena::arena_delete_run,
             commands::arena::arena_build_scorecard,
+            // LLM Speculative Accelerator Packs & Empirical Speedup Gate
+            commands::runtime::llm_list_accelerator_packs,
+            commands::runtime::llm_install_accelerator_pack,
+            commands::runtime::llm_remove_accelerator_pack,
+            commands::runtime::llm_list_speculative_verdicts,
+            commands::runtime::llm_verify_speculative_speedup,
+            // Project Knowledge Base (3-Tier Commercial Offline RAG)
+            commands::rag::rag_get_engine_status,
+            commands::rag::rag_install_engine,
+            commands::rag::rag_get_project_summary,
+            commands::rag::rag_set_strict_grounding,
+            commands::rag::rag_list_documents,
+            commands::rag::rag_ingest_paths,
+            commands::rag::rag_ingest_bytes,
+            commands::rag::rag_delete_document,
+            commands::rag::rag_clear_project,
         ])
         .build(tauri::generate_context!())
         .expect("error while building OpenLoom desktop application");

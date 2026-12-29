@@ -1,157 +1,41 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Award,
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  Eye,
-  Loader2,
-  Play,
-  RefreshCw,
-} from "lucide-react";
-import { Badge } from "@/core/components/Badge";
-import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
-import { InfoTooltip } from "@/core/components/InfoTooltip";
-import { ArchBadge, HelpIconTooltip, QuantBadge } from "@/core/components/QuantBadge";
-import { formatGiB, ratingBadgeClass } from "@/core/components/format";
-import { tauriClient } from "@/core/ipc/tauriClient";
 import type {
   DownloadTask,
-  ExperienceRating,
   MirrorId,
-  RankedImageItem,
-  RankedLlmItem,
-  RankedVideoItem,
-  RankingsSnapshot,
   RemoteModelResult,
   StudioCatalogItem,
   StudioDownloadTask,
   StudioModelCapability,
 } from "@/core/types/ipc";
-import { isTauriRuntime } from "@/features/studio/studioUtils";
 import {
-  ActiveDownloadButton,
-  findActiveLlmTask,
-  findActiveStudioTask,
-} from "./downloadMatch";
+  RankingsRatingHeader,
+  RankingsScoreHeader,
+} from "./rankings/RankingsLegendPopover";
 import {
-  getStudioModelCapability,
-  StudioCapabilityBadge,
-} from "./studioCapability";
-
-type LlmSortKey = "overall" | "coding" | "reasoning" | "lightweight";
-type ImageSortKey = "overall" | "t2i" | "edit";
-type HardwareScope = "fast_smooth" | "include_slow" | "all";
-
-function ratingMatchesScope(rating: ExperienceRating | undefined, scope: HardwareScope): boolean {
-  if (scope === "all") return true;
-  if (!rating) return false;
-  if (scope === "fast_smooth") return rating === "fast" || rating === "smooth";
-  return rating === "fast" || rating === "smooth" || rating === "usable_slow" || rating === "nvme_stretch";
-}
-
-function ratingTooltipKeys(rating: ExperienceRating, reasonCode?: string | null) {
-  const isStretch = rating === "usable_slow" && reasonCode === "HINT_STRETCH_RAM_OR_MMAP";
-  const titleKey =
-    rating === "fast"
-      ? "models.ratingHelp.fastTitle"
-      : rating === "smooth"
-        ? "models.ratingHelp.smoothTitle"
-        : rating === "usable_slow"
-          ? "models.ratingHelp.usableSlowTitle"
-          : rating === "nvme_stretch"
-            ? "models.ratingHelp.nvmeStretchTitle"
-            : "models.ratingHelp.notRecommendedTitle";
-  const bodyKey =
-    rating === "fast"
-      ? "models.ratingHelp.fastBody"
-      : rating === "smooth"
-        ? "models.ratingHelp.smoothBody"
-        : rating === "usable_slow"
-          ? isStretch
-            ? "models.ratingHelp.usableSlowStretchBody"
-            : "models.ratingHelp.usableSlowBody"
-          : rating === "nvme_stretch"
-            ? "models.ratingHelp.nvmeStretchBody"
-            : "models.ratingHelp.notRecommendedBody";
-  return { titleKey, bodyKey };
-}
-
-function useRankings(mirror: MirrorId) {
-  const [snapshot, setSnapshot] = useState<RankingsSnapshot | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(
-    async (forceRefresh = false) => {
-      if (!isTauriRuntime()) return;
-      if (forceRefresh) setRefreshing(true);
-      else setLoading(true);
-      try {
-        const res = await tauriClient.getModelRankings({ mirror, forceRefresh });
-        setSnapshot(res);
-      } catch {
-        // Ignore outside Tauri or transient offline error; bundled fallback runs server-side.
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [mirror],
-  );
-
-  useEffect(() => {
-    void load(false);
-  }, [load]);
-
-  return { snapshot, loading, refreshing, refresh: () => void load(true) };
-}
-
-function RankingsFooter({
-  snapshot,
-  refreshing,
-  onRefresh,
-}: {
-  snapshot: RankingsSnapshot;
-  refreshing: boolean;
-  onRefresh: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-muted)]/35 px-5 py-2.5 text-[11px] text-[var(--text-muted)]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span>{t("rankings.sourcesLabel")}:</span>
-        {snapshot.sources.map((src) => (
-          <a
-            key={src.id}
-            href={src.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 hover:text-[var(--accent)] hover:underline"
-          >
-            {src.name}
-            <ExternalLink className="h-2.5 w-2.5" />
-          </a>
-        ))}
-        <span className="tabular-nums">
-          {t("rankings.updatedAt", { date: snapshot.updatedAt })}
-        </span>
-      </div>
-
-      <button
-        type="button"
-        onClick={onRefresh}
-        disabled={refreshing}
-        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
-      >
-        <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
-        {t("rankings.refreshBtn")}
-      </button>
-    </div>
-  );
-}
+  ImageRankingRow,
+  LlmRankingRow,
+  UnrankedStudioCatalogRow,
+  VideoRankingRow,
+} from "./rankings/RankingsRow";
+import {
+  ImageCapabilityFilterPills,
+  RankingsEmptyScope,
+  RankingsFooter,
+  RankingsLoadingCard,
+  RankingsToolbar,
+} from "./rankings/RankingsToolbar";
+import {
+  type HardwareScope,
+  type ImageSortKey,
+  type LlmSortKey,
+  type VideoSortKey,
+  useFilteredImageRankings,
+  useFilteredLlmRankings,
+  useFilteredVideoRankings,
+  useRankings,
+} from "./rankings/useRankingsFilter";
 
 interface LlmRankingsBoardProps {
   mirror: MirrorId;
@@ -176,117 +60,33 @@ export function LlmRankingsBoard({
   const [scope, setScope] = useState<HardwareScope>("fast_smooth");
   const [showClosed, setShowClosed] = useState(false);
 
-  const visibleItems = useMemo<RankedLlmItem[]>(() => {
-    if (!snapshot) return [];
-    const filtered = snapshot.llm.filter((item) => {
-      if (!item.isOpenWeight) return showClosed;
-      return ratingMatchesScope(item.bestVariant?.fit.rating, scope);
-    });
-    return [...filtered].sort((a, b) => {
-      if (sortBy === "coding") return (b.codingScore ?? -1) - (a.codingScore ?? -1);
-      if (sortBy === "reasoning") return (b.reasoningScore ?? -1) - (a.reasoningScore ?? -1);
-      if (sortBy === "lightweight") {
-        // Favor Fast models under ~6 GiB first, then higher overall score.
-        const aFast = a.bestVariant?.fit.rating === "fast" ? 1 : 0;
-        const bFast = b.bestVariant?.fit.rating === "fast" ? 1 : 0;
-        if (aFast !== bFast) return bFast - aFast;
-        const aSize = a.bestVariant?.sizeBytes ?? Number.MAX_SAFE_INTEGER;
-        const bSize = b.bestVariant?.sizeBytes ?? Number.MAX_SAFE_INTEGER;
-        const aCompact = aSize <= 6_500_000_000 ? 1 : 0;
-        const bCompact = bSize <= 6_500_000_000 ? 1 : 0;
-        if (aCompact !== bCompact) return bCompact - aCompact;
-        return b.overallScore - a.overallScore;
-      }
-      return b.overallScore - a.overallScore;
-    });
-  }, [snapshot, sortBy, scope, showClosed]);
+  const visibleItems = useFilteredLlmRankings(snapshot, sortBy, scope, showClosed);
 
-  if (loading && !snapshot) {
-    return (
-      <Card>
-        <div className="flex items-center justify-center gap-2 py-10 text-sm text-[var(--text-muted)]">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span>{t("common.loading")}</span>
-        </div>
-      </Card>
-    );
-  }
+  if (loading && !snapshot) return <RankingsLoadingCard />;
   if (!snapshot) return null;
+
+  const sortOptions = (["overall", "coding", "reasoning", "lightweight"] as const).map((key) => ({
+    key,
+    label: t(`rankings.llmSort.${key}`),
+  }));
 
   return (
     <Card className="overflow-hidden p-0!">
-      {/* Header + Controls */}
-      <div className="space-y-3 border-b border-[var(--border-subtle)] px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Award className="h-4 w-4 text-[var(--accent)]" />
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              {t("rankings.llmTitle")}
-            </h3>
-            <Badge>{visibleItems.length}</Badge>
-          </div>
+      <RankingsToolbar
+        title={t("rankings.llmTitle")}
+        count={visibleItems.length}
+        scope={scope}
+        onChangeScope={setScope}
+        sortBy={sortBy}
+        sortOptions={sortOptions}
+        onChangeSortBy={setSortBy}
+        showClosed={showClosed}
+        onChangeShowClosed={setShowClosed}
+      />
 
-          {/* 3-segment hardware scope toggle */}
-          <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-[11px]">
-            {(["fast_smooth", "include_slow", "all"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setScope(s)}
-                className={`rounded-full px-3 py-1 font-medium whitespace-nowrap transition cursor-pointer ${
-                  scope === s
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t(`rankings.scope.${s}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Sort pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["overall", "coding", "reasoning", "lightweight"] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSortBy(key)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                  sortBy === key
-                    ? "border-transparent bg-[var(--cta)] text-[var(--on-cta)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t(`rankings.llmSort.${key}`)}
-              </button>
-            ))}
-          </div>
-
-          <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showClosed}
-              onChange={(e) => setShowClosed(e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            <span>{t("rankings.showClosed")}</span>
-          </label>
-        </div>
-      </div>
-
-      {/* Rankings Table */}
       <div className="overflow-x-auto">
         {visibleItems.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-            <p className="text-sm text-[var(--text-muted)]">{t("rankings.emptyScope")}</p>
-            {scope === "fast_smooth" && (
-              <Button size="sm" variant="secondary" onClick={() => setScope("include_slow")}>
-                {t("rankings.scope.include_slow")}
-              </Button>
-            )}
-          </div>
+          <RankingsEmptyScope scope={scope} onExpandScope={() => setScope("include_slow")} />
         ) : (
           <table className="w-full min-w-[920px] table-fixed border-collapse text-xs">
             <colgroup>
@@ -304,13 +104,7 @@ export function LlmRankingsBoard({
                 <th className="px-4 py-2.5 text-left font-medium">#</th>
                 <th className="px-3 py-2.5 text-left font-medium">{t("models.colModel")}</th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
-                  <span className="inline-flex items-center gap-1">
-                    {t("rankings.colOverall")}
-                    <HelpIconTooltip
-                      title={t("rankings.scoreHelp.title")}
-                      body={t("rankings.scoreHelp.llmBody")}
-                    />
-                  </span>
+                  <RankingsScoreHeader bodyKey="rankings.scoreHelp.llmBody" />
                 </th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
                   {t("rankings.colCoding")}
@@ -322,13 +116,7 @@ export function LlmRankingsBoard({
                   {t("rankings.colRecommendedQuant")}
                 </th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
-                  <span className="inline-flex items-center gap-1">
-                    {t("models.colRating")}
-                    <HelpIconTooltip
-                      title={t("models.ratingHelp.headerTitle")}
-                      body={t("models.ratingHelp.headerBody")}
-                    />
-                  </span>
+                  <RankingsRatingHeader />
                 </th>
                 <th className="whitespace-nowrap px-5 py-2.5 text-right font-medium">
                   {t("models.colActions")}
@@ -336,151 +124,18 @@ export function LlmRankingsBoard({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {visibleItems.map((item, idx) => {
-                const variant = item.bestVariant;
-                const isClosed = !item.isOpenWeight;
-                return (
-                  <tr
-                    key={item.id}
-                    className={`transition ${
-                      isClosed
-                        ? "bg-[var(--bg-muted)]/35 opacity-80"
-                        : "hover:bg-[var(--bg-muted)]/45"
-                    }`}
-                  >
-                    <td className="px-4 py-3 text-left font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)]">
-                      {idx + 1}
-                    </td>
-
-                    <td className="px-3 py-3 text-left">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
-                          {item.name}
-                        </span>
-                        {item.isNew && (
-                          <Badge className="border-sky-500/25 bg-sky-500/12 text-[10px] text-[var(--accent)]">
-                            {t("rankings.newBadge")}
-                          </Badge>
-                        )}
-                        {item.isMoe && <ArchBadge isMoe />}
-                        {isClosed && (
-                          <Badge className="text-[10px]">{t("rankings.closedBadge")}</Badge>
-                        )}
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                        {item.provider} · {item.paramsLabel}
-                      </div>
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                      <InfoTooltip title={item.name} body={item.sourceNote}>
-                        <span className="cursor-help border-b border-dotted border-[var(--border-subtle)]">
-                          {Math.round(item.overallScore)}
-                        </span>
-                      </InfoTooltip>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                      {item.codingScore !== null ? (
-                        Math.round(item.codingScore)
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                      {item.reasoningScore !== null ? (
-                        Math.round(item.reasoningScore)
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-3 text-left">
-                      {variant ? (
-                        <div className="inline-flex items-center gap-2">
-                          <QuantBadge label={variant.quantLabel} tier={variant.quantQualityTier} />
-                          <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                            {formatGiB(variant.sizeBytes)}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-3 text-left">
-                      {isClosed ? (
-                        <Badge>{t("rankings.cloudOnly")}</Badge>
-                      ) : variant ? (
-                        (() => {
-                          const { titleKey, bodyKey } = ratingTooltipKeys(
-                            variant.fit.rating,
-                            variant.fit.reasonCode,
-                          );
-                          return (
-                            <InfoTooltip title={t(titleKey)} body={t(bodyKey)}>
-                              <Badge
-                                className={`${ratingBadgeClass(variant.fit.rating)} cursor-help`}
-                              >
-                                {t(`planner.ratings.${variant.fit.rating}`)}
-                              </Badge>
-                            </InfoTooltip>
-                          );
-                        })()
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-
-                    <td className="whitespace-nowrap px-5 py-3 text-right">
-                      {isClosed || !variant ? (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      ) : item.installedModelId && onLaunchModel ? (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => onLaunchModel(item.installedModelId!)}
-                        >
-                          <Play className="h-3.5 w-3.5" />
-                          {t("models.launchInChat")}
-                        </Button>
-                      ) : (
-                        <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            title={t("models.preflightBtn")}
-                            onClick={() => onPreview(variant)}
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            {t("models.preflightShort")}
-                          </Button>
-                          {(() => {
-                            const active = findActiveLlmTask(
-                              activeDownloads,
-                              variant.repoId,
-                              variant.filename,
-                            );
-                            if (active && onGoToDownloads) {
-                              return (
-                                <ActiveDownloadButton state={active} onClick={onGoToDownloads} />
-                              );
-                            }
-                            return (
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() => onDownload(variant)}
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                                {t("common.download")}
-                              </Button>
-                            );
-                          })()}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+              {visibleItems.map((item, idx) => (
+                <LlmRankingRow
+                  key={item.id}
+                  item={item}
+                  rank={idx + 1}
+                  activeDownloads={activeDownloads}
+                  onGoToDownloads={onGoToDownloads}
+                  onPreview={onPreview}
+                  onDownload={onDownload}
+                  onLaunchModel={onLaunchModel}
+                />
+              ))}
             </tbody>
           </table>
         )}
@@ -513,149 +168,43 @@ export function ImageRankingsBoard({
   const [capFilter, setCapFilter] = useState<"all" | StudioModelCapability>("all");
   const [showClosed, setShowClosed] = useState(false);
 
-  const catalogById = useMemo(() => {
-    const map = new Map<string, StudioCatalogItem>();
-    for (const c of catalog) map.set(c.id, c);
-    return map;
-  }, [catalog]);
+  const { catalogById, visibleItems, visibleClassic } = useFilteredImageRankings(
+    snapshot,
+    catalog,
+    sortBy,
+    scope,
+    capFilter,
+    showClosed,
+  );
 
-  const visibleClassic = useMemo(() => {
-    const rankedIds = new Set<string>();
-    for (const item of snapshot?.image ?? []) {
-      if (item.catalogId) rankedIds.add(item.catalogId);
-    }
-    return catalog.filter((c) => {
-      if (rankedIds.has(c.id) || !ratingMatchesScope(c.fit.rating, scope)) return false;
-      if (capFilter === "all") return true;
-      return getStudioModelCapability(c.family, c.role) === capFilter;
-    });
-  }, [catalog, snapshot, scope, capFilter]);
-
-  const visibleItems = useMemo<RankedImageItem[]>(() => {
-    if (!snapshot) return [];
-    const filtered = snapshot.image.filter((item) => {
-      if (!item.isOpenWeight) return showClosed;
-      if (!ratingMatchesScope(item.fit?.rating, scope)) return false;
-      if (capFilter !== "all") {
-        const cat = item.catalogId ? catalogById.get(item.catalogId) : undefined;
-        const cap = getStudioModelCapability(
-          cat?.family ?? item.catalogId ?? item.name,
-          cat?.role,
-        );
-        if (cap !== capFilter) return false;
-      }
-      return true;
-    });
-    return [...filtered].sort((a, b) => {
-      if (sortBy === "t2i") return (b.t2iScore ?? -1) - (a.t2iScore ?? -1);
-      if (sortBy === "edit") return (b.editScore ?? -1) - (a.editScore ?? -1);
-      return b.overallScore - a.overallScore;
-    });
-  }, [snapshot, sortBy, scope, showClosed, capFilter, catalogById]);
-
-  if (loading && !snapshot) {
-    return (
-      <Card>
-        <div className="flex items-center justify-center gap-2 py-10 text-sm text-[var(--text-muted)]">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span>{t("common.loading")}</span>
-        </div>
-      </Card>
-    );
-  }
+  if (loading && !snapshot) return <RankingsLoadingCard />;
   if (!snapshot) return null;
+
+  const sortOptions = (["overall", "t2i", "edit"] as const).map((key) => ({
+    key,
+    label: t(`rankings.imageSort.${key}`),
+  }));
 
   return (
     <Card className="overflow-hidden p-0!">
-      <div className="space-y-3 border-b border-[var(--border-subtle)] px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Award className="h-4 w-4 text-[var(--accent)]" />
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              {t("rankings.imageTitle")}
-            </h3>
-            <Badge>{visibleItems.length + visibleClassic.length}</Badge>
-          </div>
-
-          <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-[11px]">
-            {(["fast_smooth", "include_slow", "all"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setScope(s)}
-                className={`rounded-full px-3 py-1 font-medium whitespace-nowrap transition cursor-pointer ${
-                  scope === s
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t(`rankings.scope.${s}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(["overall", "t2i", "edit"] as const).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSortBy(key)}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                    sortBy === key
-                      ? "border-transparent bg-[var(--cta)] text-[var(--on-cta)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {t(`rankings.imageSort.${key}`)}
-                </button>
-              ))}
-            </div>
-
-            <span aria-hidden="true" className="hidden h-4 w-px bg-[var(--border-subtle)] sm:inline-block" />
-
-            <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-[11px]">
-              {(["all", "t2i", "edit", "hybrid"] as const).map((cap) => (
-                <button
-                  key={cap}
-                  type="button"
-                  onClick={() => setCapFilter(cap)}
-                  className={`rounded-full px-2.5 py-0.5 font-medium whitespace-nowrap transition cursor-pointer ${
-                    capFilter === cap
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {cap === "all" ? t("studio.library.allMedia") : t(`studio.capability.${cap}`)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showClosed}
-              onChange={(e) => setShowClosed(e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            <span>{t("rankings.showClosed")}</span>
-          </label>
-        </div>
-      </div>
+      <RankingsToolbar
+        title={t("rankings.imageTitle")}
+        count={visibleItems.length + visibleClassic.length}
+        scope={scope}
+        onChangeScope={setScope}
+        sortBy={sortBy}
+        sortOptions={sortOptions}
+        onChangeSortBy={setSortBy}
+        showClosed={showClosed}
+        onChangeShowClosed={setShowClosed}
+        extraFilterSlot={
+          <ImageCapabilityFilterPills capFilter={capFilter} onChangeCapFilter={setCapFilter} />
+        }
+      />
 
       <div className="overflow-x-auto">
         {visibleItems.length === 0 && visibleClassic.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-            <p className="text-sm text-[var(--text-muted)]">{t("rankings.emptyScope")}</p>
-            {scope === "fast_smooth" && (
-              <Button size="sm" variant="secondary" onClick={() => setScope("include_slow")}>
-                {t("rankings.scope.include_slow")}
-              </Button>
-            )}
-          </div>
+          <RankingsEmptyScope scope={scope} onExpandScope={() => setScope("include_slow")} />
         ) : (
           <table className="w-full min-w-[920px] table-fixed border-collapse text-xs">
             <colgroup>
@@ -673,13 +222,7 @@ export function ImageRankingsBoard({
                 <th className="px-4 py-2.5 text-left font-medium">#</th>
                 <th className="px-3 py-2.5 text-left font-medium">{t("models.colModel")}</th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
-                  <span className="inline-flex items-center gap-1">
-                    {t("rankings.colOverall")}
-                    <HelpIconTooltip
-                      title={t("rankings.scoreHelp.title")}
-                      body={t("rankings.scoreHelp.imageBody")}
-                    />
-                  </span>
+                  <RankingsScoreHeader bodyKey="rankings.scoreHelp.imageBody" />
                 </th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
                   {t("rankings.colT2i")}
@@ -691,13 +234,7 @@ export function ImageRankingsBoard({
                   {t("rankings.colRecommendedQuant")}
                 </th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
-                  <span className="inline-flex items-center gap-1">
-                    {t("models.colRating")}
-                    <HelpIconTooltip
-                      title={t("models.ratingHelp.headerTitle")}
-                      body={t("models.ratingHelp.headerBody")}
-                    />
-                  </span>
+                  <RankingsRatingHeader />
                 </th>
                 <th className="whitespace-nowrap px-5 py-2.5 text-right font-medium">
                   {t("models.colActions")}
@@ -705,245 +242,27 @@ export function ImageRankingsBoard({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {visibleItems.map((item, idx) => {
-                const isClosed = !item.isOpenWeight;
-                const catItem = item.catalogId ? catalogById.get(item.catalogId) : undefined;
-                return (
-                  <tr
-                    key={item.id}
-                    className={`transition ${
-                      isClosed
-                        ? "bg-[var(--bg-muted)]/35 opacity-80"
-                        : "hover:bg-[var(--bg-muted)]/45"
-                    }`}
-                  >
-                    <td className="px-4 py-3 text-left font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)]">
-                      {idx + 1}
-                    </td>
-
-                    <td className="px-3 py-3 text-left">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
-                          {item.name}
-                        </span>
-                        {item.isNew && (
-                          <Badge className="border-sky-500/25 bg-sky-500/12 text-[10px] text-[var(--accent)]">
-                            {t("rankings.newBadge")}
-                          </Badge>
-                        )}
-                        {!isClosed && (
-                          <StudioCapabilityBadge
-                            capability={getStudioModelCapability(
-                              catItem?.family ?? item.catalogId ?? item.name,
-                              catItem?.role,
-                            )}
-                          />
-                        )}
-                        {isClosed && (
-                          <Badge className="text-[10px]">{t("rankings.closedBadge")}</Badge>
-                        )}
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                        {item.provider}
-                        {catItem
-                          ? ` · ${catItem.components.length} ${t("studio.models.files")}`
-                          : ""}
-                      </div>
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                      <InfoTooltip title={item.name} body={item.sourceNote}>
-                        <span className="cursor-help border-b border-dotted border-[var(--border-subtle)]">
-                          {Math.round(item.overallScore)}
-                        </span>
-                      </InfoTooltip>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                      {item.t2iScore !== null ? (
-                        Math.round(item.t2iScore)
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                      {item.editScore !== null ? (
-                        Math.round(item.editScore)
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left">
-                      {item.sizeBytes > 0 ? (
-                        <div className="inline-flex items-center gap-2">
-                          {catItem?.quantLabel && <QuantBadge label={catItem.quantLabel} />}
-                          <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                            {formatGiB(item.sizeBytes)}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-3 text-left">
-                      {isClosed ? (
-                        <Badge>{t("rankings.cloudOnly")}</Badge>
-                      ) : item.fit ? (
-                        (() => {
-                          const { titleKey, bodyKey } = ratingTooltipKeys(item.fit.rating, null);
-                          return (
-                            <InfoTooltip title={t(titleKey)} body={t(bodyKey)}>
-                              <Badge className={`${ratingBadgeClass(item.fit.rating)} cursor-help`}>
-                                {t(`planner.ratings.${item.fit.rating}`)}
-                              </Badge>
-                            </InfoTooltip>
-                          );
-                        })()
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-
-                    <td className="whitespace-nowrap px-5 py-3 text-right">
-                      {isClosed ? (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      ) : item.installed || catItem?.installed ? (
-                        <Badge className="border-emerald-500/25 bg-emerald-500/10 text-[var(--accent-emerald)]">
-                          <CheckCircle2 className="mr-1 h-3 w-3" />
-                          {t("studio.models.installedBadge")}
-                        </Badge>
-                      ) : catItem ? (
-                        (() => {
-                          const active = findActiveStudioTask(activeStudioDownloads, catItem.id);
-                          if (active && onGoToDownloads) {
-                            return (
-                              <ActiveDownloadButton
-                                state={{
-                                  status: active.status,
-                                  downloadedBytes: Number(active.downloadedBytes),
-                                  totalBytes: Number(active.totalBytes),
-                                }}
-                                onClick={onGoToDownloads}
-                              />
-                            );
-                          }
-                          return (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={() => onDownloadCatalog(catItem)}
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              {t("common.download")}
-                            </Button>
-                          );
-                        })()
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-
-              {visibleClassic.map((catItem) => {
-                const { titleKey, bodyKey } = ratingTooltipKeys(catItem.fit.rating, null);
-                return (
-                  <tr
-                    key={catItem.id}
-                    className="transition hover:bg-[var(--bg-muted)]/45"
-                  >
-                    <td className="px-4 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                      —
-                    </td>
-
-                    <td className="px-3 py-3 text-left">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
-                          {catItem.displayName}
-                        </span>
-                        <StudioCapabilityBadge
-                          capability={getStudioModelCapability(catItem.family, catItem.role)}
-                        />
-                        <Badge className="text-[10px]">{t("rankings.classicBadge")}</Badge>
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                        {t(catItem.descriptionKey)} · {catItem.components.length}{" "}
-                        {t("studio.models.files")}
-                      </div>
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                      <InfoTooltip
-                        title={catItem.displayName}
-                        body={t("rankings.classicUnrankedNote")}
-                      >
-                        <span className="cursor-help border-b border-dotted border-[var(--border-subtle)]">
-                          —
-                        </span>
-                      </InfoTooltip>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                      —
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                      —
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-3 text-left">
-                      <div className="inline-flex items-center gap-2">
-                        {catItem.quantLabel && <QuantBadge label={catItem.quantLabel} />}
-                        <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                          {formatGiB(Number(catItem.totalSizeBytes))}
-                        </span>
-                      </div>
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-3 text-left">
-                      <InfoTooltip title={t(titleKey)} body={t(bodyKey)}>
-                        <Badge className={`${ratingBadgeClass(catItem.fit.rating)} cursor-help`}>
-                          {t(`planner.ratings.${catItem.fit.rating}`)}
-                        </Badge>
-                      </InfoTooltip>
-                    </td>
-
-                    <td className="whitespace-nowrap px-5 py-3 text-right">
-                      {catItem.installed ? (
-                        <Badge className="border-emerald-500/25 bg-emerald-500/10 text-[var(--accent-emerald)]">
-                          <CheckCircle2 className="mr-1 h-3 w-3" />
-                          {t("studio.models.installedBadge")}
-                        </Badge>
-                      ) : (
-                        (() => {
-                          const active = findActiveStudioTask(activeStudioDownloads, catItem.id);
-                          if (active && onGoToDownloads) {
-                            return (
-                              <ActiveDownloadButton
-                                state={{
-                                  status: active.status,
-                                  downloadedBytes: Number(active.downloadedBytes),
-                                  totalBytes: Number(active.totalBytes),
-                                }}
-                                onClick={onGoToDownloads}
-                              />
-                            );
-                          }
-                          return (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={() => onDownloadCatalog(catItem)}
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              {t("common.download")}
-                            </Button>
-                          );
-                        })()
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+              {visibleItems.map((item, idx) => (
+                <ImageRankingRow
+                  key={item.id}
+                  item={item}
+                  rank={idx + 1}
+                  catItem={item.catalogId ? catalogById.get(item.catalogId) : undefined}
+                  activeStudioDownloads={activeStudioDownloads}
+                  onGoToDownloads={onGoToDownloads}
+                  onDownloadCatalog={onDownloadCatalog}
+                />
+              ))}
+              {visibleClassic.map((catItem) => (
+                <UnrankedStudioCatalogRow
+                  key={catItem.id}
+                  catItem={catItem}
+                  variant="image"
+                  activeStudioDownloads={activeStudioDownloads}
+                  onGoToDownloads={onGoToDownloads}
+                  onDownloadCatalog={onDownloadCatalog}
+                />
+              ))}
             </tbody>
           </table>
         )}
@@ -953,8 +272,6 @@ export function ImageRankingsBoard({
     </Card>
   );
 }
-
-type VideoSortKey = "overall" | "t2v" | "i2v";
 
 interface VideoRankingsBoardProps {
   mirror: MirrorId;
@@ -977,115 +294,39 @@ export function VideoRankingsBoard({
   const [scope, setScope] = useState<HardwareScope>("include_slow");
   const [showClosed, setShowClosed] = useState(false);
 
-  const catalogById = useMemo(() => {
-    const map = new Map<string, StudioCatalogItem>();
-    for (const c of catalog) map.set(c.id, c);
-    return map;
-  }, [catalog]);
+  const { catalogById, visibleItems, visibleUnrankedCatalog } = useFilteredVideoRankings(
+    snapshot,
+    catalog,
+    sortBy,
+    scope,
+    showClosed,
+  );
 
-  const visibleUnrankedCatalog = useMemo(() => {
-    const rankedIds = new Set<string>();
-    for (const item of snapshot?.video ?? []) {
-      if (item.catalogId) rankedIds.add(item.catalogId);
-    }
-    return catalog.filter((c) => !rankedIds.has(c.id) && ratingMatchesScope(c.fit.rating, scope));
-  }, [catalog, snapshot, scope]);
-
-  const visibleItems = useMemo<RankedVideoItem[]>(() => {
-    if (!snapshot) return [];
-    const filtered = (snapshot.video ?? []).filter((item) => {
-      if (!item.isOpenWeight) return showClosed;
-      return ratingMatchesScope(item.fit?.rating, scope);
-    });
-    return [...filtered].sort((a, b) => {
-      if (sortBy === "t2v") return (b.t2vScore ?? -1) - (a.t2vScore ?? -1);
-      if (sortBy === "i2v") return (b.i2vScore ?? -1) - (a.i2vScore ?? -1);
-      return b.overallScore - a.overallScore;
-    });
-  }, [snapshot, sortBy, scope, showClosed]);
-
-  if (loading && !snapshot) {
-    return (
-      <Card>
-        <div className="flex items-center justify-center gap-2 py-10 text-sm text-[var(--text-muted)]">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span>{t("common.loading")}</span>
-        </div>
-      </Card>
-    );
-  }
+  if (loading && !snapshot) return <RankingsLoadingCard />;
   if (!snapshot) return null;
+
+  const sortOptions = (["overall", "t2v", "i2v"] as const).map((key) => ({
+    key,
+    label: t(`rankings.videoSort.${key}`),
+  }));
 
   return (
     <Card className="overflow-hidden p-0!">
-      <div className="space-y-3 border-b border-[var(--border-subtle)] px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Award className="h-4 w-4 text-[var(--accent)]" />
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              {t("rankings.videoTitle")}
-            </h3>
-            <Badge>{visibleItems.length + visibleUnrankedCatalog.length}</Badge>
-          </div>
-
-          <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-[11px]">
-            {(["fast_smooth", "include_slow", "all"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setScope(s)}
-                className={`rounded-full px-3 py-1 font-medium whitespace-nowrap transition cursor-pointer ${
-                  scope === s
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t(`rankings.scope.${s}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["overall", "t2v", "i2v"] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSortBy(key)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                  sortBy === key
-                    ? "border-transparent bg-[var(--cta)] text-[var(--on-cta)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t(`rankings.videoSort.${key}`)}
-              </button>
-            ))}
-          </div>
-
-          <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showClosed}
-              onChange={(e) => setShowClosed(e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            <span>{t("rankings.showClosed")}</span>
-          </label>
-        </div>
-      </div>
+      <RankingsToolbar
+        title={t("rankings.videoTitle")}
+        count={visibleItems.length + visibleUnrankedCatalog.length}
+        scope={scope}
+        onChangeScope={setScope}
+        sortBy={sortBy}
+        sortOptions={sortOptions}
+        onChangeSortBy={setSortBy}
+        showClosed={showClosed}
+        onChangeShowClosed={setShowClosed}
+      />
 
       <div className="overflow-x-auto">
         {visibleItems.length === 0 && visibleUnrankedCatalog.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-            <p className="text-sm text-[var(--text-muted)]">{t("rankings.emptyScope")}</p>
-            {scope === "fast_smooth" && (
-              <Button size="sm" variant="secondary" onClick={() => setScope("include_slow")}>
-                {t("rankings.scope.include_slow")}
-              </Button>
-            )}
-          </div>
+          <RankingsEmptyScope scope={scope} onExpandScope={() => setScope("include_slow")} />
         ) : (
           <table className="w-full min-w-[920px] table-fixed border-collapse text-xs">
             <colgroup>
@@ -1103,13 +344,7 @@ export function VideoRankingsBoard({
                 <th className="px-4 py-2.5 text-left font-medium">#</th>
                 <th className="px-3 py-2.5 text-left font-medium">{t("models.colModel")}</th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
-                  <span className="inline-flex items-center gap-1">
-                    {t("rankings.colOverall")}
-                    <HelpIconTooltip
-                      title={t("rankings.scoreHelp.title")}
-                      body={t("rankings.scoreHelp.videoBody")}
-                    />
-                  </span>
+                  <RankingsScoreHeader bodyKey="rankings.scoreHelp.videoBody" />
                 </th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
                   {t("rankings.colT2v")}
@@ -1121,7 +356,7 @@ export function VideoRankingsBoard({
                   {t("rankings.colRecommendedQuant")}
                 </th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
-                  {t("models.colRating")}
+                  <RankingsRatingHeader withHelp={false} />
                 </th>
                 <th className="whitespace-nowrap px-5 py-2.5 text-right font-medium">
                   {t("models.colActions")}
@@ -1129,196 +364,26 @@ export function VideoRankingsBoard({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {visibleItems.map((item, idx) => {
-                const isClosed = !item.isOpenWeight;
-                const catItem = item.catalogId ? catalogById.get(item.catalogId) : undefined;
-                return (
-                  <tr
-                    key={item.id}
-                    className={`transition ${
-                      isClosed
-                        ? "bg-[var(--bg-muted)]/35 opacity-80"
-                        : "hover:bg-[var(--bg-muted)]/45"
-                    }`}
-                  >
-                    <td className="px-4 py-3 text-left font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)]">
-                      {idx + 1}
-                    </td>
-                    <td className="px-3 py-3 text-left">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
-                          {item.name}
-                        </span>
-                        {item.isNew && (
-                          <Badge className="border-sky-500/25 bg-sky-500/12 text-[10px] text-[var(--accent)]">
-                            {t("rankings.newBadge")}
-                          </Badge>
-                        )}
-                        {isClosed && (
-                          <Badge className="text-[10px]">{t("rankings.closedBadge")}</Badge>
-                        )}
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                        {item.provider}
-                        {catItem
-                          ? ` · ${catItem.components.length} ${t("studio.models.files")}`
-                          : ""}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                      <InfoTooltip title={item.name} body={item.sourceNote}>
-                        <span className="cursor-help border-b border-dotted border-[var(--border-subtle)]">
-                          {Math.round(item.overallScore)}
-                        </span>
-                      </InfoTooltip>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                      {item.t2vScore !== null ? Math.round(item.t2vScore) : <span className="text-[var(--text-muted)]">—</span>}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                      {item.i2vScore !== null ? Math.round(item.i2vScore) : <span className="text-[var(--text-muted)]">—</span>}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left">
-                      {item.sizeBytes > 0 ? (
-                        <div className="inline-flex items-center gap-2">
-                          {catItem?.quantLabel && <QuantBadge label={catItem.quantLabel} />}
-                          <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                            {formatGiB(item.sizeBytes)}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-left">
-                      {isClosed ? (
-                        <Badge>{t("rankings.cloudOnly")}</Badge>
-                      ) : item.fit ? (
-                        <Badge className={ratingBadgeClass(item.fit.rating)}>
-                          {t(`planner.ratings.${item.fit.rating}`)}
-                        </Badge>
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-3 text-right">
-                      {isClosed ? (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      ) : item.installed || catItem?.installed ? (
-                        <Badge className="border-emerald-500/25 bg-emerald-500/10 text-[var(--accent-emerald)]">
-                          <CheckCircle2 className="mr-1 h-3 w-3" />
-                          {t("studio.models.installedBadge")}
-                        </Badge>
-                      ) : catItem ? (
-                        (() => {
-                          const active = findActiveStudioTask(activeStudioDownloads, catItem.id);
-                          if (active && onGoToDownloads) {
-                            return (
-                              <ActiveDownloadButton
-                                state={{
-                                  status: active.status,
-                                  downloadedBytes: Number(active.downloadedBytes),
-                                  totalBytes: Number(active.totalBytes),
-                                }}
-                                onClick={onGoToDownloads}
-                              />
-                            );
-                          }
-                          return (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={() => onDownloadCatalog(catItem)}
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              {t("common.download")}
-                            </Button>
-                          );
-                        })()
-                      ) : (
-                        <span className="text-[var(--text-muted)]">—</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-
+              {visibleItems.map((item, idx) => (
+                <VideoRankingRow
+                  key={item.id}
+                  item={item}
+                  rank={idx + 1}
+                  catItem={item.catalogId ? catalogById.get(item.catalogId) : undefined}
+                  activeStudioDownloads={activeStudioDownloads}
+                  onGoToDownloads={onGoToDownloads}
+                  onDownloadCatalog={onDownloadCatalog}
+                />
+              ))}
               {visibleUnrankedCatalog.map((catItem) => (
-                <tr key={catItem.id} className="transition hover:bg-[var(--bg-muted)]/45">
-                  <td className="px-4 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                    —
-                  </td>
-                  <td className="px-3 py-3 text-left">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
-                        {catItem.displayName}
-                      </span>
-                      <Badge className="border-sky-500/25 bg-sky-500/12 text-[10px] text-[var(--accent)]">
-                        {t("studio.video.compactBadge")}
-                      </Badge>
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                      {t(catItem.descriptionKey)} · {catItem.components.length}{" "}
-                      {t("studio.models.files")}
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                    —
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                    —
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                    —
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-left">
-                    <div className="inline-flex items-center gap-2">
-                      {catItem.quantLabel && <QuantBadge label={catItem.quantLabel} />}
-                      <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                        {formatGiB(Number(catItem.totalSizeBytes))}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-3 text-left">
-                    <Badge className={ratingBadgeClass(catItem.fit.rating)}>
-                      {t(`planner.ratings.${catItem.fit.rating}`)}
-                    </Badge>
-                  </td>
-                  <td className="whitespace-nowrap px-5 py-3 text-right">
-                    {catItem.installed ? (
-                      <Badge className="border-emerald-500/25 bg-emerald-500/10 text-[var(--accent-emerald)]">
-                        <CheckCircle2 className="mr-1 h-3 w-3" />
-                        {t("studio.models.installedBadge")}
-                      </Badge>
-                    ) : (
-                      (() => {
-                        const active = findActiveStudioTask(activeStudioDownloads, catItem.id);
-                        if (active && onGoToDownloads) {
-                          return (
-                            <ActiveDownloadButton
-                              state={{
-                                status: active.status,
-                                downloadedBytes: Number(active.downloadedBytes),
-                                totalBytes: Number(active.totalBytes),
-                              }}
-                              onClick={onGoToDownloads}
-                            />
-                          );
-                        }
-                        return (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => onDownloadCatalog(catItem)}
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            {t("common.download")}
-                          </Button>
-                        );
-                      })()
-                    )}
-                  </td>
-                </tr>
+                <UnrankedStudioCatalogRow
+                  key={catItem.id}
+                  catItem={catItem}
+                  variant="video"
+                  activeStudioDownloads={activeStudioDownloads}
+                  onGoToDownloads={onGoToDownloads}
+                  onDownloadCatalog={onDownloadCatalog}
+                />
               ))}
             </tbody>
           </table>

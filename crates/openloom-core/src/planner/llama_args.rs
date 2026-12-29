@@ -124,7 +124,9 @@ pub fn build_llama_cli_args(
         }
     }
 
-    if let Some(cache_mib) = plan.moe_cache_mib {
+    if plan.moe_cache_fit {
+        args.push("--moe-cache-fit".to_string());
+    } else if let Some(cache_mib) = plan.moe_cache_mib {
         if cache_mib > 0 {
             args.push("--moe-cache-mib".to_string());
             args.push(cache_mib.to_string());
@@ -160,6 +162,12 @@ pub fn build_llama_cli_args(
         if let Some(p_min) = plan.spec_draft_p_min {
             args.push("--spec-draft-p-min".to_string());
             args.push(format!("{:.2}", p_min.clamp(0.0, 1.0)));
+        }
+        if let Some(dkv) = plan.spec_draft_kv_type {
+            args.push("-ctkd".to_string());
+            args.push(dkv.as_cli_value().to_string());
+            args.push("-ctvd".to_string());
+            args.push(dkv.as_cli_value().to_string());
         }
         args.push("-ngld".to_string());
         args.push(if plan.gpu_layers > 0 { "all" } else { "0" }.to_string());

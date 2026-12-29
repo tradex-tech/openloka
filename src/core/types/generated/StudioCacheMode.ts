@@ -3,4 +3,4 @@
 /**
  * Caching strategy supported by `stable-diffusion.cpp` (`--cache-mode`).
  */
-export type StudioCacheMode = "none" | "easy_cache" | "u_cache";
+export type StudioCacheMode = "none" | "easy_cache" | "taylor_seer" | "u_cache";

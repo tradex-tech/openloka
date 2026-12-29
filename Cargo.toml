@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.3"
+version = "0.5.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["Tradex CO., LTD. <service@tradex-tech.com>"]
@@ -41,3 +41,9 @@ bytes = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 base64 = "0.22"
 ort = { version = "2.0.0-rc.10", default-features = false, features = ["load-dynamic"] }
+tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
+half = "2.4"
+calamine = "0.41"
+quick-xml = "0.42"
+lopdf = "0.42"
+pdf-extract = "0.12"

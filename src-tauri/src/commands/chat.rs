@@ -140,7 +140,7 @@ pub async fn send_chat_message(
     let sink = Arc::new(TauriEventSink::new(app));
     state
         .chat
-        .send_chat_message(
+        .send_chat_message_with_rag(
             state.store.clone(),
             state.runtime.clone(),
             conversation_id,
@@ -148,6 +148,7 @@ pub async fn send_chat_message(
             sampling_overrides,
             images,
             Some(state.mcp.clone()),
+            Some(state.rag.clone()),
             sink,
         )
         .await
@@ -168,7 +169,7 @@ pub async fn regenerate_last_message(
     let sink = Arc::new(TauriEventSink::new(app));
     state
         .chat
-        .send_chat_message(
+        .send_chat_message_with_rag(
             state.store.clone(),
             state.runtime.clone(),
             conversation_id,
@@ -176,6 +177,7 @@ pub async fn regenerate_last_message(
             sampling_overrides,
             None,
             Some(state.mcp.clone()),
+            Some(state.rag.clone()),
             sink,
         )
         .await

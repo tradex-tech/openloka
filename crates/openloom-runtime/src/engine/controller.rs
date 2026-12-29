@@ -1,6 +1,4 @@
-use std::future::Future;
 use std::path::Path;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -8,25 +6,24 @@ use std::time::{Duration, Instant};
 use openloom_core::planner::{compute_launch_plan, DEFAULT_INTERNAL_PORT};
 use openloom_core::profiles::match_model_profile;
 use openloom_core::{
-    apply_calibration_to_plan, AppError, EngineRecord, HardwareSnapshot, MemoryTierMode,
-    ModelRecord, PlanOverrides, RuntimeStateKind, RuntimeStatus,
+    AppError, EngineRecord, HardwareSnapshot, MemoryTierMode, ModelRecord, PlanOverrides,
+    RuntimeStateKind, RuntimeStatus,
 };
 use serde_json::json;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
+pub use crate::engine::lifecycle::{
+    apply_saved_calibration, detect_non_standalone_model, resolve_auto_overrides,
+    resolve_auto_overrides_for_hw, resolve_auto_overrides_with_hw_fp,
+};
+use crate::engine::lifecycle::{auto_pair_sibling_mmproj, save_hibernate_slot_http};
 use crate::engine::llamacpp::start_with_oom_fallback;
 use crate::engine::{ActiveProcessSlot, EngineRegistry};
 use crate::events::EventSink;
 use crate::fabric::{GpuLeaseGuard, ResourceGovernor, WorkloadKind};
-use crate::hardware::create_hardware_probe;
-use crate::store::Store;
-
-/// Callback invoked before launching an LLM so external GPU holders (e.g. Studio `sd-server`)
-/// release VRAM cleanly without creating circular dependencies between services.
-pub type ExternalGpuReleaseFn =
-    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 /// Coordinates model lifecycle, active process state, activity tracking, auto-wake, and idle auto-unload.
+/// Heavy GPU mutual exclusion is coordinated exclusively via `ResourceGovernor`.
 #[derive(Clone)]
 pub struct RuntimeController {
     registry: Arc<EngineRegistry>,
@@ -41,7 +38,6 @@ pub struct RuntimeController {
     governor: ResourceGovernor,
     in_flight: Arc<AtomicUsize>,
     upstream_override: Arc<Mutex<Option<String>>>,
-    external_gpu_release: Arc<Mutex<Option<ExternalGpuReleaseFn>>>,
 }
 
 impl RuntimeController {
@@ -59,7 +55,6 @@ impl RuntimeController {
             governor: ResourceGovernor::new(),
             in_flight: Arc::new(AtomicUsize::new(0)),
             upstream_override: Arc::new(Mutex::new(None)),
-            external_gpu_release: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -72,12 +67,20 @@ impl RuntimeController {
         &self.governor
     }
 
-    pub async fn set_external_gpu_release(&self, cb: ExternalGpuReleaseFn) {
-        *self.external_gpu_release.lock().await = Some(cb);
-    }
-
     pub fn internal_port(&self) -> u16 {
         self.internal_port
+    }
+
+    pub(crate) async fn lock_start_mutex(&self) -> MutexGuard<'_, ()> {
+        self.start_mutex.lock().await
+    }
+
+    pub(crate) async fn last_launched_model_id(&self) -> Option<String> {
+        self.last_launched_model_id.lock().await.clone()
+    }
+
+    pub(crate) async fn last_overrides(&self) -> Option<PlanOverrides> {
+        self.last_overrides.lock().await.clone()
     }
 
     pub async fn set_idle_threshold(&self, threshold: Duration) {
@@ -117,68 +120,12 @@ impl RuntimeController {
         Some(threshold.saturating_sub(elapsed).as_secs())
     }
 
-    /// Returns the OS process ID of the active inference engine child, if running.
     pub async fn active_pid(&self) -> Option<u32> {
         self.process_slot.active_pid().await
     }
 
-    /// Returns a snapshot of the active engine's stderr tail log lines.
     pub async fn get_engine_logs(&self) -> Vec<String> {
         self.process_slot.get_logs().await
-    }
-
-    /// Ensures a model is running, serializing concurrent wake requests via `start_mutex`.
-    pub async fn ensure_model_running(
-        &self,
-        store: &Store,
-        requested_model: Option<&str>,
-        sink: Arc<dyn EventSink>,
-    ) -> Result<String, AppError> {
-        if let Some(url) = self.active_internal_base_url().await {
-            return Ok(url);
-        }
-
-        let _wake_guard = self.start_mutex.lock().await;
-        if let Some(url) = self.active_internal_base_url().await {
-            return Ok(url);
-        }
-
-        let models = store.list_models()?;
-        if models.is_empty() {
-            return Err(AppError::ModelNotLoaded(
-                "No models indexed in OpenLoom for auto-wake".to_string(),
-            ));
-        }
-
-        let last_id = self.last_launched_model_id.lock().await.clone();
-        let target = requested_model
-            .and_then(|req| {
-                models
-                    .iter()
-                    .find(|m| m.display_name.eq_ignore_ascii_case(req) || m.id == req)
-            })
-            .or_else(|| {
-                last_id
-                    .as_deref()
-                    .and_then(|id| models.iter().find(|m| m.id == id))
-            })
-            .or_else(|| models.first())
-            .cloned()
-            .ok_or_else(|| AppError::ModelNotLoaded("No model available".to_string()))?;
-
-        let engine = store.get_active_engine()?.ok_or_else(|| {
-            AppError::EngineNotFound("No active inference engine installed".to_string())
-        })?;
-        let overrides = self.last_overrides.lock().await.clone();
-        let hw = create_hardware_probe().snapshot().await?;
-
-        self.start_model(&target, &engine, &hw, overrides.as_ref(), sink)
-            .await?;
-        let _ = store.touch_model_used(&target.id);
-
-        self.active_internal_base_url().await.ok_or_else(|| {
-            AppError::ModelNotLoaded("Engine started but internal URL unavailable".to_string())
-        })
     }
 
     pub async fn is_running(&self) -> bool {
@@ -193,58 +140,6 @@ impl RuntimeController {
         self.status.lock().await.active_model_name.clone()
     }
 
-    /// Ensures a specific model ID is running, performing a clean Hot-Swap Handoff
-    /// if a different model is active and no request is currently in flight.
-    pub async fn ensure_target_model_running(
-        &self,
-        store: &Store,
-        target_model_id: &str,
-        sink: Arc<dyn EventSink>,
-    ) -> Result<String, AppError> {
-        if self.is_running().await && self.active_model_id().await.as_deref() == Some(target_model_id) {
-            if let Some(url) = self.active_internal_base_url().await {
-                return Ok(url);
-            }
-        }
-
-        let _wake_guard = self.start_mutex.lock().await;
-        if self.is_running().await && self.active_model_id().await.as_deref() == Some(target_model_id) {
-            if let Some(url) = self.active_internal_base_url().await {
-                return Ok(url);
-            }
-        }
-
-        if self.is_running().await {
-            if self.in_flight_count() > 0 {
-                return Err(AppError::RuntimeBusy(
-                    "Another model generation is currently in flight; please retry after it finishes.".to_string(),
-                ));
-            }
-            let _ = self.stop_model(Arc::clone(&sink)).await?;
-        }
-
-        let target = store.get_model(target_model_id)?;
-        let engine = store.get_active_engine()?.ok_or_else(|| {
-            AppError::EngineNotFound("No active inference engine installed".to_string())
-        })?;
-        let hw = create_hardware_probe().snapshot().await?;
-        let hw_class = openloom_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
-        let effective_overrides = resolve_auto_overrides_for_hw(store, &target, None, Some(hw_class));
-        self.start_model(
-            &target,
-            &engine,
-            &hw,
-            effective_overrides.as_ref(),
-            sink,
-        )
-        .await?;
-        let _ = store.touch_model_used(&target.id);
-
-        self.active_internal_base_url().await.ok_or_else(|| {
-            AppError::ModelNotLoaded("Engine started but internal URL unavailable".to_string())
-        })
-    }
-
     pub async fn active_internal_base_url(&self) -> Option<String> {
         if let Some(ov) = self.upstream_override.lock().await.clone() {
             return Some(ov);
@@ -256,7 +151,6 @@ impl RuntimeController {
         }
     }
 
-    /// Used by integration tests to point gateway/chat at a mock upstream HTTP server.
     pub async fn set_mock_running(&self, model_name: &str, base_url: String) {
         *self.upstream_override.lock().await = Some(base_url);
         let mut st = self.status.lock().await;
@@ -306,36 +200,13 @@ impl RuntimeController {
         if !has_slot_dir {
             return;
         }
-        let Some(base_url) = self.active_internal_base_url().await else {
-            return;
-        };
-        let Ok(client) = reqwest::Client::builder()
-            .timeout(Duration::from_millis(1500))
-            .build()
-        else {
-            return;
-        };
-        let url = format!("{base_url}/slots/0?action=save");
-        match client
-            .post(&url)
-            .json(&json!({ "filename": "openloom_hibernate_slot0.bin" }))
-            .send()
-            .await
-        {
-            Ok(resp) if resp.status().is_success() => {
-                tracing::debug!("Saved LLM slot 0 KV state before yielding GPU");
-            }
-            Ok(resp) => {
-                tracing::debug!(status = %resp.status(), "LLM slot hibernation skipped");
-            }
-            Err(err) => {
-                tracing::debug!(error = %err, "LLM slot hibernation timed out or failed");
-            }
+        if let Some(base_url) = self.active_internal_base_url().await {
+            save_hibernate_slot_http(&base_url).await;
         }
     }
 
     /// Acquires exclusive VRAM access for heavy Studio jobs (`sd.cpp`).
-    /// Lightweight ONNX / Rust quick-edit tools should NOT call this.
+    /// `AuxCpuPcore` ONNX tools (`PP-OCRv4`, future RAG) are physically isolated and unaffected.
     pub async fn acquire_heavy_studio_slot(
         &self,
         auto_unload_llm: bool,
@@ -348,9 +219,12 @@ impl RuntimeController {
         }
         let lease = self
             .governor
-            .acquire_gpu_exclusive(WorkloadKind::StudioDiffusion, auto_unload_llm, Arc::clone(&sink))
+            .acquire_gpu_exclusive(
+                WorkloadKind::StudioDiffusion,
+                auto_unload_llm,
+                Arc::clone(&sink),
+            )
             .await;
-        // Fallback unload for standalone RuntimeController instances without registered evictors.
         if auto_unload_llm && self.is_running().await {
             if self.in_flight_count() > 0 {
                 return Err(AppError::RuntimeBusy(
@@ -403,45 +277,8 @@ impl RuntimeController {
             return Err(err);
         }
         let mut plan = compute_launch_plan(hw, &meta, overrides);
-        // Auto-pair sibling `mmproj*.gguf` projector if caller did not explicitly specify one.
-        if plan.mmproj_path.is_none() {
-            if let Some(parent_dir) = Path::new(&model.path).parent() {
-                if let Ok(entries) = std::fs::read_dir(parent_dir) {
-                    let siblings: Vec<String> = entries
-                        .flatten()
-                        .filter_map(|e| e.file_name().into_string().ok())
-                        .collect();
-                    let model_fname = Path::new(&model.path)
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or(&model.path);
-                    if let Some(matched) =
-                        openloom_core::vision::match_mmproj_candidate(model_fname, &siblings)
-                    {
-                        let mmproj_full = parent_dir.join(matched);
-                        if mmproj_full.exists() {
-                            plan.mmproj_path = Some(mmproj_full.to_string_lossy().into_owned());
-                            if plan.image_max_tokens.is_none() {
-                                let hw_class = openloom_core::acceleration::classify_hardware(
-                                    hw,
-                                    plan.backend,
-                                );
-                                plan.image_max_tokens =
-                                    openloom_core::capabilities::default_image_max_tokens_for_hardware(
-                                        hw_class,
-                                    );
-                            }
-                            tracing::info!(
-                                model = %model.display_name,
-                                mmproj = ?plan.mmproj_path,
-                                image_max_tokens = ?plan.image_max_tokens,
-                                "Auto-paired multimodal projector (mmproj)"
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        auto_pair_sibling_mmproj(model, hw, &mut plan);
+
         let slot_dir = crate::store::resolve_slot_cache_dir();
         if std::fs::create_dir_all(&slot_dir).is_ok() {
             plan.slot_save_path = Some(slot_dir.to_string_lossy().to_string());
@@ -453,11 +290,9 @@ impl RuntimeController {
             self.internal_port,
         );
         if plan.memory_tier_mode == Some(MemoryTierMode::NvmeStretchMoE) {
-            let warmed = crate::engine::moe_guard::prefetch_model_hot_prefix(
-                Path::new(&model.path),
-                None,
-            )
-            .await;
+            let warmed =
+                crate::engine::moe_guard::prefetch_model_hot_prefix(Path::new(&model.path), None)
+                    .await;
             tracing::info!(
                 model = %model.display_name,
                 warmed_bytes = warmed,
@@ -466,13 +301,11 @@ impl RuntimeController {
         }
         let profile = plan.profile.clone();
 
-        // Release any resident external GPU engine (e.g. Studio `sd-server`) before spawning LLM.
+        // Unified single-track eviction of competing GPU holders (`StudioDiffusion`, `OnnxGpu`)
+        // while preserving `AuxCpuPcore` sessions (`PP-OCRv4`, future RAG) hot in RAM.
         self.governor
             .evict_other_gpu_holders(WorkloadKind::Llm, Arc::clone(&sink))
             .await;
-        if let Some(release_cb) = self.external_gpu_release.lock().await.clone() {
-            release_cb().await;
-        }
 
         {
             let mut st = self.status.lock().await;
@@ -480,7 +313,7 @@ impl RuntimeController {
             st.active_model_id = Some(model.id.clone());
             st.active_model_name = Some(model.display_name.clone());
             st.active_engine_id = Some(engine_rec.id.clone());
-            st.active_profile = Some(profile.clone());
+            st.active_profile = Some(profile);
             st.plan = Some(plan.clone());
             st.supports_vision = plan.mmproj_path.is_some();
             st.last_error = None;
@@ -548,22 +381,17 @@ impl RuntimeController {
         Ok(idle)
     }
 
-    /// Checks whether an idle running model should be unloaded using the configured threshold.
     pub async fn maybe_unload_if_idle_current(&self, sink: Arc<dyn EventSink>) -> bool {
         let threshold = *self.idle_threshold.lock().await;
         self.maybe_unload_if_idle(threshold, sink).await
     }
 
-    /// Checks whether an idle running model should be unloaded; returns `true` if stopped.
     pub async fn maybe_unload_if_idle(
         &self,
         threshold: Duration,
         sink: Arc<dyn EventSink>,
     ) -> bool {
-        if threshold.is_zero() {
-            return false;
-        }
-        if !self.is_running().await || self.in_flight_count() > 0 {
+        if threshold.is_zero() || !self.is_running().await || self.in_flight_count() > 0 {
             return false;
         }
         if self.idle_elapsed().await >= threshold {
@@ -574,7 +402,6 @@ impl RuntimeController {
     }
 }
 
-/// RAII guard preventing idle auto-unload while a request or SSE stream is active.
 pub struct InFlightGuard {
     counter: Arc<AtomicUsize>,
     last_activity: Arc<Mutex<Instant>>,
@@ -589,105 +416,8 @@ impl Drop for InFlightGuard {
     }
 }
 
-/// RAII guard serializing heavy Studio (`sd.cpp`) inference jobs.
 pub struct StudioHeavySlotGuard {
     _guard: GpuLeaseGuard,
-}
-
-/// Applies saved hardware calibration and automatic compatible speculative drafter
-/// selection without overriding explicit user choices.
-pub fn resolve_auto_overrides(
-    store: &Store,
-    model: &ModelRecord,
-    user_overrides: Option<&PlanOverrides>,
-) -> Option<PlanOverrides> {
-    resolve_auto_overrides_for_hw(store, model, user_overrides, None)
-}
-
-/// Hardware-aware variant gating `DFlash`/`MTP` auto-pairing using Phase 0 empirical ratios.
-pub fn resolve_auto_overrides_for_hw(
-    store: &Store,
-    model: &ModelRecord,
-    user_overrides: Option<&PlanOverrides>,
-    hw_class: Option<openloom_core::acceleration::HardwareClass>,
-) -> Option<PlanOverrides> {
-    let mut ov = user_overrides.cloned().unwrap_or_default();
-    let wants_auto_spec = store.get_auto_speculative_enabled()
-        && ov.draft_model_path.is_none()
-        && ov.spec_type.as_deref() != Some("none");
-    if wants_auto_spec || model.force_safe_template || model.template_audit_status.as_deref() == Some("flagged") {
-        let meta = match &model.metadata {
-            Some(m) => Some(m.clone()),
-            None => openloom_core::gguf::parse_gguf_file(Path::new(&model.path)).ok(),
-        };
-        if let Some(m) = meta {
-            if wants_auto_spec {
-                if let Some(best) =
-                    crate::engine::speculative::find_compatible_drafters_for_model_with_hw(
-                        store, &m, hw_class,
-                    )
-                    .into_iter()
-                    .next()
-                {
-                    ov.draft_model_path = Some(best.path);
-                    ov.spec_type = Some(best.method.as_cli_value().to_string());
-                    ov.spec_draft_n_max = Some(best.suggested_draft_n_max);
-                }
-            }
-            if (model.force_safe_template
-                || model.template_audit_status.as_deref() == Some("flagged"))
-                && ov.chat_template_override.is_none()
-            {
-                ov.chat_template_override = Some(
-                    openloom_core::security::safe_builtin_template_for_arch(&m.architecture)
-                        .to_string(),
-                );
-            }
-        }
-    }
-    Some(ov)
-}
-
-/// Applies persisted `llama-bench` calibration profile to a `LaunchPlan` if safe.
-pub fn apply_saved_calibration(
-    store: &Store,
-    plan: &mut openloom_core::LaunchPlan,
-    meta: &openloom_core::GgufMetadata,
-    overrides: Option<&PlanOverrides>,
-) {
-    if let Some(cal) = store.get_hardware_calibration() {
-        apply_calibration_to_plan(plan, &cal, meta, overrides);
-    }
-}
-
-/// Detects speculative-decoding drafters, MTP prediction heads, or adapter GGUFs
-/// that cannot be started as standalone chat models in `llama-server`.
-pub fn detect_non_standalone_model(path: &str, architecture: &str) -> Option<&'static str> {
-    let arch = architecture.to_ascii_lowercase();
-    let filename = path
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(path)
-        .to_ascii_lowercase();
-    if arch == "dflash" || filename.starts_with("dflash-") || filename.starts_with("dflash_") {
-        return Some("dflash");
-    }
-    if filename.starts_with("mtp-") || filename.starts_with("mtp_") || arch == "qwen4exp" {
-        return Some("mtp");
-    }
-    if filename.contains("mmproj") || filename.contains("imatrix") {
-        return Some("auxiliary");
-    }
-    if crate::hub::search::contains_auxiliary_token(path) {
-        if filename.contains("dflash") {
-            return Some("dflash");
-        }
-        if filename.contains("mtp") {
-            return Some("mtp");
-        }
-        return Some("auxiliary");
-    }
-    None
 }
 
 fn idle_status() -> RuntimeStatus {
@@ -709,89 +439,5 @@ fn emit_status(sink: &Arc<dyn EventSink>, status: &RuntimeStatus) {
         sink.emit_json("runtime://status", val);
     } else {
         sink.emit_json("runtime://status", json!({ "state": "error" }));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::events::NoopEventSink;
-
-    fn make_controller() -> RuntimeController {
-        RuntimeController::new(ActiveProcessSlot::default())
-    }
-
-    #[tokio::test]
-    async fn heavy_studio_slot_unloads_idle_llm_when_enabled() {
-        let ctrl = make_controller();
-        let sink: Arc<dyn EventSink> = Arc::new(NoopEventSink);
-        ctrl.set_mock_running("qwen3", "http://127.0.0.1:19999".to_string()).await;
-        assert!(ctrl.is_running().await);
-
-        let _slot = ctrl.acquire_heavy_studio_slot(true, sink).await.unwrap();
-        assert!(!ctrl.is_running().await);
-    }
-
-    #[tokio::test]
-    async fn heavy_studio_slot_keeps_llm_when_auto_unload_disabled() {
-        let ctrl = make_controller();
-        let sink: Arc<dyn EventSink> = Arc::new(NoopEventSink);
-        ctrl.set_mock_running("qwen3", "http://127.0.0.1:19999".to_string()).await;
-
-        let _slot = ctrl.acquire_heavy_studio_slot(false, sink).await.unwrap();
-        assert!(ctrl.is_running().await);
-    }
-
-    #[tokio::test]
-    async fn heavy_studio_slot_rejects_when_llm_stream_is_in_flight() {
-        let ctrl = make_controller();
-        let sink: Arc<dyn EventSink> = Arc::new(NoopEventSink);
-        ctrl.set_mock_running("qwen3", "http://127.0.0.1:19999".to_string()).await;
-        let _active = ctrl.acquire_in_flight().await;
-
-        let err = ctrl.acquire_heavy_studio_slot(true, sink).await.err().unwrap();
-        assert_eq!(err.code(), "ERR_RUNTIME_BUSY");
-        assert!(ctrl.is_running().await);
-    }
-
-    #[test]
-    fn detect_non_standalone_model_blocks_drafters_and_mtp_heads() {
-        assert_eq!(
-            detect_non_standalone_model("C:/m/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf", "dflash"),
-            Some("dflash")
-        );
-        assert_eq!(
-            detect_non_standalone_model("C:/m/mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf", "qwen4exp"),
-            Some("mtp")
-        );
-        assert_eq!(
-            detect_non_standalone_model("C:/m/mmproj-F16.gguf", "clip"),
-            Some("auxiliary")
-        );
-        assert_eq!(
-            detect_non_standalone_model("C:/m/Qwen4-35B-A3B-Dflash2-Q8_0.gguf", "qwen3"),
-            Some("dflash")
-        );
-        assert_eq!(
-            detect_non_standalone_model("C:/m/Qwen4-35B-A3B-engram-IQ4_NL.gguf", "qwen3"),
-            Some("auxiliary")
-        );
-        assert_eq!(
-            detect_non_standalone_model("C:/m/Huihui-Qwen4-35B-A3B-patch-all-5.gguf", "qwen3"),
-            Some("auxiliary")
-        );
-        assert_eq!(
-            detect_non_standalone_model("C:/m/Qwen4-35B-A3B-Heretic-V2-DenseOnly.gguf", "qwen3"),
-            Some("auxiliary")
-        );
-        assert_eq!(detect_non_standalone_model("C:/m/Qwen3-8B-Q4_K_M.gguf", "qwen3"), None);
-        assert_eq!(
-            detect_non_standalone_model("C:/m/granite-3b-code-instruct-Q4_K_M.gguf", "granite"),
-            None
-        );
-        assert_eq!(
-            detect_non_standalone_model("C:/m/Hermes-3-Llama-3.1-8B-Q4_K_M.gguf", "llama"),
-            None
-        );
     }
 }

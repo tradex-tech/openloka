@@ -2,6 +2,7 @@ pub mod kv_cache;
 pub mod llama_args;
 pub mod moe_tier;
 pub mod oom;
+mod placement;
 
 pub use llama_args::build_llama_cli_args;
 
@@ -11,19 +12,22 @@ use crate::acceleration::{
 use crate::capabilities::default_image_max_tokens_for_hardware;
 use crate::planner::kv_cache::estimate_kv_cache_bytes;
 use crate::planner::moe_tier::{
-    check_commit_guard, compute_moe_hybrid_cache, plan_moe_tiering, HINT_NVME_STRETCH_MOE,
+    check_commit_guard, compute_moe_hybrid_cache, plan_moe_tiering_for_uma,
 };
+use crate::planner::placement::{compute_layer_placement, PlacementInputs, PlacementOutcome};
 use crate::profiles::match_model_profile;
 use crate::speculative::{classify_drafter_method, SpeculativeMethod};
 use crate::types::{
-    BackendKind, ExperienceRating, GgufMetadata, GpuAdapter, HardwareSnapshot, KvCacheType,
-    LaunchPlan, PlanOverrides,
+    BackendKind, GgufMetadata, GpuAdapter, HardwareSnapshot, KvCacheType, LaunchPlan, PlanOverrides,
 };
 
 pub const GIB: u64 = 1024 * 1024 * 1024;
 pub const DGPU_VRAM_RESERVE: u64 = (1.2 * GIB as f64) as u64;
 pub const IGPU_SHARED_RESERVE: u64 = (1.5 * GIB as f64) as u64;
 pub const OS_RAM_RESERVE: u64 = 4 * GIB;
+/// Single-copy headroom above `free_ram_bytes` when UMA loads weights directly with `--load-mode none`
+/// (avoiding duplicate `mmap` file-cache allocation).
+pub const UMA_DIRECT_RAM_RESERVE: u64 = (1.5 * GIB as f64) as u64;
 pub const COMPUTE_BUFFER_OVERHEAD: u64 = 512 * 1024 * 1024;
 
 pub const DEFAULT_INTERNAL_PORT: u16 = 11436;
@@ -60,6 +64,15 @@ pub fn compute_launch_plan(
 
     let is_unified_memory = selected_gpu.is_some_and(|g| g.is_integrated);
     let safe_ram = hw.free_ram_bytes.saturating_sub(OS_RAM_RESERVE);
+    let uma_direct_ram = hw
+        .free_ram_bytes
+        .saturating_sub(UMA_DIRECT_RAM_RESERVE)
+        .min(hw.total_ram_bytes.saturating_sub(OS_RAM_RESERVE))
+        .max(safe_ram);
+    let uma_wddm_gpu_budget = selected_gpu
+        .filter(|g| g.is_integrated)
+        .map(|g| g.shared_system_memory_bytes.saturating_sub(IGPU_SHARED_RESERVE))
+        .unwrap_or(0);
 
     let (safe_gpu, overflow_ram) = match (backend, selected_gpu) {
         (BackendKind::Cpu, _) | (_, None) => (0u64, safe_ram),
@@ -90,206 +103,30 @@ pub fn compute_launch_plan(
     let fixed_gpu_cost = kv_bytes.saturating_add(COMPUTE_BUFFER_OVERHEAD);
     let full_need = meta.total_file_bytes.saturating_add(fixed_gpu_cost);
 
-    let mut warnings = Vec::new();
-    let mut gpu_layers: u32;
-    let mut n_cpu_moe: Option<u32> = None;
-    let mut cpu_moe_all = false;
-    let mut estimated_gpu_bytes: u64;
-    let mut estimated_ram_bytes: u64;
-    let reclaimable_ram = hw
-        .total_ram_bytes
-        .saturating_sub(5 * GIB)
-        .max(safe_ram);
-    let moe_nvme_ceiling = (hw.total_ram_bytes as f64 * 2.5) as u64;
-    let experience_rating: ExperienceRating;
-    let mut nvme_stretch_active = false;
+    let PlacementOutcome {
+        mut gpu_layers,
+        mut n_cpu_moe,
+        mut cpu_moe_all,
+        estimated_gpu_bytes,
+        estimated_ram_bytes,
+        experience_rating,
+        nvme_stretch_active,
+        mut warnings,
+    } = compute_layer_placement(&PlacementInputs {
+        backend,
+        has_selected_gpu: selected_gpu.is_some(),
+        is_unified_memory,
+        meta,
+        fixed_gpu_cost,
+        full_need,
+        safe_ram,
+        safe_gpu,
+        overflow_ram,
+        uma_direct_ram,
+        uma_wddm_gpu_budget,
+        total_ram_bytes: hw.total_ram_bytes,
+    });
 
-    if backend == BackendKind::Cpu || selected_gpu.is_none() {
-        gpu_layers = 0;
-        estimated_gpu_bytes = 0;
-        estimated_ram_bytes = full_need;
-        if full_need <= safe_ram {
-            experience_rating = ExperienceRating::UsableSlow;
-        } else if meta.is_moe
-            && meta.non_expert_bytes.saturating_add(fixed_gpu_cost) <= reclaimable_ram
-            && full_need <= moe_nvme_ceiling
-        {
-            nvme_stretch_active = true;
-            experience_rating = ExperienceRating::NvmeStretch;
-            warnings.push(HINT_NVME_STRETCH_MOE.to_string());
-        } else {
-            experience_rating = ExperienceRating::NotRecommended;
-            warnings.push(WARN_LOW_MEMORY.to_string());
-        }
-    } else if meta.is_moe {
-        if full_need <= safe_gpu {
-            gpu_layers = 999;
-            n_cpu_moe = None;
-            estimated_gpu_bytes = full_need;
-            estimated_ram_bytes = 0;
-            experience_rating = ExperienceRating::Fast;
-        } else {
-            let base_gpu = meta.non_expert_bytes.saturating_add(fixed_gpu_cost);
-            if base_gpu <= safe_gpu && meta.block_count > 0 {
-                let per_layer_exp = meta.per_layer_expert_bytes.max(1);
-                let avail_for_experts = safe_gpu.saturating_sub(base_gpu);
-                let gpu_expert_layers =
-                    (avail_for_experts / per_layer_exp).min(meta.block_count as u64) as u32;
-                let cpu_expert_layers = meta.block_count.saturating_sub(gpu_expert_layers);
-
-                gpu_layers = 999;
-                n_cpu_moe = Some(cpu_expert_layers);
-
-                let ram_experts =
-                    (cpu_expert_layers as u64).saturating_mul(meta.per_layer_expert_bytes);
-                let gpu_experts = meta.expert_bytes_total.saturating_sub(ram_experts);
-                estimated_gpu_bytes = base_gpu.saturating_add(gpu_experts);
-                estimated_ram_bytes = ram_experts;
-
-                let fits = if is_unified_memory {
-                    estimated_gpu_bytes.saturating_add(estimated_ram_bytes) <= safe_ram
-                } else {
-                    estimated_ram_bytes <= overflow_ram
-                };
-
-                if fits {
-                    experience_rating = if cpu_expert_layers <= meta.block_count / 2 {
-                        ExperienceRating::Smooth
-                    } else {
-                        ExperienceRating::UsableSlow
-                    };
-                } else if base_gpu <= reclaimable_ram && full_need <= moe_nvme_ceiling {
-                    // Sparse MoE exceeds physical RAM: unlock NVMe three-tier streaming!
-                    // Empirical verification: `--cpu-moe` + `--load-mode mmap` keeps experts
-                    // file-backed (avoiding Windows Commit Limit exhaustion) and beats `-ot`
-                    // in load time, prefill, and decode throughput across architectures.
-                    nvme_stretch_active = true;
-                    n_cpu_moe = None;
-                    cpu_moe_all = true;
-                    estimated_gpu_bytes = base_gpu.min(safe_gpu);
-                    estimated_ram_bytes = meta.expert_bytes_total.min(reclaimable_ram.saturating_sub(estimated_gpu_bytes));
-                    experience_rating = ExperienceRating::NvmeStretch;
-                    warnings.push(HINT_NVME_STRETCH_MOE.to_string());
-                } else {
-                    experience_rating = ExperienceRating::NotRecommended;
-                    warnings.push(WARN_LOW_MEMORY.to_string());
-                }
-            } else {
-                // base_gpu exceeds safe_gpu: push all routed experts to CPU and offload partial layers
-                cpu_moe_all = true;
-                n_cpu_moe = None;
-                let non_exp_fixed = meta
-                    .embedding_and_output_bytes
-                    .saturating_add(fixed_gpu_cost);
-                let layers_by_budget = if safe_gpu > non_exp_fixed && meta.block_count > 0 {
-                    let non_exp_per_layer = meta
-                        .non_expert_bytes
-                        .saturating_sub(meta.embedding_and_output_bytes)
-                        / (meta.block_count as u64);
-                    let denom = non_exp_per_layer.max(1);
-                    ((safe_gpu - non_exp_fixed) / denom).min(meta.block_count as u64) as u32
-                } else {
-                    0
-                };
-                gpu_layers = layers_by_budget;
-
-                let gpu_non_exp = if meta.block_count > 0 {
-                    meta.embedding_and_output_bytes
-                        .saturating_add(
-                            (gpu_layers as u64).saturating_mul(
-                                meta.non_expert_bytes
-                                    .saturating_sub(meta.embedding_and_output_bytes)
-                                    / (meta.block_count as u64),
-                            ),
-                        )
-                        .min(meta.non_expert_bytes)
-                } else {
-                    0
-                };
-                estimated_gpu_bytes = gpu_non_exp
-                    .saturating_add(fixed_gpu_cost)
-                    .min(safe_gpu);
-                estimated_ram_bytes = full_need.saturating_sub(estimated_gpu_bytes);
-
-                let fits = if is_unified_memory {
-                    estimated_gpu_bytes.saturating_add(estimated_ram_bytes) <= safe_ram
-                } else {
-                    estimated_ram_bytes <= overflow_ram
-                };
-                if fits {
-                    experience_rating = ExperienceRating::UsableSlow;
-                } else if meta.non_expert_bytes.saturating_add(fixed_gpu_cost) <= reclaimable_ram
-                    && full_need <= moe_nvme_ceiling
-                {
-                    nvme_stretch_active = true;
-                    n_cpu_moe = None;
-                    cpu_moe_all = true;
-                    experience_rating = ExperienceRating::NvmeStretch;
-                    warnings.push(HINT_NVME_STRETCH_MOE.to_string());
-                } else {
-                    experience_rating = ExperienceRating::NotRecommended;
-                    warnings.push(WARN_LOW_MEMORY.to_string());
-                }
-            }
-        }
-    } else {
-        // Dense model
-        if full_need <= safe_gpu {
-            gpu_layers = 999;
-            estimated_gpu_bytes = full_need;
-            estimated_ram_bytes = 0;
-            experience_rating = ExperienceRating::Fast;
-        } else {
-            let fixed_dense = meta
-                .embedding_and_output_bytes
-                .saturating_add(fixed_gpu_cost);
-            let per_layer = meta.per_layer_total_bytes.max(1);
-            let layers = if safe_gpu > fixed_dense && meta.block_count > 0 {
-                ((safe_gpu - fixed_dense) / per_layer).min(meta.block_count as u64) as u32
-            } else {
-                0
-            };
-            gpu_layers = layers;
-            let gpu_weights = meta
-                .embedding_and_output_bytes
-                .saturating_add((layers as u64).saturating_mul(meta.per_layer_total_bytes))
-                .min(meta.total_file_bytes);
-            estimated_gpu_bytes = if layers > 0 {
-                gpu_weights.saturating_add(fixed_gpu_cost).min(safe_gpu)
-            } else {
-                0
-            };
-            estimated_ram_bytes = if layers > 0 {
-                meta.total_file_bytes.saturating_sub(gpu_weights)
-            } else {
-                full_need
-            };
-
-            let fits = if is_unified_memory {
-                estimated_gpu_bytes.saturating_add(estimated_ram_bytes) <= safe_ram
-            } else {
-                estimated_ram_bytes <= overflow_ram
-            };
-
-            if fits {
-                let ratio = if meta.block_count > 0 {
-                    layers as f64 / meta.block_count as f64
-                } else {
-                    0.0
-                };
-                experience_rating = if ratio >= 0.7 {
-                    ExperienceRating::Smooth
-                } else {
-                    ExperienceRating::UsableSlow
-                };
-            } else {
-                experience_rating = ExperienceRating::NotRecommended;
-                warnings.push(WARN_LOW_MEMORY.to_string());
-            }
-        }
-    }
-
-    // Apply explicit user overrides for layer placement.
     if let Some(ov) = overrides {
         if let Some(gl) = ov.gpu_layers {
             gpu_layers = gl;
@@ -308,7 +145,6 @@ pub fn compute_launch_plan(
         }
     }
 
-    // Intel Arc shared memory override hint (§3.5.4)
     if let Some(gpu) = selected_gpu {
         let is_intel_igpu = gpu.vendor_id == 0x8086 && gpu.is_integrated;
         let default_wddm_cap = (hw.total_ram_bytes as f64 * 0.55) as u64;
@@ -328,7 +164,8 @@ pub fn compute_launch_plan(
     let default_batch = default_batch_for_hardware(hw_class);
     let swa_full = is_swa_architecture(&meta.architecture);
     let has_cpu_moe = (cpu_moe_all || n_cpu_moe.is_some_and(|n| n > 0)) && !nvme_stretch_active;
-    let auto_moe_cache = compute_moe_hybrid_cache(hw_class, safe_gpu, estimated_gpu_bytes, has_cpu_moe);
+    let auto_moe_cache =
+        compute_moe_hybrid_cache(hw_class, safe_gpu, estimated_gpu_bytes, has_cpu_moe);
     let (moe_cache_mib, moe_cache_cpu_share) = match overrides.and_then(|o| o.moe_cache_mib) {
         Some(0) => (None, None),
         Some(explicit_mib) => (
@@ -349,11 +186,37 @@ pub fn compute_launch_plan(
         warnings.push(commit_warn.to_string());
     }
     let (memory_tier_mode, tensor_overrides, kv_cache_type_v, default_load_mode) =
-        plan_moe_tiering(meta.is_moe, full_need, safe_gpu, safe_ram);
-    let effective_ctv = if overrides.and_then(|o| o.kv_cache_type).is_some() {
+        plan_moe_tiering_for_uma(
+            meta.is_moe,
+            is_unified_memory,
+            gpu_layers,
+            nvme_stretch_active,
+            full_need,
+            safe_gpu.max(if is_unified_memory {
+                uma_wddm_gpu_budget.min(uma_direct_ram)
+            } else {
+                0
+            }),
+        );
+    let moe_cache_fit = is_unified_memory
+        && meta.is_moe
+        && gpu_layers > 0
+        && !nvme_stretch_active
+        && !cpu_moe_all
+        && n_cpu_moe.is_none()
+        && moe_cache_mib.is_none();
+    let effective_ctv = if let Some(explicit_v) = overrides.and_then(|o| o.kv_cache_type_v) {
+        Some(explicit_v)
+    } else if overrides.and_then(|o| o.kv_cache_type).is_some() {
         None
-    } else {
+    } else if kv_cache_type_v.is_some() {
         kv_cache_type_v
+    } else if context_length >= 24_576 && kv_cache_type == KvCacheType::Q8_0 {
+        // High-precision asymmetric long-context KV (`-ctk q8_0 -ctv iq4_nl`):
+        // cuts V-cache footprint by ~47% vs q8_0 while preserving non-linear needle accuracy.
+        Some(KvCacheType::Iq4Nl)
+    } else {
+        None
     };
     let load_mode = overrides
         .and_then(|o| o.load_mode.as_deref())
@@ -384,23 +247,30 @@ pub fn compute_launch_plan(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let (spec_type, spec_draft_n_max, spec_draft_p_min) = match &draft_model_path {
-        Some(path) => {
-            let inferred = classify_drafter_method(path, "").unwrap_or(SpeculativeMethod::DraftSimple);
-            let method = overrides
-                .and_then(|o| o.spec_type.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| inferred.as_cli_value())
-                .to_string();
-            let n_max = overrides
-                .and_then(|o| o.spec_draft_n_max)
-                .filter(|&n| n > 0)
-                .unwrap_or_else(|| inferred.default_draft_n_max());
-            (Some(method), Some(n_max), Some(0.50))
-        }
-        None => (None, None, None),
-    };
+    let (spec_type, spec_draft_n_max, spec_draft_p_min, spec_draft_kv_type) =
+        match &draft_model_path {
+            Some(path) => {
+                let inferred =
+                    classify_drafter_method(path, "").unwrap_or(SpeculativeMethod::DraftSimple);
+                let method = overrides
+                    .and_then(|o| o.spec_type.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| inferred.as_cli_value())
+                    .to_string();
+                let n_max = overrides
+                    .and_then(|o| o.spec_draft_n_max)
+                    .filter(|&n| n > 0)
+                    .unwrap_or_else(|| inferred.default_draft_n_max());
+                (
+                    Some(method),
+                    Some(n_max),
+                    Some(0.50),
+                    Some(KvCacheType::Q4_0),
+                )
+            }
+            None => (None, None, None, None),
+        };
     let batch_size = overrides
         .and_then(|o| o.batch_size)
         .unwrap_or(default_batch.0);
@@ -444,11 +314,13 @@ pub fn compute_launch_plan(
         profile,
         fallback_level: 0,
         draft_model_path,
+        moe_cache_fit,
         moe_cache_mib,
         moe_cache_cpu_share,
         spec_type,
         spec_draft_n_max,
         spec_draft_p_min,
+        spec_draft_kv_type,
         slot_save_path: None,
         memory_tier_mode: Some(memory_tier_mode),
         tensor_overrides,
@@ -489,6 +361,10 @@ fn choose_default_context(meta: &GgufMetadata, kv_type: KvCacheType, primary_bud
     model_max.clamp(512, 4096)
 }
 
+#[cfg(test)]
+use crate::planner::moe_tier::HINT_NVME_STRETCH_MOE;
+#[cfg(test)]
+use crate::types::ExperienceRating;
 
 #[cfg(test)]
 mod tests;

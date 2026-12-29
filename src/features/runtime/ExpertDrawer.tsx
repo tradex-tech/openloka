@@ -91,6 +91,7 @@ export function ExpertDrawer({
                 options={[
                   { value: "f16", label: "f16" },
                   { value: "q8_0", label: "q8_0" },
+                  { value: "iq4_nl", label: "iq4_nl" },
                   { value: "q4_0", label: "q4_0" },
                 ]}
               />

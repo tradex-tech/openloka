@@ -459,3 +459,77 @@ use super::*;
         assert!(plan.cli_args.windows(2).any(|w| w == ["-ctv", "q4_0"]));
         assert!(plan.cli_args.windows(2).any(|w| w == ["--load-mode", "mmap"]));
     }
+
+    #[test]
+    fn t12_uma_full_gpu_direct_gemma4_26b_avoids_cpu_moe_and_double_mmap() {
+        let total = 13_926_000_000u64; // ~12.97 GiB Gemma-4-26B-A4B-it-UD-IQ4_XS
+        let expert = 11_400_000_000u64;
+        let blocks = 42u32;
+        let meta = GgufMetadata {
+            file_path: "gemma-4-26B-A4B-it-UD-IQ4_XS.gguf".to_string(),
+            general_name: Some("Gemma-4-26B-A4B".to_string()),
+            architecture: "gemma4".to_string(),
+            file_type: Some(15),
+            quant_label: "IQ4_XS".to_string(),
+            quant_quality_tier: QuantQualityTier::DynamicImatrix,
+            gguf_version: 3,
+            tensor_count: 520,
+            metadata_kv_count: 32,
+            block_count: blocks,
+            context_length: 32768,
+            embedding_length: 2560,
+            head_count: Some(16),
+            head_count_kv: Some(4),
+            key_length: Some(128),
+            value_length: Some(128),
+            expert_count: Some(64),
+            expert_used_count: Some(8),
+            is_moe: true,
+            total_file_bytes: total,
+            shard_count: 1,
+            non_expert_bytes: total - expert,
+            expert_bytes_total: expert,
+            embedding_and_output_bytes: 600_000_000,
+            per_layer_expert_bytes: expert / blocks as u64,
+            per_layer_total_bytes: (total - 600_000_000) / blocks as u64,
+            tokenizer_model: None,
+            vocab_size: None,
+        };
+
+        // Simulate real 32 GB Zenbook Ultra 9 285H / Arc 140T (17.88 GiB WDDM shared budget)
+        // under live desktop usage with only 16 GiB currently reported as free RAM.
+        let mut hw = hw_ultra9_arc(16);
+        hw.gpus[0].shared_system_memory_bytes = (17.88 * GIB as f64) as u64;
+
+        let plan = compute_launch_plan(&hw, &meta, None);
+        assert_eq!(plan.gpu_layers, 999);
+        assert!(!plan.cpu_moe_all, "must NOT force slow --cpu-moe on 32 GB UMA");
+        assert_eq!(plan.n_cpu_moe, None);
+        assert!(plan.moe_cache_fit, "expected --moe-cache-fit safety net on UMA MoE");
+        assert_eq!(plan.load_mode.as_deref(), Some("none"));
+        assert_eq!(
+            plan.memory_tier_mode,
+            Some(crate::planner::moe_tier::MemoryTierMode::GpuResident)
+        );
+        assert!(plan.cli_args.contains(&"--moe-cache-fit".to_string()));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["--load-mode", "none"]));
+        assert!(!plan.cli_args.contains(&"--cpu-moe".to_string()));
+        assert!(plan.swa_full);
+    }
+
+    #[test]
+    fn t13_long_context_enables_asymmetric_q8_iq4_nl_kv_cache() {
+        let ov = PlanOverrides {
+            context_length: Some(32_768),
+            ..Default::default()
+        };
+        let plan = compute_launch_plan(
+            &hw_ultra9_arc(22),
+            &meta_dense(5_000_000_000, 36),
+            Some(&ov),
+        );
+        assert_eq!(plan.kv_cache_type, KvCacheType::Q8_0);
+        assert_eq!(plan.kv_cache_type_v, Some(KvCacheType::Iq4Nl));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["-ctk", "q8_0"]));
+        assert!(plan.cli_args.windows(2).any(|w| w == ["-ctv", "iq4_nl"]));
+    }

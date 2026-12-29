@@ -1,6 +1,10 @@
 mod args;
+mod jobs;
 
-pub use args::{build_sd_server_args, build_sd_server_prompt_with_extra_args, SD_SERVER_PORT};
+pub use args::{
+    build_sd_server_args, build_sd_server_prompt_with_extra_args, build_sdcpp_v1_img_gen_payload,
+    SD_SERVER_PORT,
+};
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -16,17 +20,22 @@ use crate::engine::job::ChildJobGuard;
 use crate::events::EventSink;
 use crate::studio::sdcpp::{stream_sdcpp_pipe_dynamic, SdCppInvocation, SdJobContext};
 
-use args::{parse_b64_image_response, push_multipart_field, push_multipart_file};
+#[derive(Debug, Clone, Default)]
+pub struct SdServerCapabilities {
+    pub cancel_generating: bool,
+    pub cache: bool,
+    pub vid_gen: bool,
+}
 
 struct RunningSdServer {
     model_id: String,
     model_name: String,
     offload_to_cpu: bool,
     backend_override: Option<String>,
-    cache_mode: Option<String>,
     model_args: Option<String>,
     lora_model_dir: Option<PathBuf>,
     vae_tiling: bool,
+    capabilities: SdServerCapabilities,
     child: Child,
     pid: Option<u32>,
     _job_guard: Option<ChildJobGuard>,
@@ -51,7 +60,6 @@ impl Default for SdServerManager {
         Self::new()
     }
 }
-
 
 fn emit_runtime_status(sink: &Arc<dyn EventSink>, status: &StudioRuntimeStatus) {
     sink.emit_json(
@@ -194,7 +202,6 @@ impl SdServerManager {
                     srv.model_id != model_id
                         || srv.offload_to_cpu != inv.offload_to_cpu
                         || srv.backend_override != inv.backend_override
-                        || srv.cache_mode != inv.cache_mode
                         || srv.model_args != inv.model_args
                         || srv.lora_model_dir != inv.lora_model_dir
                         || srv.vae_tiling != inv.vae_tiling
@@ -220,9 +227,9 @@ impl SdServerManager {
             {
                 cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
             }
-            let mut child = cmd
-                .spawn()
-                .map_err(|e| AppError::EngineStartFailed(format!("Failed spawning sd-server: {e}")))?;
+            let mut child = cmd.spawn().map_err(|e| {
+                AppError::EngineStartFailed(format!("Failed spawning sd-server: {e}"))
+            })?;
             let pid = child.id();
             let job_guard = pid.and_then(ChildJobGuard::attach);
             let job_ctx = Arc::new(std::sync::Mutex::new(None));
@@ -253,10 +260,10 @@ impl SdServerManager {
                 model_name: model_name.to_string(),
                 offload_to_cpu: inv.offload_to_cpu,
                 backend_override: inv.backend_override.clone(),
-                cache_mode: inv.cache_mode.clone(),
                 model_args: inv.model_args.clone(),
                 lora_model_dir: inv.lora_model_dir.clone(),
                 vae_tiling: inv.vae_tiling,
+                capabilities: SdServerCapabilities::default(),
                 child,
                 pid,
                 _job_guard: job_guard,
@@ -268,7 +275,6 @@ impl SdServerManager {
             let st = self.status().await;
             emit_runtime_status(sink, &st);
 
-            // Poll `/v1/models` until server finishes binding (up to 90s).
             let probe_url = format!("http://127.0.0.1:{SD_SERVER_PORT}/v1/models");
             let deadline = Instant::now() + Duration::from_secs(90);
             loop {
@@ -298,9 +304,15 @@ impl SdServerManager {
                     .await
                 {
                     if resp.status().is_success() {
+                        let probed_caps = self.probe_runtime_capabilities().await;
+                        if let Some(srv) = self.inner.lock().await.as_mut() {
+                            srv.capabilities = probed_caps.clone();
+                        }
                         tracing::info!(
                             model = %model_name,
                             startup_ms = start_wait.elapsed().as_millis() as u64,
+                            cancel_generating = probed_caps.cancel_generating,
+                            vid_gen = probed_caps.vid_gen,
                             "sd-server ready on /v1/models"
                         );
                         break;
@@ -364,302 +376,43 @@ impl SdServerManager {
         .await
     }
 
-    /// Runs an image edit / reference-guided edit via the warm resident `sd-server`
-    /// `/v1/images/edits` multipart endpoint.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn edit_image(
-        &self,
-        binary_path: &Path,
-        model_id: &str,
-        model_name: &str,
-        inv: &SdCppInvocation,
-        idle_ttl_secs: Option<u64>,
-        cancel: &Arc<AtomicBool>,
-        job_id: &str,
-        sink: &Arc<dyn EventSink>,
-    ) -> Result<Vec<u8>, AppError> {
-        let mut image_paths: Vec<&Path> = Vec::new();
-        if let Some(init) = inv.init_image.as_deref() {
-            image_paths.push(init);
+    pub(crate) fn parse_capabilities_json(val: &serde_json::Value) -> SdServerCapabilities {
+        let vid_gen = val
+            .get("supported_modes")
+            .and_then(|m| m.as_array())
+            .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("vid_gen")));
+        let features = val.get("features").unwrap_or(val);
+        SdServerCapabilities {
+            cancel_generating: features
+                .get("cancel_generating")
+                .or_else(|| val.get("cancel_generating"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            cache: features
+                .get("cache")
+                .and_then(|v| v.as_bool())
+                .unwrap_or_else(|| val.get("cache").is_some()),
+            vid_gen,
         }
-        for r in &inv.reference_images {
-            image_paths.push(r.as_path());
-        }
-        if image_paths.is_empty() {
-            return Err(AppError::InvalidArgument(
-                "sd-server edit_image requires at least one init or reference image".to_string(),
-            ));
-        }
-
-        let boundary = format!("----OpenLoomBoundary{}", uuid::Uuid::new_v4().simple());
-        let mut body = Vec::new();
-        let prompt_env = build_sd_server_prompt_with_extra_args(inv);
-        let size = format!("{}x{}", inv.width.max(64), inv.height.max(64));
-
-        push_multipart_field(&mut body, &boundary, "prompt", &prompt_env);
-        push_multipart_field(&mut body, &boundary, "size", &size);
-        push_multipart_field(&mut body, &boundary, "n", "1");
-        push_multipart_field(&mut body, &boundary, "response_format", "b64_json");
-
-        for (idx, path) in image_paths.iter().enumerate() {
-            let bytes = tokio::fs::read(path)
-                .await
-                .map_err(|e| AppError::Io(format!("Failed reading edit input image: {e}")))?;
-            let filename = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("image.png");
-            let field_name = if image_paths.len() > 1 {
-                "image[]"
-            } else {
-                "image"
-            };
-            let _ = idx;
-            push_multipart_file(&mut body, &boundary, field_name, filename, "image/png", &bytes);
-        }
-
-        if let Some(mask_path) = inv.mask_image.as_deref() {
-            let mask_bytes = tokio::fs::read(mask_path)
-                .await
-                .map_err(|e| AppError::Io(format!("Failed reading edit mask image: {e}")))?;
-            push_multipart_file(
-                &mut body,
-                &boundary,
-                "mask",
-                "mask.png",
-                "image/png",
-                &mask_bytes,
-            );
-        }
-        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
-
-        let url = format!("http://127.0.0.1:{SD_SERVER_PORT}/v1/images/edits");
-        let req = self
-            .client
-            .post(&url)
-            .header(
-                reqwest::header::CONTENT_TYPE,
-                format!("multipart/form-data; boundary={boundary}"),
-            )
-            .body(body);
-
-        self.execute_image_request(
-            binary_path,
-            model_id,
-            model_name,
-            inv,
-            idle_ttl_secs,
-            cancel,
-            job_id,
-            1,
-            1,
-            "EDIT",
-            req,
-            sink,
-        )
-        .await
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn execute_image_request(
-        &self,
-        binary_path: &Path,
-        model_id: &str,
-        model_name: &str,
-        inv: &SdCppInvocation,
-        idle_ttl_secs: Option<u64>,
-        cancel: &Arc<AtomicBool>,
-        job_id: &str,
-        batch_item_index: usize,
-        batch_item_total: usize,
-        op_label: &'static str,
-        req: reqwest::RequestBuilder,
-        sink: &Arc<dyn EventSink>,
-    ) -> Result<Vec<u8>, AppError> {
-        sink.emit_json(
-            "studio://job-progress",
-            json!({
-                "jobId": job_id,
-                "phase": "loading_model",
-                "currentStep": 0,
-                "totalSteps": inv.steps,
-                "percent": 5.0,
-                "itemIndex": batch_item_index,
-                "itemTotal": batch_item_total,
-            }),
-        );
-
-        let (job_ctx, log_buf) = self
-            .ensure_started(
-                binary_path,
-                model_id,
-                model_name,
-                inv,
-                idle_ttl_secs,
-                cancel,
-                sink,
-            )
-            .await?;
-
-        self.in_flight.fetch_add(1, Ordering::SeqCst);
-        if let Ok(mut g) = job_ctx.lock() {
-            *g = Some(SdJobContext {
-                job_id: job_id.to_string(),
-                batch_item_index,
-                batch_item_total,
-            });
-        }
-        emit_runtime_status(sink, &self.status().await);
-
-        let req_start = Instant::now();
-        let req_fut = req.send();
-        let cancel_flag = Arc::clone(cancel);
-        let cancel_fut = async move {
-            while !cancel_flag.load(Ordering::SeqCst) {
-                tokio::time::sleep(Duration::from_millis(120)).await;
-            }
+    async fn probe_runtime_capabilities(&self) -> SdServerCapabilities {
+        let url = format!("http://127.0.0.1:{SD_SERVER_PORT}/sdcpp/v1/capabilities");
+        let Ok(resp) = self
+            .client
+            .get(&url)
+            .timeout(Duration::from_millis(800))
+            .send()
+            .await
+        else {
+            return SdServerCapabilities::default();
         };
-
-        let result = tokio::select! {
-            _ = cancel_fut => {
-                self.unload(Some(sink)).await;
-                Err(AppError::Internal("Cancelled".to_string()))
-            }
-            resp = req_fut => {
-                match resp {
-                    Ok(r) => {
-                        if !r.status().is_success() {
-                            let status = r.status();
-                            let txt = r.text().await.unwrap_or_default();
-                            let tail = log_buf.lock().await.join(" | ");
-                            Err(AppError::EngineStartFailed(format!(
-                                "sd-server returned HTTP {status}: {txt} ({tail})"
-                            )))
-                        } else {
-                            let decoded = parse_b64_image_response(r).await?;
-                            tracing::info!(
-                                op = op_label,
-                                model = %model_name,
-                                width = inv.width,
-                                height = inv.height,
-                                steps = inv.steps,
-                                elapsed_ms = req_start.elapsed().as_millis() as u64,
-                                "sd-server request completed"
-                            );
-                            Ok(decoded)
-                        }
-                    }
-                    Err(e) => Err(AppError::EngineStartFailed(format!("sd-server HTTP failed: {e}"))),
-                }
-            }
+        let Ok(val) = resp.json::<serde_json::Value>().await else {
+            return SdServerCapabilities::default();
         };
-
-        if let Ok(mut g) = job_ctx.lock() {
-            *g = None;
-        }
-        self.in_flight.fetch_sub(1, Ordering::SeqCst);
-        if let Some(srv) = self.inner.lock().await.as_mut() {
-            srv.last_activity = Instant::now();
-        }
-        emit_runtime_status(sink, &self.status().await);
-        result
+        Self::parse_capabilities_json(&val)
     }
 }
-
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn builds_sd_server_args_with_warm_cache_and_ttl() {
-        let inv = SdCppInvocation {
-            primary_path: PathBuf::from("C:/m/z_image_turbo-Q4_K_M.gguf"),
-            is_modular_diffusion: true,
-            vae_path: Some(PathBuf::from("C:/m/ae.safetensors")),
-            llm_path: Some(PathBuf::from("C:/m/Qwen3-4B-Q4_K_M.gguf")),
-            prompt: "minimal desk".to_string(),
-            width: 768,
-            height: 1344,
-            steps: 8,
-            cfg_scale: 1.0,
-            sampler: Some("euler".to_string()),
-            seed: Some(42),
-            flash_attention: true,
-            offload_to_cpu: false,
-            backend_override: Some("te=cpu".to_string()),
-            cache_mode: Some("easycache".to_string()),
-            vae_tiling: true,
-            threads: Some(6),
-            ..Default::default()
-        };
-        let args = build_sd_server_args(&inv, Some(300));
-        assert!(args.contains(&"--conditioning-cache-size".to_string()));
-        assert!(args.contains(&"16".to_string()));
-        assert!(args.contains(&"--mmap".to_string()));
-        assert!(args.contains(&"--conv-direct".to_string()));
-        assert!(args.contains(&"--weight-residency-ttl".to_string()));
-        assert!(args.contains(&"300".to_string()));
-        assert!(args.contains(&"-t".to_string()));
-        assert!(args.contains(&"6".to_string()));
-        assert!(args.windows(2).any(|w| w == ["--backend", "te=cpu"]));
-        assert!(args.windows(2).any(|w| w == ["--cache-mode", "easycache"]));
-        assert!(args.contains(&"--vae-tiling".to_string()));
-        assert!(args.contains(&"--diffusion-fa".to_string()));
-        assert!(!args.contains(&"--offload-to-cpu".to_string()));
-
-        let mut modern = inv.clone();
-        modern.attn_type = Some("diffusion=sage".to_string());
-        let modern_args = build_sd_server_args(&modern, Some(300));
-        assert!(modern_args
-            .windows(2)
-            .any(|w| w == ["--attn-type", "diffusion=sage"]));
-        assert!(!modern_args.contains(&"--diffusion-fa".to_string()));
-
-        let prompt_env = build_sd_server_prompt_with_extra_args(&inv);
-        assert!(prompt_env.starts_with("minimal desk<sd_cpp_extra_args>"));
-        assert!(prompt_env.contains("\"sample_params\":{"));
-        assert!(prompt_env.contains("\"sample_steps\":8"));
-        assert!(prompt_env.contains("\"sample_method\":\"euler\""));
-        assert!(prompt_env.contains("\"txt_cfg\":1.0"));
-        assert!(prompt_env.contains("\"seed\":42"));
-    }
-
-    #[test]
-    fn extracts_single_and_high_noise_lora_tags_into_extra_args_json() {
-        let mut inv = SdCppInvocation {
-            prompt: "cozy cafe <lora:qwen-image-2.1-lightning-4step:1.00> <lora:|high_noise|hi:0.80>"
-                .to_string(),
-            lora_model_dir: Some(PathBuf::from("C:/loras")),
-            steps: 4,
-            cfg_scale: 1.0,
-            sampler: Some("euler".to_string()),
-            seed: Some(42),
-            ..Default::default()
-        };
-        let env = build_sd_server_prompt_with_extra_args(&inv);
-        assert!(env.starts_with("cozy cafe<sd_cpp_extra_args>"));
-        assert!(!env.contains("<lora:"));
-        let json_str = env
-            .split("<sd_cpp_extra_args>")
-            .nth(1)
-            .and_then(|s| s.strip_suffix("</sd_cpp_extra_args>"))
-            .unwrap();
-        let val: serde_json::Value = serde_json::from_str(json_str).unwrap();
-        let loras = val["lora"].as_array().unwrap();
-        assert_eq!(loras.len(), 2);
-        assert_eq!(loras[0]["is_high_noise"], false);
-        assert_eq!(loras[0]["multiplier"], 1.0);
-        assert!(loras[0]["path"]
-            .as_str()
-            .unwrap()
-            .ends_with("qwen-image-2.1-lightning-4step.safetensors"));
-        assert_eq!(loras[1]["is_high_noise"], true);
-        assert_eq!(loras[1]["multiplier"], 0.8);
-        assert!(loras[1]["path"].as_str().unwrap().ends_with("hi.safetensors"));
-
-        inv.prompt = "plain prompt".to_string();
-        let plain_env = build_sd_server_prompt_with_extra_args(&inv);
-        assert!(!plain_env.contains("\"lora\""));
-    }
-}
+mod tests;

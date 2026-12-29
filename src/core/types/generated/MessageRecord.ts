@@ -2,5 +2,6 @@
 import type { ChatImageAttachment } from "./ChatImageAttachment";
 import type { ChatMetrics } from "./ChatMetrics";
 import type { MessageRole } from "./MessageRole";
+import type { RagCitation } from "./RagCitation";
 
-export type MessageRecord = { id: string, conversationId: string, role: MessageRole, content: string, thinkingContent: string | null, modelId: string | null, metrics: ChatMetrics | null, attachments: Array<ChatImageAttachment>, createdAt: number, };
+export type MessageRecord = { id: string, conversationId: string, role: MessageRole, content: string, thinkingContent: string | null, modelId: string | null, metrics: ChatMetrics | null, attachments: Array<ChatImageAttachment>, citations: Array<RagCitation>, createdAt: number, };

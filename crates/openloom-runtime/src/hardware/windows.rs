@@ -414,7 +414,7 @@ fn probe_backends(
 
 /// Counts Intel/hybrid P-Cores using `GetLogicalProcessorInformationEx(RelationProcessorCore)`.
 /// Falls back to `physical_cores` if uniform, failed, or `< 2`.
-fn detect_p_core_count(physical_cores: usize) -> usize {
+pub(crate) fn detect_p_core_count(physical_cores: usize) -> usize {
     let mut buffer_len: u32 = 0;
     let first =
         unsafe { GetLogicalProcessorInformationEx(RelationProcessorCore, None, &mut buffer_len) };

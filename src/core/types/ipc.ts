@@ -44,6 +44,8 @@ export type { IdPhotoRequest } from "./generated/IdPhotoRequest";
 export type { InspectAndPlanResult } from "./generated/InspectAndPlanResult";
 export type { KvCacheType } from "./generated/KvCacheType";
 export type { LaunchPlan } from "./generated/LaunchPlan";
+export type { LlmAcceleratorPack } from "./generated/LlmAcceleratorPack";
+export type { LlmSpeculativeGateVerdict } from "./generated/LlmSpeculativeGateVerdict";
 export type { McpServerConfig } from "./generated/McpServerConfig";
 export type { McpServerStatus } from "./generated/McpServerStatus";
 export type { McpToolApprovalRequest } from "./generated/McpToolApprovalRequest";
@@ -67,6 +69,13 @@ export type { PrintSheetCell } from "./generated/PrintSheetCell";
 export type { PrintSheetLayout } from "./generated/PrintSheetLayout";
 export type { Project } from "./generated/Project";
 export type { QuantQualityTier } from "./generated/QuantQualityTier";
+export type { RagCitation } from "./generated/RagCitation";
+export type { RagDocumentKind } from "./generated/RagDocumentKind";
+export type { RagDocumentRecord } from "./generated/RagDocumentRecord";
+export type { RagDocumentStatus } from "./generated/RagDocumentStatus";
+export type { RagEngineStatus } from "./generated/RagEngineStatus";
+export type { RagProjectSummary } from "./generated/RagProjectSummary";
+export type { RagRouteTier } from "./generated/RagRouteTier";
 export type { RankedImageItem } from "./generated/RankedImageItem";
 export type { RankedLlmItem } from "./generated/RankedLlmItem";
 export type { RankedVideoItem } from "./generated/RankedVideoItem";
@@ -119,6 +128,13 @@ export type SamplingOverrides = Partial<GeneratedSamplingOverrides>;
 
 export type UpscalePreset = "photo" | "anime" | "fast";
 
+export interface LlmAcceleratorProgressEvent {
+  packId: string;
+  phase: "downloading" | "verifying_sha256" | "done" | string;
+  percent: number;
+  speedBps?: number;
+}
+
 export interface StudioJobProgressEvent {
   jobId: string;
   batchId?: string;
@@ -165,4 +181,20 @@ export interface ArenaTokenEvent {
 
 export interface ArenaRunDoneEvent {
   runId: string;
+}
+
+export interface RagEngineProgressEvent {
+  phase: "downloading" | "verifying_sha256" | "ready" | string;
+  file: string;
+  percent: number;
+  speedBps?: number;
+}
+
+export interface RagIndexProgressEvent {
+  projectId: string;
+  fileName: string;
+  current: number;
+  total: number;
+  phase: "parsing" | "embedding" | "done" | string;
+  percent: number;
 }

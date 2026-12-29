@@ -54,7 +54,11 @@ pub fn find_compatible_drafters_for_model_with_hw(
     }
 
     if let Ok(managed_dir) = store.get_managed_models_dir() {
-        scan_dir_for_aux_drafters(&managed_dir, 0, &mut seen_paths, &mut candidates);
+        scan_dir_for_aux_drafters(&managed_dir, 0, false, &mut seen_paths, &mut candidates);
+    }
+    let drafters_dir = crate::engine::llm_accelerators::resolve_llm_drafters_dir();
+    if drafters_dir.exists() {
+        scan_dir_for_aux_drafters(&drafters_dir, 0, true, &mut seen_paths, &mut candidates);
     }
 
     match_compatible_drafters_for_hardware(target, &candidates, hw_class)
@@ -63,6 +67,7 @@ pub fn find_compatible_drafters_for_model_with_hw(
 fn scan_dir_for_aux_drafters(
     dir: &Path,
     depth: usize,
+    allow_standalone_drafters: bool,
     seen_paths: &mut std::collections::HashSet<String>,
     out: &mut Vec<DraftCandidateInput>,
 ) {
@@ -76,7 +81,17 @@ fn scan_dir_for_aux_drafters(
         let path = entry.path();
         if path.is_dir() {
             if depth == 0 {
-                scan_dir_for_aux_drafters(&path, depth + 1, seen_paths, out);
+                let is_drafters_subdir = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case("drafters"));
+                scan_dir_for_aux_drafters(
+                    &path,
+                    depth + 1,
+                    allow_standalone_drafters || is_drafters_subdir,
+                    seen_paths,
+                    out,
+                );
             }
             continue;
         }
@@ -88,7 +103,7 @@ fn scan_dir_for_aux_drafters(
             continue;
         }
         let path_str = path.to_string_lossy().to_string();
-        if classify_drafter_method(&path_str, "").is_none() {
+        if !allow_standalone_drafters && classify_drafter_method(&path_str, "").is_none() {
             continue;
         }
         let norm = path_str.replace('\\', "/").to_ascii_lowercase();

@@ -661,12 +661,9 @@ mod tests {
                 let hit_429 = Arc::clone(&hit_429);
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 4096];
-                    loop {
-                        let Ok(n) = sock.read(&mut buf).await else {
-                            break;
-                        };
+                    if let Ok(n) = sock.read(&mut buf).await {
                         if n == 0 {
-                            break;
+                            return;
                         }
                         let req = String::from_utf8_lossy(&buf[..n]);
                         let total = data.len();
@@ -676,7 +673,7 @@ mod tests {
                                 if !hit_429.swap(true, Ordering::SeqCst) {
                                     let resp = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                                     let _ = sock.write_all(resp.as_bytes()).await;
-                                    break;
+                                    return;
                                 }
                                 if let Ok(mut g) = seen.lock() {
                                     g.push((start, end));
@@ -689,14 +686,13 @@ mod tests {
                             );
                             let _ = sock.write_all(header.as_bytes()).await;
                             let _ = sock.write_all(slice).await;
-                            break;
+                            return;
                         }
                         let header = format!(
                             "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
                         );
                         let _ = sock.write_all(header.as_bytes()).await;
                         let _ = sock.write_all(&data).await;
-                        break;
                     }
                 });
             }

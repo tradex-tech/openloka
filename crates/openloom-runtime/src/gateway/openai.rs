@@ -1,11 +1,14 @@
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use base64::Engine;
 use futures_util::StreamExt;
+use openloom_core::estimate_text_tokens;
 use serde_json::{json, Value};
 
 use crate::engine::dual_brain::{VIRTUAL_MODEL_AUTO, VIRTUAL_MODEL_DEEP, VIRTUAL_MODEL_FAST};
@@ -68,6 +71,15 @@ pub(crate) async fn list_models_handler(
         }
     }
 
+    let rag_status = state.rag.engine_status();
+    data.push(json!({
+        "id": "openloom/embed",
+        "object": "model",
+        "created": 0,
+        "owned_by": "openloom-aux-onnx",
+        "loaded": rag_status.installed,
+    }));
+
     Json(json!({ "object": "list", "data": data })).into_response()
 }
 
@@ -92,7 +104,118 @@ pub(crate) async fn embeddings_handler(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
+    if !check_api_key(&state.api_key, &headers) {
+        return unauthorized_response();
+    }
+
+    let requested_model = body.get("model").and_then(|v| v.as_str()).unwrap_or("");
+    let active_name = state.runtime.active_model_name().await;
+    let is_explicit_local_gguf = !requested_model.is_empty()
+        && requested_model != "openloom/embed"
+        && (active_name.as_deref() == Some(requested_model)
+            || state
+                .store
+                .list_models()
+                .unwrap_or_default()
+                .iter()
+                .any(|m| m.display_name == requested_model || m.id == requested_model));
+
+    if !is_explicit_local_gguf && (requested_model == "openloom/embed" || state.rag.engine_status().installed) {
+        state.request_count.fetch_add(1, Ordering::Relaxed);
+        return handle_aux_onnx_embeddings(&state, &body).await;
+    }
+
     proxy_openai_post(state, headers, body, "/v1/embeddings").await
+}
+
+async fn handle_aux_onnx_embeddings(state: &GatewayAppState, body: &Value) -> Response {
+    let inputs: Vec<String> = match body.get("input") {
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    };
+    if inputs.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": {
+                    "code": "ERR_INVALID_ARGUMENT",
+                    "message": "POST /v1/embeddings requires string or non-empty string[] in 'input'"
+                }
+            })),
+        )
+            .into_response();
+    }
+
+    if !state.rag.engine_status().installed {
+        let mirror = state.store.get_download_mirror();
+        let hf_token = state.store.get_hf_token();
+        if let Err(err) = state
+            .rag
+            .install_engine(mirror, hf_token.as_deref(), Arc::clone(&state.sink))
+            .await
+        {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": { "code": err.code(), "message": err.to_string() } })),
+            )
+                .into_response();
+        }
+    }
+
+    let prompt_tokens: u32 = inputs.iter().map(|s| estimate_text_tokens(s)).sum();
+    let use_base64 = body
+        .get("encoding_format")
+        .and_then(|v| v.as_str())
+        .is_some_and(|fmt| fmt.eq_ignore_ascii_case("base64"));
+
+    match state.rag.embed_texts(inputs).await {
+        Ok(vecs) => {
+            let data: Vec<Value> = vecs
+                .into_iter()
+                .enumerate()
+                .map(|(idx, vec_f32)| {
+                    let emb_val = if use_base64 {
+                        let mut raw = Vec::with_capacity(vec_f32.len() * 4);
+                        for x in vec_f32 {
+                            raw.extend_from_slice(&x.to_le_bytes());
+                        }
+                        Value::String(base64::engine::general_purpose::STANDARD.encode(raw))
+                    } else {
+                        json!(vec_f32)
+                    };
+                    json!({
+                        "object": "embedding",
+                        "index": idx,
+                        "embedding": emb_val,
+                    })
+                })
+                .collect();
+            let model_label = body
+                .get("model")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("openloom/embed");
+            Json(json!({
+                "object": "list",
+                "data": data,
+                "model": model_label,
+                "usage": {
+                    "prompt_tokens": prompt_tokens,
+                    "total_tokens": prompt_tokens,
+                }
+            }))
+            .into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": { "code": err.code(), "message": err.to_string() } })),
+        )
+            .into_response(),
+    }
 }
 
 async fn proxy_openai_post(

@@ -22,6 +22,8 @@ use tokio::task::JoinHandle;
 
 use crate::engine::controller::RuntimeController;
 use crate::events::EventSink;
+use crate::fabric::ResourceGovernor;
+use crate::rag::RagService;
 use crate::store::Store;
 
 pub const DEFAULT_BIND_HOST: &str = "127.0.0.1";
@@ -30,6 +32,7 @@ pub const DEFAULT_BIND_HOST: &str = "127.0.0.1";
 pub(crate) struct GatewayAppState {
     pub store: Store,
     pub runtime: RuntimeController,
+    pub rag: RagService,
     pub api_key: Option<String>,
     pub auto_load_enabled: bool,
     pub request_count: Arc<AtomicU64>,
@@ -42,6 +45,7 @@ pub(crate) struct GatewayAppState {
 pub struct GatewayServer {
     store: Store,
     runtime: RuntimeController,
+    rag: RagService,
     inner: Arc<Mutex<Option<RunningGateway>>>,
 }
 
@@ -60,8 +64,14 @@ impl GatewayServer {
         Self {
             store,
             runtime,
+            rag: RagService::new(ResourceGovernor::new()),
             inner: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn with_rag(mut self, rag: RagService) -> Self {
+        self.rag = rag;
+        self
     }
 
     pub async fn status(&self) -> GatewayStatus {
@@ -143,6 +153,7 @@ impl GatewayServer {
         let app_state = GatewayAppState {
             store: self.store.clone(),
             runtime: self.runtime.clone(),
+            rag: self.rag.clone(),
             api_key: normalized_key.clone(),
             auto_load_enabled,
             request_count: Arc::clone(&request_count),

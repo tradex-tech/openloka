@@ -231,7 +231,7 @@ mod tests {
         assert!((img_t[0] - 1.0).abs() < 0.001);
         assert!((img_t[hw] - 0.0).abs() < 0.001);
         assert!(mask_t.iter().all(|&v| v == 0.0 || v == 1.0));
-        assert!(mask_t.iter().any(|&v| v == 1.0));
+        assert!(mask_t.contains(&1.0));
     }
 
     #[test]

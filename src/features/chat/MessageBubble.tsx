@@ -6,9 +6,11 @@ import type {
   ChatMetrics,
   McpToolCallRecord,
   MessageRole,
+  RagCitation,
 } from "@/core/types/ipc";
 import { CodeBlock } from "./CodeBlock";
 import { PerfBadge } from "./PerfBadge";
+import { CitationChipsBar } from "./rag/CitationChipsBar";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { parseInlineTokens, parseMarkdownBlocks, type MarkdownBlock } from "./markdown";
 
@@ -18,6 +20,8 @@ interface MessageBubbleProps {
   thinkingContent?: string | null;
   metrics?: ChatMetrics | null;
   attachments?: ChatImageAttachment[];
+  citations?: RagCitation[];
+  onSelectCitation?: (citation: RagCitation) => void;
   toolEvents?: McpToolCallRecord[];
   streaming?: boolean;
   canRegenerate?: boolean;
@@ -25,7 +29,40 @@ interface MessageBubbleProps {
   onDelete?: () => void;
 }
 
-function renderInline(text: string): ReactNode[] {
+function renderTextWithCitationRefs(
+  text: string,
+  citations?: RagCitation[],
+  onSelectCitation?: (c: RagCitation) => void,
+): ReactNode {
+  if (!citations || citations.length === 0 || !onSelectCitation || !text.includes("[S")) {
+    return text;
+  }
+  const parts = text.split(/(\[S\d+\])/g);
+  return parts.map((part, idx) => {
+    const match = /^\[S(\d+)\]$/.exec(part);
+    if (!match) return part;
+    const num = Number(match[1]);
+    const found = citations.find((c) => c.citationIndex === num);
+    if (!found) return part;
+    return (
+      <button
+        key={idx}
+        type="button"
+        onClick={() => onSelectCitation(found)}
+        title={`${found.fileName}${found.locatorLabel ? ` · ${found.locatorLabel}` : ""}`}
+        className="mx-0.5 inline-flex items-center rounded-md border border-[var(--accent)]/35 bg-[var(--accent)]/12 px-1.5 py-0.2 font-mono text-[0.78em] font-semibold text-[var(--accent)] transition hover:bg-[var(--accent)]/25 cursor-pointer align-baseline"
+      >
+        S{num}
+      </button>
+    );
+  });
+}
+
+function renderInline(
+  text: string,
+  citations?: RagCitation[],
+  onSelectCitation?: (c: RagCitation) => void,
+): ReactNode[] {
   return parseInlineTokens(text).map((tok, i) => {
     switch (tok.type) {
       case "code":
@@ -62,12 +99,17 @@ function renderInline(text: string): ReactNode[] {
           </a>
         );
       default:
-        return tok.value;
+        return renderTextWithCitationRefs(tok.value, citations, onSelectCitation);
     }
   });
 }
 
-function renderBlock(block: MarkdownBlock, idx: number): ReactNode {
+function renderBlock(
+  block: MarkdownBlock,
+  idx: number,
+  citations?: RagCitation[],
+  onSelectCitation?: (c: RagCitation) => void,
+): ReactNode {
   switch (block.type) {
     case "code":
       return <CodeBlock key={idx} language={block.language} code={block.code} />;
@@ -108,13 +150,13 @@ function renderBlock(block: MarkdownBlock, idx: number): ReactNode {
       return block.ordered ? (
         <ol key={idx} className="my-2 list-decimal space-y-1 pl-5">
           {block.items.map((item, j) => (
-            <li key={j}>{renderInline(item)}</li>
+            <li key={j}>{renderInline(item, citations, onSelectCitation)}</li>
           ))}
         </ol>
       ) : (
         <ul key={idx} className="my-2 list-disc space-y-1 pl-5">
           {block.items.map((item, j) => (
-            <li key={j}>{renderInline(item)}</li>
+            <li key={j}>{renderInline(item, citations, onSelectCitation)}</li>
           ))}
         </ul>
       );
@@ -154,7 +196,7 @@ function renderBlock(block: MarkdownBlock, idx: number): ReactNode {
     case "paragraph":
       return (
         <p key={idx} className="whitespace-pre-wrap break-words">
-          {renderInline(block.text)}
+          {renderInline(block.text, citations, onSelectCitation)}
         </p>
       );
   }
@@ -219,6 +261,8 @@ export function MessageBubble({
   thinkingContent,
   metrics,
   attachments,
+  citations,
+  onSelectCitation,
   toolEvents,
   streaming = false,
   canRegenerate = false,
@@ -303,11 +347,15 @@ export function MessageBubble({
         )}
 
         <div className="space-y-2.5">
-          {blocks.map((b, idx) => renderBlock(b, idx))}
+          {blocks.map((b, idx) => renderBlock(b, idx, citations, onSelectCitation))}
           {streaming && (
             <span className="inline-block h-4 w-1.5 rounded-xs animate-pulse bg-[var(--accent)] align-middle" />
           )}
         </div>
+
+        {citations && citations.length > 0 && !streaming && onSelectCitation && (
+          <CitationChipsBar citations={citations} onSelect={onSelectCitation} />
+        )}
 
         {metrics && !streaming && <PerfBadge metrics={metrics} />}
       </div>

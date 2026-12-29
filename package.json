@@ -1,7 +1,7 @@
 {
   "name": "openloom",
   "private": true,
-  "version": "0.4.3",
+  "version": "0.5.0",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Tradex CO., LTD. <service@tradex-tech.com>",

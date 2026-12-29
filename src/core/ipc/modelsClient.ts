@@ -1,5 +1,7 @@
 import type {
   DownloadTask,
+  LlmAcceleratorPack,
+  LlmSpeculativeGateVerdict,
   MirrorId,
   ModelDirectory,
   ModelRecord,
@@ -99,5 +101,32 @@ export const modelsClient = {
   },
   removeDownload(taskId: string): Promise<void> {
     return callIpc<void>("remove_download", { taskId });
+  },
+  llmListAcceleratorPacks(): Promise<LlmAcceleratorPack[]> {
+    return callIpc<LlmAcceleratorPack[]>("llm_list_accelerator_packs");
+  },
+  llmInstallAcceleratorPack(
+    packId: string,
+    mirror?: MirrorId,
+  ): Promise<LlmAcceleratorPack> {
+    return callIpc<LlmAcceleratorPack>("llm_install_accelerator_pack", {
+      packId,
+      mirror: mirror ?? null,
+    });
+  },
+  llmRemoveAcceleratorPack(packId: string): Promise<void> {
+    return callIpc<void>("llm_remove_accelerator_pack", { packId });
+  },
+  llmListSpeculativeVerdicts(): Promise<LlmSpeculativeGateVerdict[]> {
+    return callIpc<LlmSpeculativeGateVerdict[]>("llm_list_speculative_verdicts");
+  },
+  llmVerifySpeculativeSpeedup(
+    modelId: string,
+    packId: string,
+  ): Promise<LlmSpeculativeGateVerdict> {
+    return callIpc<LlmSpeculativeGateVerdict>("llm_verify_speculative_speedup", {
+      modelId,
+      packId,
+    });
   },
 };

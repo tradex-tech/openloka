@@ -5,6 +5,7 @@ pub mod gateway;
 pub mod hardware;
 pub mod hub;
 pub mod mcp;
+pub mod rag;
 pub mod runtime;
 pub mod settings;
 pub mod studio;

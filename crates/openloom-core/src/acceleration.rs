@@ -8,6 +8,9 @@ const STUDIO_WORKING_HEADROOM: u64 = 2_560 * 1024 * 1024; // 2.5 GiB for activat
 const HIGH_VRAM_THRESHOLD: u64 = 15 * GIB; // >= 16 GiB nominal cards (some report 15.6–15.9 GiB)
 const TIGHT_DGPU_SAFE_THRESHOLD: u64 = 7 * GIB; // ~8 GiB cards after OS reserve
 const VAE_TILING_PIXEL_THRESHOLD: u64 = 1024 * 1024; // 1 MP+
+/// Empirically verified `TaylorSeer` DiT feature-cache sweet spot (`V5-002` Zenbook benchmark:
+/// skips 4/14 steps = `1.40x–1.44x` speedup at `PSNR = 30.85 dB`, `+4.52 dB` cleaner than `EasyCache`).
+pub const TAYLORSEER_DEFAULT_OPTION: &str = "threshold=0.16,warmup=3";
 
 /// Broad hardware class driving universal acceleration defaults across all PCs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -29,6 +32,7 @@ pub enum HardwareClass {
 pub enum StudioCacheMode {
     None,
     EasyCache,
+    TaylorSeer,
     UCache,
 }
 
@@ -37,6 +41,7 @@ impl StudioCacheMode {
         match self {
             StudioCacheMode::None => None,
             StudioCacheMode::EasyCache => Some("easycache"),
+            StudioCacheMode::TaylorSeer => Some("taylorseer"),
             StudioCacheMode::UCache => Some("ucache"),
         }
     }
@@ -77,6 +82,8 @@ impl StudioPlacementMode {
 pub struct StudioAccelerationPlan {
     pub hardware_class: HardwareClass,
     pub cache_mode: StudioCacheMode,
+    #[serde(default)]
+    pub cache_option: Option<String>,
     pub placement: StudioPlacementMode,
     pub vae_tiling: bool,
     pub model_args: Option<String>,
@@ -194,15 +201,18 @@ pub fn resolve_studio_acceleration(
         StudioPlacementMode::AllGpu
     };
 
-    let cache_mode = if hardware_class == HardwareClass::CpuOnly
+    let (cache_mode, cache_option) = if hardware_class == HardwareClass::CpuOnly
         || is_turbo_family(&family_lower)
         || steps <= 6
     {
-        StudioCacheMode::None
+        (StudioCacheMode::None, None)
     } else if is_unet_family(&family_lower) {
-        StudioCacheMode::UCache
+        (StudioCacheMode::UCache, None)
     } else {
-        StudioCacheMode::EasyCache
+        (
+            StudioCacheMode::TaylorSeer,
+            Some(TAYLORSEER_DEFAULT_OPTION.to_string()),
+        )
     };
 
     let is_qwen_image_21 = family_lower.contains("qwen-image-2.1")
@@ -226,13 +236,15 @@ pub fn resolve_studio_acceleration(
     let model_args = None;
 
     let reason = format!(
-        "class={hardware_class:?} placement={placement:?} cache={cache_mode:?} tiling={vae_tiling} model_args={}",
+        "class={hardware_class:?} placement={placement:?} cache={cache_mode:?} opt={} tiling={vae_tiling} model_args={}",
+        cache_option.as_deref().unwrap_or("none"),
         model_args.as_deref().unwrap_or("none")
     );
 
     StudioAccelerationPlan {
         hardware_class,
         cache_mode,
+        cache_option,
         placement,
         vae_tiling,
         model_args,
@@ -241,223 +253,5 @@ pub fn resolve_studio_acceleration(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::types::GpuAdapter;
-
-    fn make_hw(
-        backend: BackendKind,
-        name: &str,
-        dedicated_gb: u64,
-        shared_gb: u64,
-        total_ram_gb: u64,
-        free_ram_gb: u64,
-        is_integrated: bool,
-    ) -> HardwareSnapshot {
-        HardwareSnapshot {
-            os: "Windows 11".to_string(),
-            arch: "x86_64".to_string(),
-            cpu_brand: "Test CPU".to_string(),
-            physical_cores: 16,
-            p_core_count: 6,
-            logical_cores: 24,
-            total_ram_bytes: total_ram_gb * GIB,
-            free_ram_bytes: free_ram_gb * GIB,
-            gpus: if backend == BackendKind::Cpu {
-                vec![]
-            } else {
-                vec![GpuAdapter {
-                    index: 0,
-                    name: name.to_string(),
-                    vendor_id: 0x8086,
-                    device_id: 0x1,
-                    dedicated_vram_bytes: dedicated_gb * GIB,
-                    shared_system_memory_bytes: shared_gb * GIB,
-                    is_integrated,
-                    is_software_adapter: false,
-                }]
-            },
-            selected_gpu_index: if backend == BackendKind::Cpu {
-                None
-            } else {
-                Some(0)
-            },
-            available_backends: vec![backend, BackendKind::Cpu],
-            recommended_backend: backend,
-            captured_at_ms: 0,
-            commit_total_bytes: None,
-            commit_available_bytes: None,
-        }
-    }
-
-    #[test]
-    fn classifies_all_hardware_tiers_and_batch_defaults() {
-        let rtx4090 = make_hw(BackendKind::Cuda, "RTX 4090", 24, 32, 64, 48, false);
-        assert_eq!(
-            classify_hardware(&rtx4090, BackendKind::Cuda),
-            HardwareClass::DiscreteCudaHigh
-        );
-        assert_eq!(
-            default_batch_for_hardware(HardwareClass::DiscreteCudaHigh),
-            (2048, 512)
-        );
-
-        let rtx4060 = make_hw(BackendKind::Cuda, "RTX 4060", 8, 8, 16, 12, false);
-        assert_eq!(
-            classify_hardware(&rtx4060, BackendKind::Cuda),
-            HardwareClass::DiscreteGpuMid
-        );
-        assert_eq!(
-            default_batch_for_hardware(HardwareClass::DiscreteGpuMid),
-            (1024, 256)
-        );
-
-        let arc = make_hw(BackendKind::Vulkan, "Intel Arc 140T", 0, 16, 32, 22, true);
-        assert_eq!(
-            classify_hardware(&arc, BackendKind::Vulkan),
-            HardwareClass::UnifiedMemoryIgpu
-        );
-        assert_eq!(
-            default_batch_for_hardware(HardwareClass::UnifiedMemoryIgpu),
-            (1024, 256)
-        );
-
-        let amd780m = make_hw(BackendKind::Vulkan, "AMD Radeon 780M", 0, 16, 32, 22, true);
-        assert_eq!(
-            classify_hardware(&amd780m, BackendKind::Vulkan),
-            HardwareClass::UnifiedMemoryIgpu
-        );
-
-        let cpu = make_hw(BackendKind::Cpu, "", 0, 0, 16, 10, false);
-        assert_eq!(
-            classify_hardware(&cpu, BackendKind::Cpu),
-            HardwareClass::CpuOnly
-        );
-        assert_eq!(default_batch_for_hardware(HardwareClass::CpuOnly), (512, 128));
-    }
-
-    #[test]
-    fn detects_swa_architectures() {
-        assert!(is_swa_architecture("gemma2"));
-        assert!(is_swa_architecture("gemma3"));
-        assert!(is_swa_architecture("Gemma4"));
-        assert!(is_swa_architecture("gemma3n"));
-        assert!(is_swa_architecture("cohere2"));
-        assert!(is_swa_architecture("smollm3"));
-        assert!(!is_swa_architecture("qwen3"));
-        assert!(!is_swa_architecture("qwen3moe"));
-        assert!(!is_swa_architecture("llama"));
-    }
-
-    #[test]
-    fn resolves_studio_acceleration_across_hardware_and_models() {
-        let arc = make_hw(BackendKind::Vulkan, "Intel Arc 140T", 0, 18, 32, 22, true);
-        let rtx4090 = make_hw(BackendKind::Cuda, "RTX 4090", 24, 32, 64, 48, false);
-        let rtx4060 = make_hw(BackendKind::Cuda, "RTX 4060", 8, 8, 16, 12, false);
-        let cpu = make_hw(BackendKind::Cpu, "", 0, 0, 16, 10, false);
-
-        // Z-Image-Turbo (6 steps, non-VL LLM) on Arc UMA: NO easycache, te=cpu, no tiling at 768x768.
-        let z_arc = resolve_studio_acceleration(
-            Some(&arc),
-            "z-image-turbo",
-            true,
-            false,
-            6_500 * 1024 * 1024,
-            768,
-            768,
-            6,
-        );
-        assert_eq!(z_arc.cache_mode, StudioCacheMode::None);
-        assert_eq!(z_arc.placement, StudioPlacementMode::TextEncoderCpu);
-        assert!(!z_arc.vae_tiling);
-
-        // Qwen-Image-2.1 (8 steps, VL encoder) on Arc UMA: EasyCache ON, keep VL on GPU (AllGpu), no tiling at 768x1024.
-        let q_arc = resolve_studio_acceleration(
-            Some(&arc),
-            "qwen-image-2.1",
-            true,
-            true,
-            10 * GIB,
-            768,
-            1024,
-            8,
-        );
-        assert_eq!(q_arc.cache_mode, StudioCacheMode::EasyCache);
-        assert_eq!(q_arc.placement, StudioPlacementMode::AllGpu);
-        assert!(!q_arc.vae_tiling);
-        assert_eq!(q_arc.model_args, None);
-
-        // Large 1MP+ SDXL on RTX 4060 8GB: UCache + vae_tiling ON.
-        let sdxl_4060 = resolve_studio_acceleration(
-            Some(&rtx4060),
-            "sdxl",
-            false,
-            false,
-            6 * GIB,
-            1024,
-            1024,
-            20,
-        );
-        assert_eq!(sdxl_4060.cache_mode, StudioCacheMode::UCache);
-        assert_eq!(sdxl_4060.placement, StudioPlacementMode::AllGpu);
-        assert!(sdxl_4060.vae_tiling);
-
-        // Qwen-Image on RTX 4090: AllGpu + EasyCache + no tiling at 768x1024.
-        let q_4090 = resolve_studio_acceleration(
-            Some(&rtx4090),
-            "qwen-image-2.1",
-            true,
-            true,
-            10 * GIB,
-            768,
-            1024,
-            20,
-        );
-        assert_eq!(q_4090.cache_mode, StudioCacheMode::EasyCache);
-        assert_eq!(q_4090.placement, StudioPlacementMode::AllGpu);
-        assert!(!q_4090.vae_tiling);
-
-        // Qwen-Image-2.1 on Arc UMA: keep vae_tiling OFF up to 1024x1024 even under tight safe GPU headroom
-        // to avoid the BF16 VAE tiled horizontal stripe artifact under Vulkan.
-        let q_arc_1024 = resolve_studio_acceleration(
-            Some(&arc),
-            "qwen-image-2.1",
-            true,
-            true,
-            10 * GIB,
-            1024,
-            1024,
-            4,
-        );
-        assert_eq!(q_arc_1024.cache_mode, StudioCacheMode::None);
-        assert!(!q_arc_1024.vae_tiling);
-
-        // Oversized model on Arc: FullOffloadToCpu + vae_tiling.
-        let big_arc = resolve_studio_acceleration(
-            Some(&arc),
-            "qwen-image-edit",
-            true,
-            true,
-            18 * GIB,
-            768,
-            768,
-            20,
-        );
-        assert_eq!(big_arc.placement, StudioPlacementMode::FullOffloadToCpu);
-        assert!(big_arc.vae_tiling);
-
-        // CPU-only: no cache_mode, full offload when LLM encoder present.
-        let cpu_plan = resolve_studio_acceleration(
-            Some(&cpu),
-            "qwen-image-2.1",
-            true,
-            true,
-            10 * GIB,
-            512,
-            512,
-            8,
-        );
-        assert_eq!(cpu_plan.cache_mode, StudioCacheMode::None);
-        assert_eq!(cpu_plan.placement, StudioPlacementMode::FullOffloadToCpu);
-    }
-}
+#[path = "acceleration_tests.rs"]
+mod tests;

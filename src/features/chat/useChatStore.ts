@@ -248,6 +248,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       modelId: null,
       metrics: null,
       attachments: safeImages,
+      citations: [],
       createdAt: Date.now(),
     };
     set((s) => ({

@@ -104,6 +104,14 @@ impl Store {
             .filter(|s| !s.is_empty())
     }
 
+    pub fn get_download_mirror(&self) -> openloom_core::MirrorId {
+        self.get_setting("default_mirror")
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or(openloom_core::MirrorId::HuggingFace)
+    }
+
     pub fn get_download_concurrency(&self) -> usize {
         self.get_setting("download_concurrency")
             .ok()
