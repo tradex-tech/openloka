@@ -344,6 +344,7 @@ pub fn run() {
             commands::runtime::start_model,
             commands::runtime::stop_model,
             commands::runtime::get_runtime_status,
+            commands::runtime::get_compute_lanes_snapshot,
             commands::runtime::get_engine_logs,
             commands::runtime::run_quick_benchmark,
             commands::runtime::list_compatible_drafters,

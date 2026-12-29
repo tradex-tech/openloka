@@ -116,8 +116,8 @@ Never. OpenLoka is **100% local-first with zero telemetry**. All conversations, 
 
 Download the latest installer from **[GitHub Releases](https://github.com/tradex-tech/openloka/releases)**:
 
-- `OpenLoka_0.5.0_x64-setup.exe` (NSIS installer, recommended)
-- `OpenLoka_0.5.0_x64_en-US.msi` (MSI enterprise installer)
+- `OpenLoka_0.5.1_x64-setup.exe` (NSIS installer, recommended)
+- `OpenLoka_0.5.1_x64_en-US.msi` (MSI enterprise installer)
 
 ### First Run (3 Steps)
 
@@ -190,6 +190,7 @@ openloka/
 | **v0.2.5 – v0.3.0** *(Released)* | **Pro Studio Toolbox P1–P3** (offline `PP-OCRv4` OCR, `YuNet + GFPGAN v1.4` Face Restore, AI Seamless Text Replace & Retouch Presets), **AI Video Workbench** (`Wan 2.2 / Wan 2.1` T2V/I2V, LMArena Video rankings & frame extraction), **VLM (`mmproj`) multimodal chat**, and **sandboxed stdio MCP client** |
 | **v0.4.0 – v0.4.3** *(Released)* | **Foundation vNext**, **Model Trust & Security Shield** (secure-by-default 5-layer defense), **4-Step Lightning LoRA 1-Click Accelerator Packs** (up to `6.72x` faster), **Serial Multi-Model Benchmark Arena & Zero-PII Anonymous Hardware Scorecard** (960px SVG / 2x PNG / Markdown / JSON), and **real-hardware verified `Wan 2.2 A14B` UMA disk streaming + dual-expert 4-step LoRA + RIFE ONNX `.mp4`** |
 | **v0.5.0** *(Released)* | **Commercial 3-Tier Zero-VRAM Offline Project Knowledge Base RAG** (100% `Apache-2.0` `Granite-97M-R2 + mMARCO-mMiniLMv2` `CpuPcore` `< 150 ms` hybrid rerank, PDF tables + scanned PDF offline OCR, Excel `calamine` header preservation, Word `.docx`, 4-step Agentic KB verification tools, Strict Grounding abstention, clickable parent-block previews, Gateway `POST /v1/embeddings`), **UMA Full-GPU Direct Breakthrough** (`--load-mode none --moe-cache-fit`, `5.9x` prefill & `+63%` decode on `Gemma-4-26B`), **`sd.cpp` `TaylorSeer` (`30.85 dB`) + sub-second hot cancel**, **4 SHA-256 LLM Speculative Drafter Packs + 5s Empirical Speedup Gate**, and unified 3-lane `ResourceGovernor` architecture |
+| **v0.5.1** *(Released)* | **Precision Desktop Instrument Upgrade**: Topbar 48px **3-Lane Compute Readout & Popover** (live `GPU / P-Core / NVMe` telemetry, `rag_query`/`rag_ingest` latency in `ms`, KV prefix pool stats & inline release), left-aligned **Hardware-Aware Chat Workbench Sheet** (1-click model launch, 0-model 3-step checklist, compact running strip, zero AI-slop empty states), and responsive `1200px` titlebar spacing |
 | **v0.6.0** *(Planned)* | Formal macOS (Apple Silicon Metal / MLX) and Linux installer builds, plus async cross-layer prefetching research for ultra-large (`> Physical RAM`) sparse MoE |
 
 ---

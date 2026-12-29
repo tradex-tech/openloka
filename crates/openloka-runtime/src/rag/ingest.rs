@@ -184,7 +184,11 @@ impl RagService {
 
             let _lease = self
                 .governor
-                .acquire_aux_cpu(WorkloadKind::OnnxAuxCpu)
+                .acquire_aux_cpu_named(
+                    WorkloadKind::OnnxAuxCpu,
+                    "rag_ingest",
+                    Some(Arc::clone(&sink)),
+                )
                 .await;
             let mut all_f16_blobs: Vec<Vec<u8>> = Vec::with_capacity(all_embed_inputs.len());
             for (b_idx, batch) in all_embed_inputs.chunks(EMBED_INDEX_BATCH_SIZE).enumerate() {

@@ -116,8 +116,8 @@ OpenLoka 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 前往 **[GitHub Releases](https://github.com/tradex-tech/openloka/releases)** 下載最新版本：
 
-- `OpenLoka_0.5.0_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
-- `OpenLoka_0.5.0_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
+- `OpenLoka_0.5.1_x64-setup.exe`（NSIS 安裝檔，推薦一般使用者）
+- `OpenLoka_0.5.1_x64_en-US.msi`（MSI 安裝檔，適合企業環境部署）
 
 ### 三步驟快速上手
 
@@ -190,6 +190,7 @@ openloka/
 | **v0.2.5 – v0.3.0**（已發布） | **Pro Studio Toolbox P1–P3**（離線 `PP-OCRv4` OCR、`YuNet + GFPGAN v1.4` 人像修復、AI 無痕改字與精修預設）、**AI 影片工坊**（`Wan 2.2 / Wan 2.1` T2V／I2V、LMArena Video 排行與影格擷取）、**VLM (`mmproj`) 多模態看圖對話**與 **Stdio MCP Client 沙盒** |
 | **v0.4.0 – v0.4.3**（已發布） | **Foundation vNext**、**Model Trust & Security Shield**（預設最嚴格 5 層本機安全防護）、**4-Step Lightning LoRA 一鍵加速包**（最高 `6.72×` 提速）、**單機串行多模型對比評測 Arena & 零隱私匿名硬體跑分卡**（960px SVG / 2× PNG / Markdown / JSON）與 **實機驗證 `Wan 2.2 A14B` UMA 磁碟串流 + 雙專家 4 步 LoRA + RIFE ONNX `.mp4`** |
 | **v0.5.0**（已發布） | **商用級三軌零顯存爭搶離線專案知識庫 RAG**（100% `Apache-2.0` `Granite-97M-R2 + mMARCO-mMiniLMv2` `CpuPcore` `< 150 ms` 混合精排、PDF 表格 + 掃描件自動離線 OCR、Excel `calamine` 凍結表頭、Word `.docx`、Agentic 4 步查證、嚴謹防幻覺拒答、母區塊溯源預覽、Gateway `POST /v1/embeddings`）、**UMA 全 GPU 直讀突破**（`--load-mode none --moe-cache-fit`，`Gemma-4-26B` Prefill `5.9×`、Decode `+63%`）、**`sd.cpp` `TaylorSeer`（`30.85 dB`）+ 秒級保活中斷**、**4 套 SHA-256 LLM 投機加速包 + 5 秒實測守門員**與統一三通道 `ResourceGovernor` 架構清創 |
+| **v0.5.1**（已發布） | **精密桌面儀器風升級**：頂部 48px **三通道算力讀數器與儀表 Popover**（真實 `GPU / P-Core / NVMe` 遙測、`rag_query`/`rag_ingest` 毫秒紀錄、KV 前綴快取統計與原地 `[釋放]`）、左對齊 **本機算力工作台清單**（一鍵載入模型、0 模型 3 步初始化檢查清單、運行中精簡單行規格條、徹底移除置中星星與廣告大卡片）與 `1200px` 標題列響應式間距優化 |
 | **v0.6.0**（長期規劃） | macOS（Apple Silicon Metal / MLX）與 Linux 正式安裝包建置、超界稀疏 MoE（`> 實體 RAM`）非同步跨層預取研究 |
 
 ---

@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, Sparkles, Zap } from "lucide-react";
-import { Button } from "@/core/components/Button";
+import { ArrowDown } from "lucide-react";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type { ChatImageAttachment } from "@/core/types/ipc";
 import { useMcpStore } from "@/features/mcp/useMcpStore";
-import { OnboardingBanner } from "@/features/onboarding/OnboardingBanner";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
 import {
   ChatComposer,
@@ -19,6 +17,7 @@ import { CitationPreviewModal } from "./rag/CitationPreviewModal";
 import { ProjectKnowledgeDrawer } from "./rag/ProjectKnowledgeDrawer";
 import { useProjectRagStore } from "./rag/useProjectRagStore";
 import { useChatStore } from "./useChatStore";
+import { ChatWorkbenchSheet } from "./workbench/ChatWorkbenchSheet";
 
 interface ChatPageProps {
   sidebarOpen: boolean;
@@ -300,35 +299,13 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
           className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6"
         >
           <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5">
-            {onNavigate && <OnboardingBanner onNavigate={onNavigate} />}
-
             {messages.length === 0 && !streamingRequestId ? (
-              <div className="flex flex-col items-center justify-center py-16 text-center sm:py-24">
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs">
-                  <Sparkles className="h-5 w-5 text-[var(--accent)]" />
-                </div>
-                <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-                  {isRunning
-                    ? (runtimeStatus.activeModelName ?? t("chat.emptyReadyTitle"))
-                    : t("chat.emptyIdleTitle")}
-                </h1>
-                <p className="mt-2 max-w-md text-sm text-[var(--text-muted)]">
-                  {isRunning ? t("chat.emptyReadyDesc") : t("chat.noModelBanner")}
-                </p>
-                {!isRunning && (
-                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                    <Button variant="primary" size="sm" onClick={onOpenLauncher}>
-                      <Zap className="h-3.5 w-3.5" />
-                      {t("chat.openLauncherBtn")}
-                    </Button>
-                    {onNavigate && (
-                      <Button size="sm" onClick={() => onNavigate("models")}>
-                        {t("chat.onboardingActionModel")}
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
+              <ChatWorkbenchSheet
+                ragReadyDocCount={ragReadyDocCount}
+                onOpenKnowledgeDrawer={() => setShowKnowledgeDrawer(true)}
+                onOpenLauncher={onOpenLauncher}
+                onNavigate={onNavigate}
+              />
             ) : (
               messages.map((m, idx) => (
                 <MessageBubble

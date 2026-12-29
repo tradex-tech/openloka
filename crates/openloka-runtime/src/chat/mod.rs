@@ -248,13 +248,14 @@ impl ChatService {
         // 3-Tier Commercial Project Knowledge Base resolution (`AuxCpuPcore`, 0 GPU eviction).
         let rag_plan = if let Some(ref rag_svc) = rag {
             rag_svc
-                .prepare_chat_turn(
+                .prepare_chat_turn_with_sink(
                     &store,
                     conv.project_id.as_deref(),
                     &user_content,
                     thinking_budget,
                     context_length,
                     avg_prefill_tps,
+                    Some(Arc::clone(&sink)),
                 )
                 .await
                 .unwrap_or(RagTurnPlan::NoKnowledgeBase)

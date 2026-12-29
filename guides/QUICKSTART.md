@@ -6,8 +6,8 @@ Get OpenLoka running on Windows 10/11 (x64) in under 5 minutes.
 
 Download the latest release from **[GitHub Releases](https://github.com/tradex-tech/openloka/releases)**:
 
-- **NSIS Installer (recommended)**: `OpenLoka_0.5.0_x64-setup.exe`
-- **Enterprise MSI Installer**: `OpenLoka_0.5.0_x64_en-US.msi`
+- **NSIS Installer (recommended)**: `OpenLoka_0.5.1_x64-setup.exe`
+- **Enterprise MSI Installer**: `OpenLoka_0.5.1_x64_en-US.msi`
 
 OpenLoka keeps its desktop shell lightweight by decoupling the `llama.cpp` inference binary from the installer.
 

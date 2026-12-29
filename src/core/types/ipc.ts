@@ -19,6 +19,7 @@ export type { BenchmarkResult } from "./generated/BenchmarkResult";
 export type { BrainRole } from "./generated/BrainRole";
 export type { ChatImageAttachment } from "./generated/ChatImageAttachment";
 export type { ChatMetrics } from "./generated/ChatMetrics";
+export type { ComputeLanesSnapshot } from "./generated/ComputeLanesSnapshot";
 export type { Conversation } from "./generated/Conversation";
 export type { DirectorySourceType } from "./generated/DirectorySourceType";
 export type { DownloadStatus } from "./generated/DownloadStatus";

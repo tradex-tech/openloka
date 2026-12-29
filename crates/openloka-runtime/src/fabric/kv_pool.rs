@@ -44,6 +44,25 @@ pub fn slot_filename_for(conversation_id: &str, model_id: &str) -> String {
 pub struct KvCachePool;
 
 impl KvCachePool {
+    /// Returns `(entry_count, total_size_bytes)` across persisted KV prefix snapshots.
+    pub fn stats(store: &Store) -> (u32, u64) {
+        store
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM kv_slot_entries",
+                    [],
+                    |row| {
+                        Ok((
+                            row.get::<_, i64>(0)?.max(0) as u32,
+                            row.get::<_, i64>(1)?.max(0) as u64,
+                        ))
+                    },
+                )
+                .map_err(|e| openloka_core::AppError::Database(e.to_string()))
+            })
+            .unwrap_or((0, 0))
+    }
+
     /// Attempts to restore slot 0 KV state if `prefix_hash` matches and the file exists.
     pub async fn try_restore(
         store: &Store,

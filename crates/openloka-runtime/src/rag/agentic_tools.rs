@@ -139,6 +139,7 @@ pub async fn execute_builtin_kb_tool(
                             token_budget: 2_800,
                             max_parents: 4,
                             strict_grounding: false,
+                            sink: None,
                         },
                     )
                     .await
@@ -173,6 +174,7 @@ pub async fn execute_builtin_kb_tool(
                             token_budget: 2_800,
                             max_parents: 4,
                             strict_grounding: false,
+                            sink: None,
                         },
                     )
                     .await

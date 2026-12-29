@@ -1,5 +1,6 @@
 import type {
   BackendKind,
+  ComputeLanesSnapshot,
   DraftPairCandidate,
   DualBrainConfig,
   EngineKind,
@@ -52,6 +53,11 @@ export const systemClient = {
   },
   getDualBrainConfig(): Promise<DualBrainConfig> {
     return callIpc<DualBrainConfig>("get_dual_brain_config");
+  },
+  getComputeLanesSnapshot(forceRefresh = false): Promise<ComputeLanesSnapshot> {
+    return callIpc<ComputeLanesSnapshot>("get_compute_lanes_snapshot", {
+      forceRefresh,
+    });
   },
   setDualBrainConfig(config: DualBrainConfig): Promise<void> {
     return callIpc<void>("set_dual_brain_config", { config });

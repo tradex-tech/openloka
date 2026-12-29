@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
+**Precision Desktop Instrument Upgrade: Topbar 3-Lane Compute Readout & Popover, Left-Aligned Hardware-Aware Chat Workbench Sheet**.
+
+### Added
+- **Topbar 3-Lane Compute Readout & Popover (`ComputeLanesControl`)**:
+  - Replaced the single topbar status pill with a recessed precision readout showing live primary GPU, P-Core auxiliary, and NVMe tiered compute lanes (`Idle · Arc 140T | GPU · P · NVMe`) — monochrome when idle, semantic signal colors only when active.
+  - Clicking opens a crisp `352px` diagnostic popover backed by `ComputeLanesSnapshot` (`get_compute_lanes_snapshot`), real-time `ResourceGovernor::acquire_aux_cpu_named` telemetry (`runtime://lanes-changed` with last P-Core task latency in `ms` for `rag_query` / `rag_ingest`), `KvCachePool::stats()`, live RAM segmented bar, and inline GPU **Release** controls.
+- **Left-Aligned Hardware-Aware Chat Workbench Sheet (`ChatWorkbenchSheet`)**:
+  - Replaced the centered `<Sparkles />` empty state and `OnboardingBanner` with a calm, hairline-divided workbench sheet featuring a real hardware spec strip (`GPU · RAM · P-Core · Direct Budget`) and automatic 3-state routing:
+    - **Ready Models (Idle)**: 1-click原地 model launch (`[Load]`), parameter tuning shortcut, Project Knowledge Base entry, and zero-copy external model scan.
+    - **First-Run Checklist (0 Models)**: 3-step engine check, zero-copy Ollama/LM Studio scan, and budget-matched model spec guidance.
+    - **Active Session Strip (Running)**: Compact single-row status strip (`model · placement · backend · CTX · KB docs`) keeping the chat canvas uncluttered.
+- **Trilingual Precision Copy (`zh-TW` / `zh-CN` / `en-US`)**: Added calm, factual `lanes.*` and `workbench.*` localization keys with zero emojis and zero hype language.
+
+### Fixed
+- **1200px Default Titlebar Breathing Room**: Tightened center nav padding and readout width and set the topbar version badge to `xl:inline-flex` so brand, navigation pills, and the 3-lane readout never overlap at the default `1200px` window width.
+- **Popover Opacity & Metadata Deduplication**: Removed fade-in animation from the compute lanes popover so it renders instantaneously opaque with zero bleed-through, and deduplicated the `MoE` tag next to model architecture metadata.
+
 ## [0.5.0] - 2026-12-29
 
 **Official Rebrand to OpenLoka (`openloka`), Commercial 3-Tier Zero-VRAM-Contention Offline Project Knowledge Base (RAG), UMA Full-GPU Direct Breakthrough (`5.9x` Prefill / `+63%` Decode), `sd.cpp` TaylorSeer + Sub-Second Hot Cancel, 1-Click LLM Speculative Drafter Packs & Unified 3-Lane ResourceGovernor**.

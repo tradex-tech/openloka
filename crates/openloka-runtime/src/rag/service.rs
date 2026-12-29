@@ -29,6 +29,7 @@ pub struct HybridSearchParams<'a> {
     pub token_budget: u32,
     pub max_parents: usize,
     pub strict_grounding: bool,
+    pub sink: Option<Arc<dyn EventSink>>,
 }
 
 #[derive(Debug, Clone)]
@@ -109,7 +110,7 @@ impl RagService {
     ) -> Result<RagSelectionOutcome, AppError> {
         let _lease = self
             .governor
-            .acquire_aux_cpu(WorkloadKind::OnnxAuxCpu)
+            .acquire_aux_cpu_named(WorkloadKind::OnnxAuxCpu, "rag_query", params.sink.clone())
             .await;
         let q_owned = params.query.to_string();
         let mut q_vecs = tokio::task::spawn_blocking(move || embed_texts_cpu_pcore(&[q_owned]))
@@ -214,6 +215,30 @@ impl RagService {
         context_length: u32,
         avg_prefill_tps: Option<f64>,
     ) -> Result<RagTurnPlan, AppError> {
+        self.prepare_chat_turn_with_sink(
+            store,
+            project_id,
+            user_query,
+            thinking_budget,
+            context_length,
+            avg_prefill_tps,
+            None,
+        )
+        .await
+    }
+
+    /// Variant of `prepare_chat_turn` emitting `runtime://lanes-changed` telemetry via `sink`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn prepare_chat_turn_with_sink(
+        &self,
+        store: &Store,
+        project_id: Option<&str>,
+        user_query: &str,
+        thinking_budget: ThinkingBudget,
+        context_length: u32,
+        avg_prefill_tps: Option<f64>,
+        sink: Option<Arc<dyn EventSink>>,
+    ) -> Result<RagTurnPlan, AppError> {
         let Some(pid) = project_id.filter(|s| !s.trim().is_empty()) else {
             return Ok(RagTurnPlan::NoKnowledgeBase);
         };
@@ -258,6 +283,7 @@ impl RagService {
                     token_budget,
                     max_parents: DEFAULT_MAX_PARENT_CITATIONS,
                     strict_grounding: summary.strict_grounding && !enable_tools,
+                    sink,
                 },
             )
             .await?;

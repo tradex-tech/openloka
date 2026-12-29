@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use serde_json::json;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::events::EventSink;
@@ -59,6 +60,37 @@ pub struct GpuLeaseGuard {
 /// RAII lease serializing 6-P-Core `AuxCpuPcore` ONNX workloads without touching `GpuExclusive`.
 pub struct AuxCpuLeaseGuard {
     _guard: OwnedMutexGuard<()>,
+    started_at: Instant,
+    task_name: Option<String>,
+    aux_active_count: Arc<AtomicUsize>,
+    aux_active_task: Arc<std::sync::Mutex<Option<String>>>,
+    last_aux_record: Arc<std::sync::Mutex<Option<(String, u64)>>>,
+    sink: Option<Arc<dyn EventSink>>,
+}
+
+impl Drop for AuxCpuLeaseGuard {
+    fn drop(&mut self) {
+        let elapsed_ms = self.started_at.elapsed().as_millis() as u64;
+        self.aux_active_count.fetch_sub(1, Ordering::SeqCst);
+        if let Ok(mut g) = self.aux_active_task.lock() {
+            *g = None;
+        }
+        if let Some(ref task) = self.task_name {
+            if let Ok(mut g) = self.last_aux_record.lock() {
+                *g = Some((task.clone(), elapsed_ms));
+            }
+        }
+        if let Some(ref sink) = self.sink {
+            sink.emit_json(
+                "runtime://lanes-changed",
+                json!({
+                    "reason": "aux_done",
+                    "task": self.task_name,
+                    "elapsedMs": elapsed_ms,
+                }),
+            );
+        }
+    }
 }
 
 /// Lean unified coordinator for heavy GPU mutual exclusion, graceful eviction,
@@ -67,6 +99,9 @@ pub struct AuxCpuLeaseGuard {
 pub struct ResourceGovernor {
     gpu_lock: Arc<Mutex<()>>,
     aux_cpu_lock: Arc<Mutex<()>>,
+    aux_active_count: Arc<AtomicUsize>,
+    aux_active_task: Arc<std::sync::Mutex<Option<String>>>,
+    last_aux_record: Arc<std::sync::Mutex<Option<(String, u64)>>>,
     evictors: Arc<Mutex<HashMap<WorkloadKind, EvictCallback>>>,
     idle_checks: Arc<Mutex<Vec<(WorkloadKind, IdleCheckCallback)>>>,
     active_gpu_holder: Arc<Mutex<Option<WorkloadKind>>>,
@@ -136,8 +171,53 @@ impl ResourceGovernor {
     /// Acquires the zero-VRAM-contention `AuxCpuPcore` lane (6 P-Cores), preventing CPU thread
     /// oversubscription across concurrent ONNX jobs while keeping `GpuExclusive` 100% untouched.
     pub async fn acquire_aux_cpu(&self, _requester: WorkloadKind) -> AuxCpuLeaseGuard {
+        self.acquire_aux_inner(None, None).await
+    }
+
+    /// Named variant recording elapsed latency and emitting `runtime://lanes-changed`.
+    pub async fn acquire_aux_cpu_named(
+        &self,
+        _requester: WorkloadKind,
+        task_name: &'static str,
+        sink: Option<Arc<dyn EventSink>>,
+    ) -> AuxCpuLeaseGuard {
+        self.acquire_aux_inner(Some(task_name.to_string()), sink)
+            .await
+    }
+
+    async fn acquire_aux_inner(
+        &self,
+        task_name: Option<String>,
+        sink: Option<Arc<dyn EventSink>>,
+    ) -> AuxCpuLeaseGuard {
         let guard = Arc::clone(&self.aux_cpu_lock).lock_owned().await;
-        AuxCpuLeaseGuard { _guard: guard }
+        self.aux_active_count.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut g) = self.aux_active_task.lock() {
+            *g = task_name.clone();
+        }
+        if let Some(ref s) = sink {
+            s.emit_json(
+                "runtime://lanes-changed",
+                json!({ "reason": "aux_start", "task": task_name }),
+            );
+        }
+        AuxCpuLeaseGuard {
+            _guard: guard,
+            started_at: Instant::now(),
+            task_name,
+            aux_active_count: Arc::clone(&self.aux_active_count),
+            aux_active_task: Arc::clone(&self.aux_active_task),
+            last_aux_record: Arc::clone(&self.last_aux_record),
+            sink,
+        }
+    }
+
+    /// Returns `(is_active, active_task, last_record)` for the `AuxCpuPcore` lane.
+    pub fn aux_telemetry(&self) -> (bool, Option<String>, Option<(String, u64)>) {
+        let active = self.aux_active_count.load(Ordering::SeqCst) > 0;
+        let active_task = self.aux_active_task.lock().ok().and_then(|g| g.clone());
+        let last = self.last_aux_record.lock().ok().and_then(|g| g.clone());
+        (active, active_task, last)
     }
 
     /// Evicts every registered subsystem (GPU and lightweight pools) and clears GPU ownership.
@@ -300,5 +380,25 @@ mod tests {
         let reaped = gov.run_idle_sweep(sink).await;
         assert_eq!(reaped, 2);
         assert_eq!(gov.active_gpu_holder().await, None);
+    }
+
+    #[tokio::test]
+    async fn aux_cpu_named_tracks_telemetry_and_emits_events() {
+        let gov = ResourceGovernor::new();
+        let rec = crate::events::RecordingEventSink::new();
+        let sink: Arc<dyn EventSink> = Arc::new(rec.clone());
+        {
+            let _guard = gov
+                .acquire_aux_cpu_named(WorkloadKind::OnnxAuxCpu, "rag_query", Some(sink))
+                .await;
+            let (active, task, _) = gov.aux_telemetry();
+            assert!(active);
+            assert_eq!(task.as_deref(), Some("rag_query"));
+        }
+        let (active, task, last) = gov.aux_telemetry();
+        assert!(!active);
+        assert_eq!(task, None);
+        assert_eq!(last.as_ref().map(|(t, _)| t.as_str()), Some("rag_query"));
+        assert_eq!(rec.events_named("runtime://lanes-changed").len(), 2);
     }
 }

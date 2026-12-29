@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  ChevronDown,
   Copy,
   Minus,
   Moon,
@@ -18,6 +17,7 @@ import { APP_VERSION } from "@/core/version";
 import { OomFallbackToast } from "@/features/runtime/OomFallbackToast";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
 import { useAppStore } from "@/features/settings/useAppStore";
+import { ComputeLanesControl } from "./ComputeLanesControl";
 import { PRIMARY_NAV_ITEMS, type NavId } from "./navRegistry";
 
 interface AppLayoutProps {
@@ -45,7 +45,6 @@ export function AppLayout({
   const runtimeStatus = useRuntimeStore((s) => s.status);
   const studioStatus = useRuntimeStore((s) => s.studioStatus);
   const refreshStudioStatus = useRuntimeStore((s) => s.refreshStudioStatus);
-  const unloadStudioRuntime = useRuntimeStore((s) => s.unloadStudioRuntime);
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
@@ -124,34 +123,7 @@ export function AppLayout({
 
   const ThemeIcon = isCurrentlyDark ? Sun : Moon;
   const themeTooltip = isCurrentlyDark ? t("shell.switchToLight") : t("shell.switchToDark");
-  const isRunning = runtimeStatus.state === "running";
-  const isBusy =
-    runtimeStatus.state === "starting" || runtimeStatus.state === "falling_back";
-  const isStudioResident = !isRunning && !isBusy && studioStatus.active;
-
-  const statusDotClass = isRunning
-    ? "bg-emerald-500"
-    : isBusy || studioStatus.busy
-      ? "bg-amber-500 animate-pulse"
-      : isStudioResident
-        ? "bg-sky-500"
-        : runtimeStatus.state === "error"
-          ? "bg-red-500"
-          : "bg-slate-400";
-
-  const activePillText = isRunning || isBusy
-    ? `LLM · ${runtimeStatus.activeModelName ?? t(`planner.state.${runtimeStatus.state}`)}`
-    : isStudioResident
-      ? `Studio · ${studioStatus.modelName ?? "sd-server"}`
-      : t(`planner.state.${runtimeStatus.state}`);
-
-  const studioIdleHint =
-    isStudioResident && studioStatus.idleSecondsRemaining !== null
-      ? t("shell.studioIdleTooltip", {
-          mins: Math.floor(Number(studioStatus.idleSecondsRemaining) / 60),
-          secs: String(Number(studioStatus.idleSecondsRemaining) % 60).padStart(2, "0"),
-        })
-      : t("shell.openRuntimeDrawer");
+  void runtimeStatus;
 
   return (
     <div
@@ -165,7 +137,7 @@ export function AppLayout({
         className="flex h-12 shrink-0 select-none items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-3"
       >
         {/* Left: Chat sidebar toggle + Brand (single occurrence in window) */}
-        <div data-tauri-drag-region className="flex min-w-0 items-center gap-2">
+        <div data-tauri-drag-region className="flex shrink-0 items-center gap-2">
           {(activeNav === "chat" || activeNav === "studio" || activeNav === "benchmark") && (
             <button
               type="button"
@@ -190,7 +162,7 @@ export function AppLayout({
             <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
               {t("app.name")}
             </span>
-            <span className="hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--text-muted)] sm:inline-flex">
+            <span className="hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--text-muted)] xl:inline-flex">
               v{APP_VERSION}
             </span>
           </button>
@@ -200,7 +172,7 @@ export function AppLayout({
         <div data-tauri-drag-region className="flex flex-1 items-center justify-center px-2">
           <nav
             aria-label={t("app.name")}
-            className="flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5"
+            className="flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5"
           >
             {PRIMARY_NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
               const active = activeNav === id;
@@ -209,7 +181,7 @@ export function AppLayout({
                   key={id}
                   type="button"
                   onClick={() => onSelectNav(id)}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
                     active
                       ? "bg-[var(--cta)] text-[var(--on-cta)] shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -223,40 +195,13 @@ export function AppLayout({
           </nav>
         </div>
 
-        {/* Right: Active Model Pill + Theme + Settings + Native-Feel Window Controls */}
+        {/* Right: 3-Lane Compute Readout + Theme + Settings + Native-Feel Window Controls */}
         <div data-tauri-drag-region className="flex h-full shrink-0 items-center">
           <div data-tauri-drag-region className="flex items-center gap-1 pr-1.5">
-            <div
-              className={`inline-flex max-w-[240px] items-center rounded-full border text-xs font-medium whitespace-nowrap transition ${
-                isRunning
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-[var(--text-primary)]"
-                  : isStudioResident
-                    ? "border-sky-500/30 bg-sky-500/10 text-[var(--text-primary)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)]"
-              }`}
-            >
-              <button
-                type="button"
-                onClick={onOpenLauncher}
-                title={isStudioResident ? studioIdleHint : t("shell.openRuntimeDrawer")}
-                className="inline-flex min-w-0 items-center gap-2 rounded-full px-2.5 py-1 hover:opacity-85 cursor-pointer"
-              >
-                <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`} />
-                <span className="truncate">{activePillText}</span>
-                {!isStudioResident && <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />}
-              </button>
-              {isStudioResident && !studioStatus.busy && (
-                <button
-                  type="button"
-                  onClick={() => void unloadStudioRuntime()}
-                  title={t("shell.releaseGpu")}
-                  aria-label={t("shell.releaseGpu")}
-                  className="mr-1 rounded-full p-0.5 text-[var(--text-secondary)] transition hover:bg-red-500/15 hover:text-red-500 cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </div>
+            <ComputeLanesControl
+              onOpenLauncher={onOpenLauncher}
+              onOpenHardware={() => onSelectNav("hardware")}
+            />
 
             <button
               type="button"

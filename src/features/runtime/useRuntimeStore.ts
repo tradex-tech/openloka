@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type {
+  ComputeLanesSnapshot,
   LaunchPlan,
   PlanOverrides,
   RuntimeStatus,
@@ -38,6 +39,7 @@ const INITIAL_STUDIO_STATUS: StudioRuntimeStatus = {
 interface RuntimeStoreState {
   status: RuntimeStatus;
   studioStatus: StudioRuntimeStatus;
+  lanes: ComputeLanesSnapshot | null;
   selectedModelId: string;
   overrides: PlanOverrides;
   previewPlan: LaunchPlan | null;
@@ -50,6 +52,7 @@ interface RuntimeStoreState {
   setOverrides: (next: PlanOverrides) => void;
   refreshStatus: () => Promise<void>;
   refreshStudioStatus: () => Promise<void>;
+  refreshLanes: (forceRefresh?: boolean) => Promise<void>;
   unloadStudioRuntime: () => Promise<void>;
   recomputePlan: (modelId?: string, overrides?: PlanOverrides) => Promise<void>;
   startModel: (modelId?: string) => Promise<boolean>;
@@ -79,6 +82,7 @@ function errDetail(err: unknown): string | null {
 export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
   status: INITIAL_STATUS,
   studioStatus: INITIAL_STUDIO_STATUS,
+  lanes: null,
   selectedModelId: "",
   overrides: {},
   previewPlan: null,
@@ -117,6 +121,7 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
       // ignore on cold startup outside Tauri
     }
     void get().refreshStudioStatus();
+    void get().refreshLanes();
   },
 
   refreshStudioStatus: async () => {
@@ -128,10 +133,20 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
     }
   },
 
+  refreshLanes: async (forceRefresh = false) => {
+    try {
+      const lanes = await tauriClient.getComputeLanesSnapshot(forceRefresh);
+      set({ lanes });
+    } catch {
+      // ignore outside Tauri
+    }
+  },
+
   unloadStudioRuntime: async () => {
     try {
       await tauriClient.studioUnloadRuntime();
       set({ studioStatus: INITIAL_STUDIO_STATUS });
+      void get().refreshLanes();
     } catch {
       // ignore
     }
@@ -159,6 +174,7 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
     try {
       const status = await tauriClient.startModel(mid, get().overrides);
       set({ status, previewPlan: status.plan ?? get().previewPlan, errorDetail: null });
+      void get().refreshLanes();
       return true;
     } catch (err) {
       set({ error: errCodeOrMsg(err), errorDetail: errDetail(err) });
@@ -173,6 +189,7 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
     try {
       const status = await tauriClient.stopModel();
       set({ status });
+      void get().refreshLanes();
     } catch (err) {
       set({ error: errCodeOrMsg(err), errorDetail: errDetail(err) });
     }
@@ -183,17 +200,23 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
   initListeners: async () => {
     const un1 = await tauriClient.listen<RuntimeStatus>("runtime://status", (status) => {
       set({ status });
+      void get().refreshLanes();
     });
     const un2 = await tauriClient.listen<FallbackNotice>("runtime://fallback", (notice) => {
       set({ fallbackNotice: notice, previewPlan: notice.nextPlan });
     });
     const un3 = await tauriClient.onStudioRuntimeStatus((studioStatus) => {
       set({ studioStatus });
+      void get().refreshLanes();
+    });
+    const un4 = await tauriClient.listen("runtime://lanes-changed", () => {
+      void get().refreshLanes();
     });
     return () => {
       un1();
       un2();
       un3();
+      un4();
     };
   },
 }));
