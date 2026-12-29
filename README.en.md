@@ -1,11 +1,11 @@
 <p align="center">
-  <img alt="OpenLoom × Tradex CO., LTD. — Local-First, Zero-Telemetry Desktop AI Studio for Everyday Laptops" src="assets/brand/readme-banner.png" width="100%">
+  <img alt="OpenLoka × Tradex CO., LTD. — Local-First, Zero-Telemetry Desktop AI Studio for Everyday Laptops" src="assets/brand/readme-banner.png" width="100%">
 </p>
 
-<h1 align="center">OpenLoom</h1>
+<h1 align="center">OpenLoka</h1>
 
 <p align="center">
-  <b>OpenLoom × Tradex CO., LTD. (躍創科技股份有限公司)</b><br>
+  <b>OpenLoka × Tradex CO., LTD. (躍創科技股份有限公司)</b><br>
   <a href="README.md">繁體中文</a> | <a href="README.zh-CN.md">简体中文</a> | <strong>English</strong>
 </p>
 
@@ -20,11 +20,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/chat-dark.png">
-    <img alt="OpenLoom Windows local LLM chat studio with Light/Dark themes, project folders, Rust syntax highlighting, and live TTFT telemetry" src="assets/screenshots/chat-light.png" width="100%">
+    <img alt="OpenLoka Windows local LLM chat studio with Light/Dark themes, project folders, Rust syntax highlighting, and live TTFT telemetry" src="assets/screenshots/chat-light.png" width="100%">
   </picture>
 </p>
 
-OpenLoom is developed and open-sourced by **[Tradex CO., LTD. (躍創科技股份有限公司)](https://www.tradex-tech.com/)**. It runs **100% locally** with zero telemetry, zero hardware fingerprinting, and zero outbound hardware spec reporting.
+OpenLoka is developed and open-sourced by **[Tradex CO., LTD. (躍創科技股份有限公司)](https://www.tradex-tech.com/)**. It runs **100% locally** with zero telemetry, zero hardware fingerprinting, and zero outbound hardware spec reporting.
 
 ---
 
@@ -35,28 +35,28 @@ OpenLoom is developed and open-sourced by **[Tradex CO., LTD. (躍創科技股�
 ### Model Hub & Pre-Flight Fit (Repo-Grouped Aligned Table)
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/models-dark.png">
-  <img alt="OpenLoom GGUF model search and Pre-Flight Fit preview across HuggingFace and ModelScope with hardware fit scores" src="assets/screenshots/models-light.png" width="100%">
+  <img alt="OpenLoka GGUF model search and Pre-Flight Fit preview across HuggingFace and ModelScope with hardware fit scores" src="assets/screenshots/models-light.png" width="100%">
 </picture>
 
 ### Hardware & Engines (Symmetrical Live Telemetry & Quick Benchmark)
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hardware-dark.png">
-  <img alt="OpenLoom Intel Arc iGPU live VRAM monitoring, P-Core detection, and hot-pluggable llama.cpp engine manager" src="assets/screenshots/hardware-light.png" width="100%">
+  <img alt="OpenLoka Intel Arc iGPU live VRAM monitoring, P-Core detection, and hot-pluggable llama.cpp engine manager" src="assets/screenshots/hardware-light.png" width="100%">
 </picture>
 
 ### Local API Gateway (OpenAI + Anthropic Compatible)
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/gateway-dark.png">
-  <img alt="OpenLoom local OpenAI and Anthropic compatible API gateway with one-click configs for Cursor, OpenCode, CC Switch, and Claude Code" src="assets/screenshots/gateway-light.png" width="100%">
+  <img alt="OpenLoka local OpenAI and Anthropic compatible API gateway with one-click configs for Cursor, OpenCode, CC Switch, and Claude Code" src="assets/screenshots/gateway-light.png" width="100%">
 </picture>
 
 ---
 
-## Why OpenLoom?
+## Why OpenLoka?
 
-Running local LLMs on everyday laptops usually hits three walls: **misdetected iGPU memory, duplicated model storage, and cryptic CLI flags.** OpenLoom removes all of them automatically:
+Running local LLMs on everyday laptops usually hits three walls: **misdetected iGPU memory, duplicated model storage, and cryptic CLI flags.** OpenLoka removes all of them automatically:
 
-| Common Pain Point | Typical Local Tools | OpenLoom |
+| Common Pain Point | Typical Local Tools | OpenLoka |
 | :--- | :--- | :--- |
 | **iGPU / 26B–30B MoE crashes with OOM or runs slowly** | Misread WDDM shared memory limits, double-`mmap` thrash, or drop to slow `--cpu-moe` | Detects **Intel Arc iGPU & P-Cores**, unlocks **UMA Full-GPU Direct (`--load-mode none --moe-cache-fit`, `5.9x` faster prefill & `+63%` faster decode)**, and streams oversized MoE across 3 tiers |
 | **Local RAG evicts your LLM from VRAM & mangles tables** | Embedding/Reranker steals GPU VRAM; shattered spreadsheet headers cause hallucinated numbers | **CPU P-Core zero-VRAM two-stage hybrid retrieval + Cross-Encoder rerank (`< 150 ms`)**, header-preserving Excel/PDF chunks, automatic offline OCR on scanned PDFs, and Strict Grounding abstention |
@@ -72,7 +72,7 @@ Running local LLMs on everyday laptops usually hits three walls: **misdetected i
 | :--- | :--- |
 | **Auto-Tiering & Speed Engine**<br>Hardware-class tuning (`CUDA` / `Vulkan` / `UMA` / `CPU`), **UMA Full-GPU Direct (`--load-mode none --moe-cache-fit`, measured `5.9x` faster prefill at `281.5 t/s` & `+63%` faster decode at `14.18 t/s` on `Gemma-4-26B`)**, **`NVMe Stretch` (80B–120B sparse MoE 3-tier streaming)**, long-context asymmetric **`-ctk q8_0 -ctv iq4_nl`** KV cache, **4 SHA-256-pinned LLM Speculative Drafter Packs (guarded by a 5s Empirical Speedup Gate `>= 1.15x`)**, Windows Commit Guard, 15s `llama-bench` calibration, `ThinkingBudget`, and 8 GiB NVMe KV slot pool. | **Commercial 3-Tier Zero-VRAM Offline Project Knowledge Base (RAG)**<br>100% `Apache-2.0` dual ONNX engine (`IBM Granite-97M-Multilingual-R2` + `mMARCO-mMiniLMv2-L12` INT8) pinned to **CPU P-Cores (`+0.0 MiB` GPU VRAM contention — resident 26B LLM stays 100% hot)**; pure-Rust parsing for **PDF tables & scanned PDFs (auto-relayed to offline `PP-OCRv4`), header-preserving Excel `.xlsx/.csv`, Word `.docx`, Markdown & code**; adaptive **Tier 1 Full-Context KV / Tier 2 `FTS5+f16` RRF + Cross-Encoder Rerank (`< 150 ms`) / Tier 3 4-step Agentic KB verification tools**, Strict Grounding anti-hallucination abstention, and clickable parent-block table-highlighting citation previews. |
 | **Local Studio 2.0 (Zero-Python Image & Video Studio)**<br>T2I & instruction editing (`Qwen-Image-2.1`, `FLUX.2 [klein]`, `Z-Image-Turbo`), **4-Step Lightning LoRA 1-Click Accelerator Packs (up to `6.72x` faster, 6 SHA-256-pinned official packs)**, **`TaylorSeer` high-PSNR DiT feature caching (`30.85 dB`, `1.44x` faster)**, **non-destructive sub-second `sd-server` cancel (`/sdcpp/v1/jobs/<id>/cancel`, `< 1s` hot resume without reloading weights)**, **AI Video Workbench (`Wan 2.2 A14B` UMA disk streaming, RIFE ONNX `2x/3x` & native H.264 `.mp4`)**, offline ID Photo Studio (P0), offline OCR (P1), Face Restore (P2), AI Seamless Text Replace (P3), `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, and 3-lane `ResourceGovernor` arbitration. | **Federated Model Hub, Security Shield, Arena & MCP Studio**<br>Built-in live **LMArena rankings** across LLM, Image/Edit, and Video with **Pre-Flight** fit reasons, **Model Trust & Security Shield** (5-layer zero-telemetry defense: source trust tiers, `chat_template` scanning, ONNX path-traversal guards, streaming SHA-256 verification, and untrusted RAG documents enforcing explicit human MCP approval), **Serial Multi-Model Benchmark Arena & Zero-PII Anonymous Hardware Scorecard**, **Fast | Auto | Deep** routing, **VLM paste-time prewarm**, and `4 MiB` resumable chunked downloads. |
-| **Harness-Grade Local API Gateway**<br>Runs on `http://127.0.0.1:11435` serving both OpenAI and Anthropic Messages (full Tool Calling, Thinking SSE translation, and zero-VRAM-contention `openloom/embed` `POST /v1/embeddings`) for **Cursor, OpenCode, CC Switch, Claude Code, and Magpie**. | **Hot-Pluggable Engines & 100% Zero Telemetry**<br>Decoupled `llama.cpp`, `sd.cpp`, ONNX Runtime, and Real-ESRGAN (with rollback & 3s benchmark), local SQLite WAL storage, zero fingerprinting, and Windows Job Object cleanup. |
+| **Harness-Grade Local API Gateway**<br>Runs on `http://127.0.0.1:11435` serving both OpenAI and Anthropic Messages (full Tool Calling, Thinking SSE translation, and zero-VRAM-contention `openloka/embed` `POST /v1/embeddings`) for **Cursor, OpenCode, CC Switch, Claude Code, and Magpie**. | **Hot-Pluggable Engines & 100% Zero Telemetry**<br>Decoupled `llama.cpp`, `sd.cpp`, ONNX Runtime, and Real-ESRGAN (with rollback & 3s benchmark), local SQLite WAL storage, zero fingerprinting, and Windows Job Object cleanup. |
 
 ---
 
@@ -81,13 +81,13 @@ Running local LLMs on everyday laptops usually hits three walls: **misdetected i
 <details>
 <summary><b>Can I run local LLMs smoothly without a discrete NVIDIA GPU (e.g. Intel Core Ultra / Arc laptops)?</b></summary>
 
-Yes. OpenLoom is built specifically for everyday hybrid laptops — detecting Intel Arc WDDM shared GPU memory and P-Cores automatically while enabling **UMA Full-GPU Direct (`--load-mode none --moe-cache-fit`)** and asymmetric `q8_0 / iq4_nl` long-context KV quantization. A 32GB Intel Arc 140T laptop runs 8B–14B models effortlessly and runs `Gemma-4-26B-A4B` directly on iGPU at **`281 tok/s` prefill and `14.18 tok/s` decode**, as well as 30B+ sparse MoE models.
+Yes. OpenLoka is built specifically for everyday hybrid laptops — detecting Intel Arc WDDM shared GPU memory and P-Cores automatically while enabling **UMA Full-GPU Direct (`--load-mode none --moe-cache-fit`)** and asymmetric `q8_0 / iq4_nl` long-context KV quantization. A 32GB Intel Arc 140T laptop runs 8B–14B models effortlessly and runs `Gemma-4-26B-A4B` directly on iGPU at **`281 tok/s` prefill and `14.18 tok/s` decode**, as well as 30B+ sparse MoE models.
 </details>
 
 <details>
 <summary><b>What document formats does Project Knowledge Base (RAG) support, and does it evict my loaded GPU LLM?</b></summary>
 
-Zero GPU VRAM is touched. OpenLoom pins its `Apache-2.0` multilingual Embedding and Cross-Encoder Reranker models strictly to **CPU P-Cores (`+0.0 MiB` GPU VRAM)** so your active LLM stays 100% resident on the GPU. Pure-Rust parsers ingest **PDFs (including multi-column tables and scanned PDFs via built-in offline `PP-OCRv4`), header-preserving Excel spreadsheets (`.xlsx/.xls/.ods/.csv`), Word (`.docx`), Markdown, and source code** — with an optional **Strict Grounding** mode that explicitly abstains rather than hallucinating unsupported figures.
+Zero GPU VRAM is touched. OpenLoka pins its `Apache-2.0` multilingual Embedding and Cross-Encoder Reranker models strictly to **CPU P-Cores (`+0.0 MiB` GPU VRAM)** so your active LLM stays 100% resident on the GPU. Pure-Rust parsers ingest **PDFs (including multi-column tables and scanned PDFs via built-in offline `PP-OCRv4`), header-preserving Excel spreadsheets (`.xlsx/.xls/.ods/.csv`), Word (`.docx`), Markdown, and source code** — with an optional **Strict Grounding** mode that explicitly abstains rather than hallucinating unsupported figures.
 </details>
 
 <details>
@@ -97,15 +97,15 @@ No. Click **Scan Local + Ollama / LM Studio** inside the **Models** tab to mount
 </details>
 
 <details>
-<summary><b>How do I connect Cursor, Claude Code (CC Switch), or OpenCode to OpenLoom?</b></summary>
+<summary><b>How do I connect Cursor, Claude Code (CC Switch), or OpenCode to OpenLoka?</b></summary>
 
-Open the **API Gateway** tab and copy the pre-filled snippet. OpenLoom serves both OpenAI-compatible endpoints (`http://127.0.0.1:11435/v1`) and Anthropic Messages (`http://127.0.0.1:11435`), with Auto-Wake on incoming requests and idle VRAM auto-unload. See the [API Integration Guide](guides/API-INTEGRATION.md).
+Open the **API Gateway** tab and copy the pre-filled snippet. OpenLoka serves both OpenAI-compatible endpoints (`http://127.0.0.1:11435/v1`) and Anthropic Messages (`http://127.0.0.1:11435`), with Auto-Wake on incoming requests and idle VRAM auto-unload. See the [API Integration Guide](guides/API-INTEGRATION.md).
 </details>
 
 <details>
-<summary><b>Does OpenLoom upload my chats or hardware specs?</b></summary>
+<summary><b>Does OpenLoka upload my chats or hardware specs?</b></summary>
 
-Never. OpenLoom is **100% local-first with zero telemetry**. All conversations, project groups, and fit scoring run locally, and outbound searches to HuggingFace / ModelScope contain zero hardware data.
+Never. OpenLoka is **100% local-first with zero telemetry**. All conversations, project groups, and fit scoring run locally, and outbound searches to HuggingFace / ModelScope contain zero hardware data.
 </details>
 
 ---
@@ -114,10 +114,10 @@ Never. OpenLoom is **100% local-first with zero telemetry**. All conversations, 
 
 ### Windows 10/11 (x64)
 
-Download the latest installer from **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)**:
+Download the latest installer from **[GitHub Releases](https://github.com/tradex-tech/openloka/releases)**:
 
-- `OpenLoom_0.5.0_x64-setup.exe` (NSIS installer, recommended)
-- `OpenLoom_0.5.0_x64_en-US.msi` (MSI enterprise installer)
+- `OpenLoka_0.5.0_x64-setup.exe` (NSIS installer, recommended)
+- `OpenLoka_0.5.0_x64_en-US.msi` (MSI enterprise installer)
 
 ### First Run (3 Steps)
 
@@ -168,13 +168,13 @@ pnpm tauri build
 
 ## Architecture
 
-OpenLoom follows a strict unidirectional **3-Crate Cargo Workspace** paired with a **Feature-Sliced React 19** frontend:
+OpenLoka follows a strict unidirectional **3-Crate Cargo Workspace** paired with a **Feature-Sliced React 19** frontend:
 
 ```text
-openloom/
+openloka/
 ├── crates/
-│   ├── openloom-core/      # Pure domain logic: GGUF parser, Auto-Tiering & UMA Direct planner, 3-Tier Project RAG (rag/), LLM & Studio accelerator catalogs, LMArena & Scorecard DTOs, TS bindings (ts-rs)
-│   └── openloom-runtime/   # Hardware probing (DXGI/PDH/P-Core), 3-lane ResourceGovernor & CpuPcore ONNX pool (fabric/), pure-Rust document parsers & hybrid Cross-Encoder reranker (rag/), 4 MiB chunked downloader, Local Studio (sd-server, ONNX, Real-ESRGAN), Axum Gateway, SQLite WAL
+│   ├── openloka-core/      # Pure domain logic: GGUF parser, Auto-Tiering & UMA Direct planner, 3-Tier Project RAG (rag/), LLM & Studio accelerator catalogs, LMArena & Scorecard DTOs, TS bindings (ts-rs)
+│   └── openloka-runtime/   # Hardware probing (DXGI/PDH/P-Core), 3-lane ResourceGovernor & CpuPcore ONNX pool (fabric/), pure-Rust document parsers & hybrid Cross-Encoder reranker (rag/), 4 MiB chunked downloader, Local Studio (sd-server, ONNX, Real-ESRGAN), Axum Gateway, SQLite WAL
 ├── src-tauri/              # Thin Tauri v2 shell: IPC commands, System Tray, single-instance guard, Job Object lifecycle
 └── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next (modular core/ipc/, features/chat/rag/ & features/studio/, zh-TW / zh-CN / en-US)
 ```
@@ -186,7 +186,7 @@ openloom/
 | Version | Highlights |
 | :--- | :--- |
 | **v0.1.0 – v0.1.1** *(Released)* | Windows x64 Auto-Tiering, hot-pluggable `llama.cpp`, MoE hybrid offloading & OOM recovery, zero-copy Model Hub + Pre-Flight Fit, Dual-Theme Bento UI with Chat Projects/Groups, OpenAI + Anthropic local gateway |
-| **v0.2.0 – v0.2.4** *(Released)* | **Local Studio 2.0 + Offline ID Photo Studio (P0)** (`sd-server` residency, `/v1/images/edits`, 4-step Lightning LoRA, pooled `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, Outpaint & Masked Inpaint, GPU arbiter), **Universal Speed Engine (S1–S3)** (15s `llama-bench` calibration, `--swa-full`, `--slot-save-path`, Windows Commit Guard, auto-paired speculative decoding, Dual-Brain `openloom/auto`/`fast`/`deep`), **`NVMe Stretch` (80B–120B sparse MoE)**, live LMArena rankings, and `4 MiB` chunked downloader |
+| **v0.2.0 – v0.2.4** *(Released)* | **Local Studio 2.0 + Offline ID Photo Studio (P0)** (`sd-server` residency, `/v1/images/edits`, 4-step Lightning LoRA, pooled `RMBG-1.4`, `LaMa`, `Real-ESRGAN`, Outpaint & Masked Inpaint, GPU arbiter), **Universal Speed Engine (S1–S3)** (15s `llama-bench` calibration, `--swa-full`, `--slot-save-path`, Windows Commit Guard, auto-paired speculative decoding, Dual-Brain `openloka/auto`/`fast`/`deep`), **`NVMe Stretch` (80B–120B sparse MoE)**, live LMArena rankings, and `4 MiB` chunked downloader |
 | **v0.2.5 – v0.3.0** *(Released)* | **Pro Studio Toolbox P1–P3** (offline `PP-OCRv4` OCR, `YuNet + GFPGAN v1.4` Face Restore, AI Seamless Text Replace & Retouch Presets), **AI Video Workbench** (`Wan 2.2 / Wan 2.1` T2V/I2V, LMArena Video rankings & frame extraction), **VLM (`mmproj`) multimodal chat**, and **sandboxed stdio MCP client** |
 | **v0.4.0 – v0.4.3** *(Released)* | **Foundation vNext**, **Model Trust & Security Shield** (secure-by-default 5-layer defense), **4-Step Lightning LoRA 1-Click Accelerator Packs** (up to `6.72x` faster), **Serial Multi-Model Benchmark Arena & Zero-PII Anonymous Hardware Scorecard** (960px SVG / 2x PNG / Markdown / JSON), and **real-hardware verified `Wan 2.2 A14B` UMA disk streaming + dual-expert 4-step LoRA + RIFE ONNX `.mp4`** |
 | **v0.5.0** *(Released)* | **Commercial 3-Tier Zero-VRAM Offline Project Knowledge Base RAG** (100% `Apache-2.0` `Granite-97M-R2 + mMARCO-mMiniLMv2` `CpuPcore` `< 150 ms` hybrid rerank, PDF tables + scanned PDF offline OCR, Excel `calamine` header preservation, Word `.docx`, 4-step Agentic KB verification tools, Strict Grounding abstention, clickable parent-block previews, Gateway `POST /v1/embeddings`), **UMA Full-GPU Direct Breakthrough** (`--load-mode none --moe-cache-fit`, `5.9x` prefill & `+63%` decode on `Gemma-4-26B`), **`sd.cpp` `TaylorSeer` (`30.85 dB`) + sub-second hot cancel**, **4 SHA-256 LLM Speculative Drafter Packs + 5s Empirical Speedup Gate**, and unified 3-lane `ResourceGovernor` architecture |
@@ -203,7 +203,7 @@ openloom/
 
 ## Commercial & Enterprise Support
 
-OpenLoom is maintained by **Tradex CO., LTD. (躍創科技股份有限公司)**. For enterprise editions, private deployment, team governance, custom integrations, or commercial licensing inquiries:
+OpenLoka is maintained by **Tradex CO., LTD. (躍創科技股份有限公司)**. For enterprise editions, private deployment, team governance, custom integrations, or commercial licensing inquiries:
 
 - **Website**: https://www.tradex-tech.com/
 - **Email**: [service@tradex-tech.com](mailto:service@tradex-tech.com)
@@ -214,4 +214,4 @@ OpenLoom is maintained by **Tradex CO., LTD. (躍創科技股份有限公司)**.
 ## License & Trademarks
 
 - Source code is licensed under the **[Apache License 2.0](LICENSE)**. See [NOTICE](NOTICE) for copyright attribution.
-- The **OpenLoom** and **Tradex** names, logos, and brand marks are trademarks of **Tradex CO., LTD. (躍創科技股份有限公司)** and are not granted under the Apache-2.0 license.
+- The **OpenLoka** and **Tradex** names, logos, and brand marks are trademarks of **Tradex CO., LTD. (躍創科技股份有限公司)** and are not granted under the Apache-2.0 license.

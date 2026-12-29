@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to OpenLoom are documented in this file.
+All notable changes to **OpenLoka** (formerly *OpenLoom* prior to `v0.5.0`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -9,9 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.0] - 2026-12-29
 
-**Commercial 3-Tier Zero-VRAM-Contention Offline Project Knowledge Base (RAG), UMA Full-GPU Direct Breakthrough (`5.9x` Prefill / `+63%` Decode), `sd.cpp` TaylorSeer + Sub-Second Hot Cancel, 1-Click LLM Speculative Drafter Packs & Unified 3-Lane ResourceGovernor**.
+**Official Rebrand to OpenLoka (`openloka`), Commercial 3-Tier Zero-VRAM-Contention Offline Project Knowledge Base (RAG), UMA Full-GPU Direct Breakthrough (`5.9x` Prefill / `+63%` Decode), `sd.cpp` TaylorSeer + Sub-Second Hot Cancel, 1-Click LLM Speculative Drafter Packs & Unified 3-Lane ResourceGovernor**.
 
 ### Added
+- **Official Product Rebrand (`OpenLoom` -> `OpenLoka`) with Zero-Data-Loss Migration**:
+  - Renamed product, Tauri bundle identifier (`com.tradex-tech.openloka`), desktop binary (`openloka`), and Cargo workspace crates (`openloka-core`, `openloka-runtime`).
+  - Added automatic `O(1)` startup directory & SQLite path migration (`%LOCALAPPDATA%\OpenLoom` -> `%LOCALAPPDATA%\OpenLoka`, `openloom.db` -> `openloka.db`) rewriting stored engine, model, studio asset, and KV cache paths seamlessly without re-downloading any files, while preserving backwards compatibility for `openloom/*` gateway virtual model aliases and historical Arena scorecards.
 - **Commercial 3-Tier Zero-VRAM Offline Project Knowledge Base RAG (`Apache-2.0 / MIT`)**:
   - **Empirical Dual-Engine Lock (`CpuPcore`, `+0.0 MiB` GPU VRAM)**: Locked 100% `Apache-2.0` SHA-256-pinned `IBM Granite-Embedding-97M-Multilingual-R2 (INT8)` (`384`-dim) + `mMARCO-mMiniLMv2-L12-H384 (INT8)` (`~247 MiB` total) pinned to physical CPU P-Cores so resident 26B+ GPU LLMs experience zero eviction; includes `warm_rag_engine_cpu_pcore()` one-shot INT8 PrePack warmup cutting first-query latency from `3.23s` to **`131–144 ms`** across prose, 60-row spreadsheets, and code.
   - **Pure-Rust Enterprise Parsers (`MIT / Apache-2.0`, zero `AGPL`)**: Native parsing for PDF (multi-column table reconstruction + automatic scanned/textless PDF page rasterization relayed to offline `PP-OCRv4 ONNX`), Excel/ODS/CSV (`calamine` with frozen header rows preserved on every parent/child chunk), Word (`.docx`), Markdown, and source code with exact `Lstart-Lend` line ranges.

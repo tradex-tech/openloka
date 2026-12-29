@@ -2,24 +2,24 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use openloom_core::gguf::parse_gguf_file;
-use openloom_core::planner::{build_llama_cli_args, compute_launch_plan as core_compute_plan};
-use openloom_core::{
+use openloka_core::gguf::parse_gguf_file;
+use openloka_core::planner::{build_llama_cli_args, compute_launch_plan as core_compute_plan};
+use openloka_core::{
     builtin_llm_accelerator_packs, AppError, BenchmarkResult, DraftPairCandidate, DualBrainConfig,
     LaunchPlan, LlmAcceleratorPack, LlmSpeculativeGateVerdict, MirrorId, PlanOverrides,
     RuntimeStatus,
 };
-use openloom_runtime::create_hardware_probe;
-use openloom_runtime::engine::controller::{
+use openloka_runtime::create_hardware_probe;
+use openloka_runtime::engine::controller::{
     apply_saved_calibration, resolve_auto_overrides_with_hw_fp,
 };
-use openloom_runtime::engine::llm_accelerators::{
+use openloka_runtime::engine::llm_accelerators::{
     install_llm_accelerator_pack, list_llm_accelerator_packs, list_speculative_gate_verdicts,
     remove_llm_accelerator_pack, resolve_llm_drafters_dir, verify_speculative_speedup,
 };
-use openloom_runtime::engine::speculative::find_compatible_drafters_for_model;
-use openloom_runtime::fabric::compute_hardware_fingerprint;
-use openloom_runtime::store::resolve_slot_cache_dir;
+use openloka_runtime::engine::speculative::find_compatible_drafters_for_model;
+use openloka_runtime::fabric::compute_hardware_fingerprint;
+use openloka_runtime::store::resolve_slot_cache_dir;
 use tauri::{AppHandle, State};
 
 use crate::event_sink::TauriEventSink;
@@ -65,7 +65,7 @@ pub async fn compute_launch_plan(
         Some(m) => m.clone(),
         None => parse_gguf_file(Path::new(&model.path))?,
     };
-    let hw_class = openloom_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
+    let hw_class = openloka_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
     let hw_fp = compute_hardware_fingerprint(&hw);
     let effective_ov = resolve_auto_overrides_with_hw_fp(
         &state.store,
@@ -99,7 +99,7 @@ pub async fn start_model(
         AppError::EngineNotFound("No active inference engine installed".to_string())
     })?;
     let hw = create_hardware_probe().snapshot().await?;
-    let hw_class = openloom_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
+    let hw_class = openloka_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
     let hw_fp = compute_hardware_fingerprint(&hw);
     let effective_ov = resolve_auto_overrides_with_hw_fp(
         &state.store,
@@ -160,7 +160,7 @@ pub async fn llm_install_accelerator_pack(
     let hf_token = state.store.get_hf_token();
     let concurrency = state.store.get_download_concurrency();
     let cancel = Arc::new(AtomicBool::new(false));
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     install_llm_accelerator_pack(
         &dir,
         &pack_id,
@@ -202,7 +202,7 @@ pub async fn llm_verify_speculative_speedup(
         .ok_or_else(|| AppError::NotFound(format!("Unknown LLM accelerator pack: {pack_id}")))?;
     let draft_path = resolve_llm_drafters_dir().join(&pack.local_filename);
     let hw = create_hardware_probe().snapshot().await?;
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     verify_speculative_speedup(
         &state.store,
         &state.runtime,

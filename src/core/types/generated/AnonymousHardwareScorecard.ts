@@ -3,4 +3,4 @@ import type { AnonymousHardwareSpec } from "./AnonymousHardwareSpec";
 import type { AnonymousScorecardEntry } from "./AnonymousScorecardEntry";
 import type { ThinkingBudget } from "./ThinkingBudget";
 
-export type AnonymousHardwareScorecard = { schemaVersion: string, generatedDate: string, openloomVersion: string, hardware: AnonymousHardwareSpec, maxTokens: number, thinkingBudget: ThinkingBudget, entries: Array<AnonymousScorecardEntry>, privacyGuarantee: string, };
+export type AnonymousHardwareScorecard = { schemaVersion: string, generatedDate: string, openlokaVersion: string, hardware: AnonymousHardwareSpec, maxTokens: number, thinkingBudget: ThinkingBudget, entries: Array<AnonymousScorecardEntry>, privacyGuarantee: string, };

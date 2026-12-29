@@ -5,8 +5,8 @@ describe("retouchPresets", () => {
   it("builds seamless text replacement prompt with and without style preservation", () => {
     expect(buildSeamlessTextReplacePrompt("   ", true)).toBe("");
 
-    const styled = buildSeamlessTextReplacePrompt("  OpenLoom Pro  ", true);
-    expect(styled).toContain('"OpenLoom Pro"');
+    const styled = buildSeamlessTextReplacePrompt("  OpenLoka Pro  ", true);
+    expect(styled).toContain('"OpenLoka Pro"');
     expect(styled).toContain("font family");
     expect(styled).toContain("perspective");
 

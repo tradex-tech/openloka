@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use openloom_core::{AppError, GatewayStatus};
+use openloka_core::{AppError, GatewayStatus};
 use serde_json::json;
 use tauri::{AppHandle, State};
 

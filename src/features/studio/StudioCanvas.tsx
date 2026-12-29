@@ -165,7 +165,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
         { name: "JPEG Image", extensions: ["jpg", "jpeg"] },
         { name: "WebP Image", extensions: ["webp"] },
       ],
-      defaultPath: `openloom_v${props.activeAsset.versionIndex}.png`,
+      defaultPath: `openloka_v${props.activeAsset.versionIndex}.png`,
     });
     if (typeof target === "string" && target) {
       await props.onExportAsset(props.activeAsset.id, target);

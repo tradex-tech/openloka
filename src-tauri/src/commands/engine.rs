@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use openloom_core::{AppError, BackendKind, EngineKind, EngineRecord, EngineReleaseInfo};
+use openloka_core::{AppError, BackendKind, EngineKind, EngineRecord, EngineReleaseInfo};
 use tauri::{AppHandle, State};
 
 use crate::event_sink::TauriEventSink;

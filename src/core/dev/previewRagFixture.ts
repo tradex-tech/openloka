@@ -198,7 +198,7 @@ export function applyChatRagPreview(state: string): boolean {
           id: "doc-planner-rs",
           projectId,
           fileName: "placement.rs",
-          sourcePath: "C:\\Repo\\openloom\\placement.rs",
+          sourcePath: "C:\\Repo\\openloka\\placement.rs",
           docKind: "code",
           fileSizeBytes: 12_840,
           mtimeMs: Date.now() - 3600000,

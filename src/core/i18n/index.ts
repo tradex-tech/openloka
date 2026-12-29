@@ -5,7 +5,7 @@ import zhCN from "./zh-CN.json";
 import zhTW from "./zh-TW.json";
 
 export type SupportedLocale = "zh-TW" | "zh-CN" | "en-US";
-const STORAGE_KEY = "openloom-locale";
+const STORAGE_KEY = "openloka-locale";
 
 export function detectSystemLocale(): SupportedLocale {
   if (typeof navigator === "undefined") {

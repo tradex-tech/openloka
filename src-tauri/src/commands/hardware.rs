@@ -2,15 +2,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use openloom_core::fit::compute_hardware_budget;
-use openloom_core::gguf::parse_gguf_file;
-use openloom_core::planner::compute_launch_plan;
-use openloom_core::{
+use openloka_core::fit::compute_hardware_budget;
+use openloka_core::gguf::parse_gguf_file;
+use openloka_core::planner::compute_launch_plan;
+use openloka_core::{
     AppError, HardwareBudgetSummary, HardwareCalibrationProfile, HardwareSnapshot,
     InspectAndPlanResult, MemoryReading, MemoryUsageReport, PlanOverrides,
 };
-use openloom_runtime::create_hardware_probe;
-use openloom_runtime::engine::calibrate::run_llama_bench_calibration;
+use openloka_runtime::create_hardware_probe;
+use openloka_runtime::engine::calibrate::run_llama_bench_calibration;
 use tauri::{AppHandle, State};
 
 use crate::event_sink::TauriEventSink;
@@ -40,7 +40,7 @@ pub async fn run_hardware_calibration(
         .list_models()
         .unwrap_or_default()
         .into_iter()
-        .filter(|m| openloom_runtime::engine::controller::detect_non_standalone_model(&m.path, m.architecture.as_deref().unwrap_or("")).is_none())
+        .filter(|m| openloka_runtime::engine::controller::detect_non_standalone_model(&m.path, m.architecture.as_deref().unwrap_or("")).is_none())
         .min_by_key(|m| m.file_size_bytes)
     {
         (PathBuf::from(smallest.path), smallest.display_name)
@@ -60,7 +60,7 @@ pub async fn run_hardware_calibration(
         }
     };
 
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state.studio.unload_runtime(&sink).await;
     let _ = state.runtime.stop_model(sink).await;
 
@@ -96,7 +96,7 @@ pub async fn refresh_memory() -> Result<MemoryReading, AppError> {
 pub async fn get_top_memory_processes(
     limit: Option<usize>,
 ) -> Result<MemoryUsageReport, AppError> {
-    openloom_runtime::get_top_memory_processes(limit.unwrap_or(8)).await
+    openloka_runtime::get_top_memory_processes(limit.unwrap_or(8)).await
 }
 
 #[tauri::command]

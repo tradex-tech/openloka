@@ -5,7 +5,7 @@ import { compressors } from "hyparquet-compressors";
 
 const DATASET_BASE =
   "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/resolve/main";
-const USER_AGENT = "OpenLoom-Rankings-Sync/2.0";
+const USER_AGENT = "OpenLoka-Rankings-Sync/2.0";
 const MIN_GGUF_BYTES = 50 * 1024 * 1024;
 const MIB = 1024 * 1024;
 
@@ -824,7 +824,7 @@ async function main() {
         overallScore,
         t2iScore: tScore,
         editScore: eScore,
-        sourceNote: `LMArena Image Elo (${dateParts.join(", ")}). Ready in OpenLoom Studio catalog.`,
+        sourceNote: `LMArena Image Elo (${dateParts.join(", ")}). Ready in OpenLoka Studio catalog.`,
         catalogId: spec.catalogId,
         repoId: null,
         filename: null,
@@ -847,7 +847,7 @@ async function main() {
           overallScore: score,
           t2iScore: score,
           editScore: null,
-          sourceNote: `LMArena Text-to-Image archive Elo (#${arch.rank}, last published ${arch.leaderboard_publish_date}). Ready in OpenLoom Studio catalog.`,
+          sourceNote: `LMArena Text-to-Image archive Elo (#${arch.rank}, last published ${arch.leaderboard_publish_date}). Ready in OpenLoka Studio catalog.`,
           catalogId: spec.catalogId,
           repoId: null,
           filename: null,
@@ -959,7 +959,7 @@ async function main() {
       i2vScore: iScore,
       editScore: eScore,
       sourceNote: spec.catalogId
-        ? `LMArena Video Elo (${dateParts.join(", ")}). Ready in OpenLoom Studio catalog.`
+        ? `LMArena Video Elo (${dateParts.join(", ")}). Ready in OpenLoka Studio catalog.`
         : `LMArena Video Elo (${dateParts.join(", ")}).`,
       catalogId: spec.catalogId,
       repoId: spec.repoId,

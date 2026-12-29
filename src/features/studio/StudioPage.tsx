@@ -15,7 +15,7 @@ interface StudioPageProps {
 }
 
 /**
- * OpenLoom Local Studio (Sprint D2 + D3):
+ * OpenLoka Local Studio (Sprint D2 + D3):
  * single collapsible 240px sidebar + zero-occlusion canvas + bottom conversational prompt bar.
  * Strictly zero emojis and 100% Bento design tokens.
  */

@@ -2,6 +2,6 @@
 import type { AuditSeverity } from "./AuditSeverity";
 
 /**
- * A single structured finding emitted by OpenLoom's zero-telemetry security scanners.
+ * A single structured finding emitted by OpenLoka's zero-telemetry security scanners.
  */
 export type AuditFinding = { code: string, severity: AuditSeverity, detail: string, };

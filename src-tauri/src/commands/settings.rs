@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::fs;
 
-use openloom_core::AppError;
-use openloom_runtime::resolve_logs_dir;
+use openloka_core::AppError;
+use openloka_runtime::resolve_logs_dir;
 use serde_json::Value;
 use tauri::State;
 

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use openloom_core::{
+use openloka_core::{
     AppError, MirrorId, RagDocumentRecord, RagEngineStatus, RagProjectSummary,
 };
 use tauri::{AppHandle, State};

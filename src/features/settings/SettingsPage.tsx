@@ -5,7 +5,7 @@ import { ExternalLink, FolderOpen, KeyRound, Save, ShieldCheck } from "lucide-re
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
-import { OpenLoomLogo } from "@/core/components/OpenLoomLogo";
+import { OpenLokaLogo } from "@/core/components/OpenLokaLogo";
 import { APP_VERSION } from "@/core/version";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { tauriClient } from "@/core/ipc/tauriClient";
@@ -476,7 +476,7 @@ export function SettingsPage() {
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <OpenLoomLogo className="h-10 w-10 shrink-0" />
+            <OpenLokaLogo className="h-10 w-10 shrink-0" />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -511,12 +511,12 @@ export function SettingsPage() {
             <dt className="text-[var(--text-muted)]">{t("settings.aboutGithub")}</dt>
             <dd>
               <a
-                href="https://github.com/tradex-tech/openloom"
+                href="https://github.com/tradex-tech/openloka"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
               >
-                github.com/tradex-tech/openloom
+                github.com/tradex-tech/openloka
                 <ExternalLink className="h-3 w-3" />
               </a>
             </dd>

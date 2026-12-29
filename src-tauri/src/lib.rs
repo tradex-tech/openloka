@@ -4,10 +4,10 @@ mod event_sink;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use openloom_runtime::engine::manager::EngineManager;
-use openloom_runtime::hub::downloader::DownloadManager;
-use openloom_runtime::store::resolve_db_path;
-use openloom_runtime::{
+use openloka_runtime::engine::manager::EngineManager;
+use openloka_runtime::hub::downloader::DownloadManager;
+use openloka_runtime::store::resolve_db_path;
+use openloka_runtime::{
     init_logging, ActiveProcessSlot, ArenaService, ChatService, GatewayServer, McpManager,
     RagService, ResourceGovernor, RuntimeController, Store, StudioService, WorkloadKind,
 };
@@ -36,9 +36,10 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    openloka_runtime::store::migrate_legacy_openloom_data_on_startup();
     let log_guard: Option<Box<dyn std::any::Any + Send>> = match init_logging() {
         Ok((dir, guard)) => {
-            info!(log_dir = %dir.display(), version = env!("CARGO_PKG_VERSION"), "OpenLoom started");
+            info!(log_dir = %dir.display(), version = env!("CARGO_PKG_VERSION"), "OpenLoka started");
             Some(Box::new(guard))
         }
         Err(err) => {
@@ -121,18 +122,18 @@ pub fn run() {
         .setup(move |app| {
             // System Tray setup
             if let (Ok(open_item), Ok(unload_item), Ok(quit_item)) = (
-                MenuItemBuilder::with_id("open", "Show OpenLoom").build(app),
+                MenuItemBuilder::with_id("open", "Show OpenLoka").build(app),
                 MenuItemBuilder::with_id("unload", "Unload Model").build(app),
-                MenuItemBuilder::with_id("quit", "Quit OpenLoom").build(app),
+                MenuItemBuilder::with_id("quit", "Quit OpenLoka").build(app),
             ) {
                 if let Ok(menu) = MenuBuilder::new(app)
                     .items(&[&open_item, &unload_item, &quit_item])
                     .build()
                 {
                     let gov_menu = governor_tray.clone();
-                    let mut builder = TrayIconBuilder::with_id("openloom-tray")
+                    let mut builder = TrayIconBuilder::with_id("openloka-tray")
                         .menu(&menu)
-                        .tooltip("OpenLoom — Local AI Runtime")
+                        .tooltip("OpenLoka — Local AI Runtime")
                         .on_menu_event(move |app, event| match event.id().as_ref() {
                             "open" => {
                                 if let Some(w) = app.get_webview_window("main") {
@@ -143,7 +144,7 @@ pub fn run() {
                             }
                             "unload" => {
                                 let gov = gov_menu.clone();
-                                let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app.clone()));
+                                let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app.clone()));
                                 tauri::async_runtime::spawn(async move {
                                     gov.release_all(sink).await;
                                 });
@@ -245,7 +246,7 @@ pub fn run() {
                         WorkloadKind::OnnxGpu,
                         Arc::new(|_| {
                             Box::pin(async move {
-                                openloom_runtime::fabric::evict_gpu_onnx_sessions();
+                                openloka_runtime::fabric::evict_gpu_onnx_sessions();
                             })
                         }),
                     )
@@ -255,7 +256,7 @@ pub fn run() {
                         WorkloadKind::OnnxAuxCpu,
                         Arc::new(|_| {
                             Box::pin(async move {
-                                openloom_runtime::fabric::evict_all_onnx_sessions();
+                                openloka_runtime::fabric::evict_all_onnx_sessions();
                             })
                         }),
                     )
@@ -265,7 +266,7 @@ pub fn run() {
                         WorkloadKind::OnnxAuxCpu,
                         Arc::new(|_| {
                             Box::pin(async move {
-                                openloom_runtime::fabric::reap_idle_onnx_sessions() > 0
+                                openloka_runtime::fabric::reap_idle_onnx_sessions() > 0
                             })
                         }),
                     )
@@ -462,7 +463,7 @@ pub fn run() {
             commands::rag::rag_clear_project,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building OpenLoom desktop application");
+        .expect("error while building OpenLoka desktop application");
 
     app.run(move |_app_handle, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {

@@ -1,11 +1,11 @@
 <p align="center">
-  <img alt="OpenLoom × Tradex CO., LTD. — 专为普通笔记本打造的本地优先、零遥测桌面 AI 工作室" src="assets/brand/readme-banner.png" width="100%">
+  <img alt="OpenLoka × Tradex CO., LTD. — 专为普通笔记本打造的本地优先、零遥测桌面 AI 工作室" src="assets/brand/readme-banner.png" width="100%">
 </p>
 
-<h1 align="center">OpenLoom</h1>
+<h1 align="center">OpenLoka</h1>
 
 <p align="center">
-  <b>OpenLoom × 跃创科技股份有限公司（Tradex CO., LTD.）</b><br>
+  <b>OpenLoka × 跃创科技股份有限公司（Tradex CO., LTD.）</b><br>
   <a href="README.md">繁體中文</a> | <strong>简体中文</strong> | <a href="README.en.md">English</a>
 </p>
 
@@ -20,11 +20,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/chat-dark.png">
-    <img alt="OpenLoom Windows 本地大模型对话工作室（深色／浅色双主题、项目分组侧边栏、Rust 代码高亮与 TTFT 速度指标）" src="assets/screenshots/chat-light.png" width="100%">
+    <img alt="OpenLoka Windows 本地大模型对话工作室（深色／浅色双主题、项目分组侧边栏、Rust 代码高亮与 TTFT 速度指标）" src="assets/screenshots/chat-light.png" width="100%">
   </picture>
 </p>
 
-OpenLoom 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://www.tradex-tech.com/)** 开发并开源。**100% 本地运行、零遥测、零硬件指纹上报**，所有模型适配评分均在本机完成。
+OpenLoka 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://www.tradex-tech.com/)** 开发并开源。**100% 本地运行、零遥测、零硬件指纹上报**，所有模型适配评分均在本机完成。
 
 ---
 
@@ -35,28 +35,28 @@ OpenLoom 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://ww
 ### 模型库与 Pre-Flight 预演（单行对齐版本表）
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/models-dark.png">
-  <img alt="OpenLoom GGUF 模型搜索与 Pre-Flight Fit 下载前预演界面（HuggingFace / ModelScope 分组、量化评级与硬件适配评分）" src="assets/screenshots/models-light.png" width="100%">
+  <img alt="OpenLoka GGUF 模型搜索与 Pre-Flight Fit 下载前预演界面（HuggingFace / ModelScope 分组、量化评级与硬件适配评分）" src="assets/screenshots/models-light.png" width="100%">
 </picture>
 
 ### 硬件与引擎（对称实时监控与 3 秒跑分）
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hardware-dark.png">
-  <img alt="OpenLoom Intel Arc 核显实时显存监控、P-Core 探测与热插拔 llama.cpp 引擎管理界面" src="assets/screenshots/hardware-light.png" width="100%">
+  <img alt="OpenLoka Intel Arc 核显实时显存监控、P-Core 探测与热插拔 llama.cpp 引擎管理界面" src="assets/screenshots/hardware-light.png" width="100%">
 </picture>
 
 ### 本地 API 网关（兼容 OpenAI 与 Anthropic）
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/gateway-dark.png">
-  <img alt="OpenLoom 本地 OpenAI 与 Anthropic 兼容 API 网关（支持 Cursor、OpenCode、CC Switch、Claude Code 一键复制配置）" src="assets/screenshots/gateway-light.png" width="100%">
+  <img alt="OpenLoka 本地 OpenAI 与 Anthropic 兼容 API 网关（支持 Cursor、OpenCode、CC Switch、Claude Code 一键复制配置）" src="assets/screenshots/gateway-light.png" width="100%">
 </picture>
 
 ---
 
-## 为什么选择 OpenLoom？
+## 为什么选择 OpenLoka？
 
-普通笔记本跑本地大模型时，常卡在“显存上限误判、硬盘重复占用、参数难调”。OpenLoom 把这些繁琐工作交给底层自动完成：
+普通笔记本跑本地大模型时，常卡在“显存上限误判、硬盘重复占用、参数难调”。OpenLoka 把这些繁琐工作交给底层自动完成：
 
-| 常见痛点 | 一般本地工具 | OpenLoom |
+| 常见痛点 | 一般本地工具 | OpenLoka |
 | :--- | :--- | :--- |
 | **核显 / 26B–30B MoE 容易爆显存或变龟速** | 误判 WDDM 共享显存上限，双份 `mmap` 抖动或掉回慢速 `--cpu-moe` | 精准探测 **Intel Arc 核显与 P-Core**，启用 **UMA 全 GPU 直读（`--load-mode none --moe-cache-fit`，Prefill 快 `5.9x`、Decode 快 `+63%`）** 并在超界时三层流式加载 |
 | **开本地知识库就把大模型挤出显存、表格被切碎乱编数据** | Embedding/Reranker 抢占 GPU 显存、缺乏表头保留与防幻觉门槛 | **CPU P-Core 零显存争抢双阶段检索精排（`< 150 ms`）**、Excel/PDF 冻结表头母子切片、扫描件自动离线 OCR 与严谨依据防幻觉拒答 |
@@ -72,7 +72,7 @@ OpenLoom 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://ww
 | :--- | :--- |
 | **Auto-Tiering 与极速加速引擎**<br>依硬件分级（`CUDA` / `Vulkan` / `UMA` / `CPU`）、**UMA 全 GPU 直读（`--load-mode none --moe-cache-fit`，`Gemma-4-26B` 实测 Prefill 快 `5.9x` 达 `281.5 t/s`、Decode 快 `+63%` 达 `14.18 t/s`）**、**`NVMe 越级可跑`（80B–120B 稀疏 MoE 三层流式加载）**、长文高精度非对称 **`-ctk q8_0 -ctv iq4_nl`** KV 量化、**4 套 SHA-256 LLM 投机解码加速包（绑定 5 秒实测守门员 `>= 1.15x` 才启用）**、Windows Commit 守护、15 秒 `llama-bench` 校准、`ThinkingBudget` 与 8 GiB NVMe KV 池缓存。 | **商用级三轨零显存争抢离线项目知识库（RAG）**<br>内置 100% `Apache-2.0` 双引擎（`IBM Granite-97M-Multilingual-R2` + `mMARCO-mMiniLMv2-L12` INT8）固定运行于 **CPU P-Core 副通道（主 GPU 模型 `0` 显存驱逐）**；纯 Rust 解析 **PDF 表格与扫描件自动接力离线 `PP-OCRv4`、Excel `.xlsx/.csv` 冻结表头、Word `.docx` 与各语言代码**；自动切换 **Tier 1 全文 KV 直通 / Tier 2 `FTS5+f16` RRF + Cross-Encoder 精排（`< 150 ms`） / Tier 3 内置 4 步 Agentic 跨文档查证**，具备严谨依据防幻觉拒答与母区块表格高亮溯源预览。 |
 | **Local Studio 2.0（零 Python 离线影像／视频工坊）**<br>整合文生图／指令改图（`Qwen-Image-2.1`、`FLUX.2 [klein]`、`Z-Image-Turbo`）、**4-Step Lightning LoRA 一键加速包（最高 `6.72×` 提速，6 套 SHA-256 官方包）**、**`TaylorSeer` 高保真 DiT 特征缓存（`30.85 dB` PSNR，`1.44×` 提速）**、**`sd-server` 秒级无损保活取消（`/sdcpp/v1/jobs/<id>/cancel`，取消后 `< 1s` 热机重绘免重载）**、**AI 视频工坊（`Wan 2.2 A14B` UMA 磁盘流式、RIFE ONNX `2x/3x` 补帧与原生 H.264 `.mp4`）**、离线证件照 (P0)、离线 OCR (P1)、人像修复 (P2)、AI 无痕改字 (P3)、`RMBG-1.4`、`LaMa`、`Real-ESRGAN` 与三通道 `ResourceGovernor` 仲裁。 | **联邦模型库、安全防护、双脑评测与 MCP 工作室**<br>内置 LLM／生图／视频三领域 **LMArena 实时排行**与 **Pre-Flight 最佳版本理由**、**Model Trust & Security Shield 五层零遥测防护**（来源信任分级、`chat_template` 注入扫描、ONNX 防穿越、流式 SHA-256 强校验、未信任知识库文档强制外部 MCP 人工批准）、**单机串行多模型对比评测 Arena 与零隐私匿名硬件跑分卡**、**快脑／自动／深脑** 路由、**VLM 看图预热** 与 `4 MiB` 多连接断点下载。 |
-| **Harness 等级本地 API 网关**<br>固定 `http://127.0.0.1:11435`，同时兼容 OpenAI 与 Anthropic Messages（完整支持 Tool Calling、Thinking 流式输出与零显存争抢 `openloom/embed` `POST /v1/embeddings`），一键接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **热插拔引擎与 100% 零遥测**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支持一键回滚与 3 秒跑分），本地 SQLite WAL 存储、零硬件指纹上报，并通过 Windows Job Object 确保关闭时无残留进程。 |
+| **Harness 等级本地 API 网关**<br>固定 `http://127.0.0.1:11435`，同时兼容 OpenAI 与 Anthropic Messages（完整支持 Tool Calling、Thinking 流式输出与零显存争抢 `openloka/embed` `POST /v1/embeddings`），一键接入 **Cursor、OpenCode、CC Switch、Claude Code、Magpie**。 | **热插拔引擎与 100% 零遥测**<br>解耦 `llama.cpp` / `sd.cpp` / ONNX / Real-ESRGAN（支持一键回滚与 3 秒跑分），本地 SQLite WAL 存储、零硬件指纹上报，并通过 Windows Job Object 确保关闭时无残留进程。 |
 
 ---
 
@@ -81,31 +81,31 @@ OpenLoom 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://ww
 <details>
 <summary><b>没有 NVIDIA 独立显卡（如 Intel Core Ultra / Arc 核显笔记本）可以顺跑本地大模型吗？</b></summary>
 
-可以。OpenLoom 专为普通笔记本优化，自动识别 Intel Arc WDDM 共享显存上限与 P-Core 性能核，并启用 **UMA 全 GPU 直读（`--load-mode none --moe-cache-fit`）** 与长文非对称 `q8_0 / iq4_nl` KV 量化。32GB 内存的 Intel Arc 140T 笔记本实测不仅能极速运行 8B–14B 模型，更能全 GPU 直读流畅运行 `Gemma-4-26B-A4B`（Prefill `281 tok/s`、Decode `14.18 tok/s`）与 30B+ 稀疏 MoE 模型。
+可以。OpenLoka 专为普通笔记本优化，自动识别 Intel Arc WDDM 共享显存上限与 P-Core 性能核，并启用 **UMA 全 GPU 直读（`--load-mode none --moe-cache-fit`）** 与长文非对称 `q8_0 / iq4_nl` KV 量化。32GB 内存的 Intel Arc 140T 笔记本实测不仅能极速运行 8B–14B 模型，更能全 GPU 直读流畅运行 `Gemma-4-26B-A4B`（Prefill `281 tok/s`、Decode `14.18 tok/s`）与 30B+ 稀疏 MoE 模型。
 </details>
 
 <details>
 <summary><b>项目知识库（RAG）支持哪些文件？检索时会把显卡上的大模型挤掉或乱编数字吗？</b></summary>
 
-完全不会挤占显存。OpenLoom 项目知识库将 `Apache-2.0` 双阶段多语 Embedding 与 Cross-Encoder Reranker 固定运行于 **CPU P-Core 副通道（`+0.0 MiB` GPU 显存占用）**，主 GPU 上的大模型全程热驻留零切换等待；原生纯 Rust 支持 **PDF（含多栏表格与扫描件自动离线 OCR）、Excel（`.xlsx/.xls/.ods/.csv` 冻结表头）、Word（`.docx`）、Markdown 与各语言代码**，并提供“严谨依据模式”——文档中无依据时直接拒答，绝不瞎编数据。
+完全不会挤占显存。OpenLoka 项目知识库将 `Apache-2.0` 双阶段多语 Embedding 与 Cross-Encoder Reranker 固定运行于 **CPU P-Core 副通道（`+0.0 MiB` GPU 显存占用）**，主 GPU 上的大模型全程热驻留零切换等待；原生纯 Rust 支持 **PDF（含多栏表格与扫描件自动离线 OCR）、Excel（`.xlsx/.xls/.ods/.csv` 冻结表头）、Word（`.docx`）、Markdown 与各语言代码**，并提供“严谨依据模式”——文档中无依据时直接拒答，绝不瞎编数据。
 </details>
 
 <details>
-<summary><b>已经装了 Ollama 或 LM Studio，使用 OpenLoom 需要重新下载模型吗？</b></summary>
+<summary><b>已经装了 Ollama 或 LM Studio，使用 OpenLoka 需要重新下载模型吗？</b></summary>
 
 不需要。在“模型库”点击 **扫描本地 + Ollama / LM Studio**，即可直接以**只读、零拷贝**方式索引并启动你原本的模型文件，不会多占用硬盘空间，也不会修改或删除原文件夹内容。
 </details>
 
 <details>
-<summary><b>如何把 Cursor、Claude Code（CC Switch）或 OpenCode 接到 OpenLoom？</b></summary>
+<summary><b>如何把 Cursor、Claude Code（CC Switch）或 OpenCode 接到 OpenLoka？</b></summary>
 
-打开“API 接入”分页即可一键复制配置。OpenLoom 同时提供 OpenAI 兼容端点（`http://127.0.0.1:11435/v1`）与 Anthropic Messages 端点（`http://127.0.0.1:11435`），并支持收到请求时自动唤醒模型、空闲自动释放显存。详见 [API 接入指南](guides/API-INTEGRATION.md)。
+打开“API 接入”分页即可一键复制配置。OpenLoka 同时提供 OpenAI 兼容端点（`http://127.0.0.1:11435/v1`）与 Anthropic Messages 端点（`http://127.0.0.1:11435`），并支持收到请求时自动唤醒模型、空闲自动释放显存。详见 [API 接入指南](guides/API-INTEGRATION.md)。
 </details>
 
 <details>
-<summary><b>OpenLoom 会上传我的对话内容或电脑硬件信息吗？</b></summary>
+<summary><b>OpenLoka 会上传我的对话内容或电脑硬件信息吗？</b></summary>
 
-绝对不会。OpenLoom 采用 **100% 本地优先、零遥测** 设计，所有对话记录、项目分组与模型适配计算均在本机完成，发往 HuggingFace / ModelScope 的搜索请求也不包含任何硬件信息。
+绝对不会。OpenLoka 采用 **100% 本地优先、零遥测** 设计，所有对话记录、项目分组与模型适配计算均在本机完成，发往 HuggingFace / ModelScope 的搜索请求也不包含任何硬件信息。
 </details>
 
 ---
@@ -114,10 +114,10 @@ OpenLoom 由 **[跃创科技股份有限公司（Tradex CO., LTD.）](https://ww
 
 ### Windows 10/11（x64）
 
-前往 **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)** 下载最新版本：
+前往 **[GitHub Releases](https://github.com/tradex-tech/openloka/releases)** 下载最新版本：
 
-- `OpenLoom_0.5.0_x64-setup.exe`（NSIS 安装包，推荐普通用户）
-- `OpenLoom_0.5.0_x64_en-US.msi`（MSI 安装包，适合企业环境部署）
+- `OpenLoka_0.5.0_x64-setup.exe`（NSIS 安装包，推荐普通用户）
+- `OpenLoka_0.5.0_x64_en-US.msi`（MSI 安装包，适合企业环境部署）
 
 ### 三步快速上手
 
@@ -168,13 +168,13 @@ pnpm tauri build
 
 ## 系统架构
 
-OpenLoom 采用严格单向依赖的 **三层 Cargo Workspace** 搭配 **Feature-Sliced React 19** 前端：
+OpenLoka 采用严格单向依赖的 **三层 Cargo Workspace** 搭配 **Feature-Sliced React 19** 前端：
 
 ```text
-openloom/
+openloka/
 ├── crates/
-│   ├── openloom-core/      # 纯核心领域逻辑：GGUF 解析、Auto-Tiering 与 UMA 直读规划、三轨项目知识库（rag/）、投机与生图加速包目录、LMArena 排行与跑分卡 DTO、TS 类型导出（ts-rs）
-│   └── openloom-runtime/   # 硬件探测（DXGI/PDH/P-Core）、三通道 ResourceGovernor 与 CpuPcore ONNX 池（fabric/）、纯 Rust 多格式文档解析与双阶段混合精排（rag/）、4 MiB 多连接下载、Local Studio（sd-server、ONNX、Real-ESRGAN）、Axum 网关、SQLite WAL
+│   ├── openloka-core/      # 纯核心领域逻辑：GGUF 解析、Auto-Tiering 与 UMA 直读规划、三轨项目知识库（rag/）、投机与生图加速包目录、LMArena 排行与跑分卡 DTO、TS 类型导出（ts-rs）
+│   └── openloka-runtime/   # 硬件探测（DXGI/PDH/P-Core）、三通道 ResourceGovernor 与 CpuPcore ONNX 池（fabric/）、纯 Rust 多格式文档解析与双阶段混合精排（rag/）、4 MiB 多连接下载、Local Studio（sd-server、ONNX、Real-ESRGAN）、Axum 网关、SQLite WAL
 ├── src-tauri/              # 薄层 Tauri v2 壳层：IPC 命令、系统托盘常驻、单实例保护、Windows Job Object 进程守护
 └── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next（模块化 core/ipc/、features/chat/rag/ 与 features/studio/，繁中 / 简中 / 英文）
 ```
@@ -186,7 +186,7 @@ openloom/
 | 版本 | 重点内容 |
 | :--- | :--- |
 | **v0.1.0 – v0.1.1**（已发布） | Windows x64 Auto-Tiering、热插拔 `llama.cpp`、MoE 混合卸载与 OOM 自愈、零拷贝模型库 ＋ Pre-Flight Fit、双主题 Bento 对话项目分组、OpenAI + Anthropic 本地 API 网关 |
-| **v0.2.0 – v0.2.4**（已发布） | **Local Studio 2.0 + 离线证件照 (P0)**（`sd-server` 常驻加速、`/v1/images/edits`、4 步 Lightning LoRA、`RMBG-1.4` 连接池、`LaMa`、`Real-ESRGAN`、单边扩图／指令局部重绘、GPU 双向仲裁）、**极速加速引擎（S1–S3）**（15 秒 `llama-bench` 校准、`--swa-full`、`--slot-save-path`、Windows Commit 守护、推测解码自动配对、快慢双脑 `openloom/auto`/`fast`/`deep`）、**`NVMe 越级可跑`（80B–120B 稀疏 MoE）**、LMArena 实时排行与 `4 MiB` 多连接断点下载器 |
+| **v0.2.0 – v0.2.4**（已发布） | **Local Studio 2.0 + 离线证件照 (P0)**（`sd-server` 常驻加速、`/v1/images/edits`、4 步 Lightning LoRA、`RMBG-1.4` 连接池、`LaMa`、`Real-ESRGAN`、单边扩图／指令局部重绘、GPU 双向仲裁）、**极速加速引擎（S1–S3）**（15 秒 `llama-bench` 校准、`--swa-full`、`--slot-save-path`、Windows Commit 守护、推测解码自动配对、快慢双脑 `openloka/auto`/`fast`/`deep`）、**`NVMe 越级可跑`（80B–120B 稀疏 MoE）**、LMArena 实时排行与 `4 MiB` 多连接断点下载器 |
 | **v0.2.5 – v0.3.0**（已发布） | **Pro Studio Toolbox P1–P3**（离线 `PP-OCRv4` OCR、`YuNet + GFPGAN v1.4` 人像修复、AI 无痕改字与精修预设）、**AI 视频工坊**（`Wan 2.2 / Wan 2.1` T2V／I2V、LMArena Video 排行与提取帧）、**VLM (`mmproj`) 多模态看图对话**与 **Stdio MCP Client 沙盒** |
 | **v0.4.0 – v0.4.3**（已发布） | **Foundation vNext**、**Model Trust & Security Shield**（默认最严格 5 层本机安全防护）、**4-Step Lightning LoRA 一键加速包**（最高 `6.72×` 提速）、**单机串行多模型对比评测 Arena & 零隐私匿名硬件跑分卡**（960px SVG / 2× PNG / Markdown / JSON）与 **实机验证 `Wan 2.2 A14B` UMA 磁盘流式 + 双专家 4 步 LoRA + RIFE ONNX `.mp4`** |
 | **v0.5.0**（已发布） | **商用级三轨零显存争抢离线项目知识库 RAG**（100% `Apache-2.0` `Granite-97M-R2 + mMARCO-mMiniLMv2` `CpuPcore` `< 150 ms` 混合精排、PDF 表格 + 扫描件自动离线 OCR、Excel `calamine` 冻结表头、Word `.docx`、Agentic 4 步查证、严谨防幻觉拒答、母区块溯源预览、Gateway `POST /v1/embeddings`）、**UMA 全 GPU 直读突破**（`--load-mode none --moe-cache-fit`，`Gemma-4-26B` Prefill `5.9×`、Decode `+63%`）、**`sd.cpp` `TaylorSeer`（`30.85 dB`）+ 秒级保活中断**、**4 套 SHA-256 LLM 投机加速包 + 5 秒实测守门员**与统一三通道 `ResourceGovernor` 架构清创 |
@@ -203,7 +203,7 @@ openloom/
 
 ## 企业版与商业合作
 
-OpenLoom 由 **跃创科技股份有限公司（Tradex CO., LTD.）** 维护与开发。若贵公司需要企业团队版、私有化部署、权限治理、定制集成或商业授权服务，欢迎与我们联系：
+OpenLoka 由 **跃创科技股份有限公司（Tradex CO., LTD.）** 维护与开发。若贵公司需要企业团队版、私有化部署、权限治理、定制集成或商业授权服务，欢迎与我们联系：
 
 - **官方网站**：https://www.tradex-tech.com/
 - **电子邮箱**：[service@tradex-tech.com](mailto:service@tradex-tech.com)
@@ -214,4 +214,4 @@ OpenLoom 由 **跃创科技股份有限公司（Tradex CO., LTD.）** 维护与�
 ## 许可与商标声明
 
 - 本项目源代码采用 **[Apache License 2.0](LICENSE)** 许可；版权归属详见 [NOTICE](NOTICE)。
-- **`OpenLoom`** 与 **`Tradex`（跃创科技）** 的名称、标识与品牌识别属 **跃创科技股份有限公司** 商标权范围，不包含于 Apache-2.0 许可之内。
+- **`OpenLoka`** 与 **`Tradex`（跃创科技）** 的名称、标识与品牌识别属 **跃创科技股份有限公司** 商标权范围，不包含于 Apache-2.0 许可之内。

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use openloom_core::profiles::match_model_profile;
-use openloom_core::{
+use openloka_core::profiles::match_model_profile;
+use openloka_core::{
     AppError, ChatImageAttachment, Conversation, MessageRecord, ModelProfile, Project,
     SamplingOverrides,
 };

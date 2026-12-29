@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory = $false)]
-  [string]$ProcessName = "openloom",
+  [string]$ProcessName = "openloka",
   [Parameter(Mandatory = $true)]
   [string]$OutPath
 )

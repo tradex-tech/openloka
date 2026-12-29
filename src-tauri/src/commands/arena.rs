@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use openloom_core::{
+use openloka_core::{
     default_arena_presets, AppError, ArenaPromptPreset, ArenaRun, ArenaRunRequest,
     ArenaScorecardBundle,
 };

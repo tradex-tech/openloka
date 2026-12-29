@@ -66,14 +66,14 @@ export function ScorecardModal({ open, bundle, onClose }: ScorecardModalProps) {
   const handleDownloadSvg = () => {
     triggerDownload(
       new Blob([bundle.svg], { type: "image/svg+xml;charset=utf-8" }),
-      `openloom-scorecard-${dateTag}.svg`,
+      `openloka-scorecard-${dateTag}.svg`,
     );
   };
 
   const handleDownloadPng = async () => {
     const blob = await svgToPngBlob(bundle.svg);
     if (blob) {
-      triggerDownload(blob, `openloom-scorecard-${dateTag}.png`);
+      triggerDownload(blob, `openloka-scorecard-${dateTag}.png`);
     }
   };
 

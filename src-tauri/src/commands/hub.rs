@@ -2,15 +2,15 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use openloom_core::{
+use openloka_core::{
     AppError, DirectorySourceType, DownloadTask, MirrorId, ModelDirectory, ModelRecord,
     PreFlightResult, RankingsSnapshot, RemoteModelResult, ScanSummary, SecuritySettings,
 };
-use openloom_runtime::hub::rankings::load_evaluated_rankings;
-use openloom_runtime::{create_hardware_probe, EventSink};
-use openloom_runtime::hub::preflight::preflight_remote_gguf_with_token;
-use openloom_runtime::hub::scanner::scan_all_models;
-use openloom_runtime::hub::search::{search_remote_models as runtime_search, SearchOptions};
+use openloka_runtime::hub::rankings::load_evaluated_rankings;
+use openloka_runtime::{create_hardware_probe, EventSink};
+use openloka_runtime::hub::preflight::preflight_remote_gguf_with_token;
+use openloka_runtime::hub::scanner::scan_all_models;
+use openloka_runtime::hub::search::{search_remote_models as runtime_search, SearchOptions};
 use serde_json::json;
 use tauri::{AppHandle, State};
 
@@ -114,7 +114,7 @@ pub async fn search_remote_models(
             .security
             .as_ref()
             .is_some_and(|s| s.findings.iter().any(|f| f.code == "SUSPICIOUS_REPO_FILES"));
-        let mut rep = openloom_core::security::evaluate_repo_trust(
+        let mut rep = openloka_core::security::evaluate_repo_trust(
             &item.repo_id,
             item.downloads,
             has_suspicious,
@@ -149,7 +149,7 @@ pub async fn preflight_remote_gguf(
     )
     .await;
     // Merge publisher trust evaluation from user's persisted SecuritySettings with template audit.
-    let mut repo_sec = openloom_runtime::hub::security::SecurityGate::evaluate_remote(
+    let mut repo_sec = openloka_runtime::hub::security::SecurityGate::evaluate_remote(
         Some(&state.store),
         &repo_id,
         0,

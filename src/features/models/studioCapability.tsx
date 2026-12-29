@@ -3,7 +3,7 @@ import { InfoTooltip } from "@/core/components/InfoTooltip";
 import type { StudioModelCapability, StudioModelRole } from "@/core/types/ipc";
 
 /**
- * Mirrors `openloom_core::classify_studio_capability` for instant client-side labeling
+ * Mirrors `openloka_core::classify_studio_capability` for instant client-side labeling
  * and filtering across Model Hub rankings, remote search, local library, and Studio.
  */
 export function getStudioModelCapability(

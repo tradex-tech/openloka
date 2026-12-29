@@ -6,7 +6,8 @@ import type { MirrorId } from "@/core/types/ipc";
 export type ThemeMode = "system" | "light" | "dark";
 export type LanguageSetting = "system" | SupportedLocale;
 
-const THEME_STORAGE_KEY = "openloom-theme";
+const THEME_STORAGE_KEY = "openloka-theme";
+const LEGACY_THEME_STORAGE_KEY = "openloom-theme";
 
 export function applyThemeToDocument(mode: ThemeMode): void {
   if (typeof window === "undefined") return;
@@ -43,7 +44,9 @@ interface AppState {
 
 function readInitialTheme(): ThemeMode {
   if (typeof window === "undefined") return "system";
-  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+  const saved =
+    window.localStorage.getItem(THEME_STORAGE_KEY) ??
+    window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
   return saved === "light" || saved === "dark" || saved === "system" ? saved : "system";
 }
 

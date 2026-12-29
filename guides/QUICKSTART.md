@@ -1,22 +1,22 @@
 # Quickstart Guide
 
-Get OpenLoom running on Windows 10/11 (x64) in under 5 minutes.
+Get OpenLoka running on Windows 10/11 (x64) in under 5 minutes.
 
-## 1. Install OpenLoom
+## 1. Install OpenLoka
 
-Download the latest release from **[GitHub Releases](https://github.com/tradex-tech/openloom/releases)**:
+Download the latest release from **[GitHub Releases](https://github.com/tradex-tech/openloka/releases)**:
 
-- **NSIS Installer (recommended)**: `OpenLoom_0.5.0_x64-setup.exe`
-- **Enterprise MSI Installer**: `OpenLoom_0.5.0_x64_en-US.msi`
+- **NSIS Installer (recommended)**: `OpenLoka_0.5.0_x64-setup.exe`
+- **Enterprise MSI Installer**: `OpenLoka_0.5.0_x64_en-US.msi`
 
-OpenLoom keeps its desktop shell lightweight by decoupling the `llama.cpp` inference binary from the installer.
+OpenLoka keeps its desktop shell lightweight by decoupling the `llama.cpp` inference binary from the installer.
 
 ## 2. Install or Import `llama.cpp`
 
 1. Open the **Hardware & Engines** tab in the top navigation bar.
 2. Check your detected GPU, WDDM shared memory limit, and recommended backend (`Vulkan`, `CUDA`, or `CPU`).
 3. Click **Fetch Official Releases** → pick the matching build (e.g. `vulkan` for Intel Arc / AMD Radeon iGPUs, `cuda` for NVIDIA GPUs) → click **Install**.
-   - OpenLoom verifies published SHA-256 digests automatically.
+   - OpenLoka verifies published SHA-256 digests automatically.
    - Behind a restricted network? Click **Import .zip** to load an official `llama.cpp` archive downloaded manually.
 4. *(Optional)* Run the 15-second **Hardware Speed Calibration** (`llama-bench`) card on **Hardware & Engines** to benchmark `fa=0 f16`, `fa=1 f16`, and `fa=1 q8_0` locally and apply the fastest safe profile automatically.
 

@@ -141,7 +141,7 @@ export function CutoutIdPhotoSidePanel({
         }
       })
       .catch(() => {
-        // Keep built-in fallback list matching openloom-core.
+        // Keep built-in fallback list matching openloka-core.
       });
     return () => {
       active = false;

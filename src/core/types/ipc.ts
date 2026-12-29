@@ -1,4 +1,4 @@
-// Re-exports auto-generated DTOs from `openloom-core` (`cargo test -p openloom-core --features ts`).
+// Re-exports auto-generated DTOs from `openloka-core` (`cargo test -p openloka-core --features ts`).
 export type { AnonymousHardwareScorecard } from "./generated/AnonymousHardwareScorecard";
 export type { AnonymousHardwareSpec } from "./generated/AnonymousHardwareSpec";
 export type { AnonymousScorecardEntry } from "./generated/AnonymousScorecardEntry";

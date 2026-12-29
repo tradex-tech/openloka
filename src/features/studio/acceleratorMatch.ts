@@ -1,7 +1,7 @@
 import type { StudioAcceleratorPack } from "@/core/types/ipc";
 
 /**
- * Strictly mirrors Rust `openloom_core::accelerator_pack_matches_family`,
+ * Strictly mirrors Rust `openloka_core::accelerator_pack_matches_family`,
  * guaranteeing zero cross-architecture bleed between Qwen sub-families.
  */
 export function acceleratorPackMatchesFamily(

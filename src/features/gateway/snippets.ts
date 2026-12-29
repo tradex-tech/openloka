@@ -13,15 +13,15 @@ export interface ToolSnippet {
 
 export function buildGatewaySnippets(params: GatewaySnippetParams): ToolSnippet[] {
   const base = params.baseUrl.replace(/\/$/, "");
-  const key = params.apiKey.trim() || "openloom-local";
-  const model = params.modelName.trim() || "openloom-local";
+  const key = params.apiKey.trim() || "openloka-local";
+  const model = params.modelName.trim() || "openloka-local";
 
   const opencode = JSON.stringify(
     {
       provider: {
-        openloom: {
+        openloka: {
           npm: "@ai-sdk/openai-compatible",
-          name: "OpenLoom Local",
+          name: "OpenLoka Local",
           options: {
             baseURL: `${base}/v1`,
             apiKey: key,

@@ -1,6 +1,6 @@
 # Intel Arc & MoE Laptop Tuning Guide
 
-OpenLoom is specifically tuned for everyday hybrid laptops — especially **Intel Core Ultra + Intel Arc iGPUs** with **32GB system RAM**.
+OpenLoka is specifically tuned for everyday hybrid laptops — especially **Intel Core Ultra + Intel Arc iGPUs** with **32GB system RAM**.
 
 ## Why Intel Arc Laptops Behave Differently
 
@@ -8,11 +8,11 @@ Unlike discrete GPUs with dedicated GDDR6, Intel Arc integrated GPUs draw from *
 
 - Windows defaults to exposing roughly **50%–57%** of total RAM as shared GPU memory (e.g., `~17.9 GiB` on a `32 GiB` laptop).
 - Hybrid CPUs mix fast **P-Cores** (Performance) with slower **E-Cores** (Efficiency). Putting decode threads on E-Cores stalls token generation.
-- OpenLoom probes both values automatically using **DXGI**, **PDH**, and **`GetLogicalProcessorInformationEx`**.
+- OpenLoka probes both values automatically using **DXGI**, **PDH**, and **`GetLogicalProcessorInformationEx`**.
 
 ## Default Optimizations Applied Automatically
 
-| Setting | What OpenLoom Sets | Why It Matters |
+| Setting | What OpenLoka Sets | Why It Matters |
 | :--- | :--- | :--- |
 | **Backend** | `Vulkan` | Best stability and throughput on Intel Arc iGPUs |
 | **Decode Threads (`-t`)** | `pCoreCount` (e.g. `6` on Ultra 9 285H) | Avoids E-Core synchronization stalls during decode |
@@ -21,7 +21,7 @@ Unlike discrete GPUs with dedicated GDDR6, Intel Arc integrated GPUs draw from *
 | **KV Cache Quant** | `q8_0` | Cuts KV cache RAM ~47% vs `f16` with negligible quality loss |
 | **Batch Sizing (`-b / -ub`)** | `1024 / 256` (on Unified Memory iGPUs) | Empirically +9.4% prefill & +4% decode faster than `512` on Arc UMA |
 | **SWA Full Cache (`--swa-full`)** | Auto-enabled on `Gemma-2/3/4`, `Cohere2`, `SmolLM3` | Preserves `--cache-reuse` across multi-turn chats on sliding-window models |
-| **Disk Prefix Cache (`--slot-save-path`)** | `%LOCALAPPDATA%\OpenLoom\cache\slots` | Persists reusable KV prompt prefixes on disk across sessions |
+| **Disk Prefix Cache (`--slot-save-path`)** | `%LOCALAPPDATA%\OpenLoka\cache\slots` | Persists reusable KV prompt prefixes on disk across sessions |
 | **Linear K-Quant Preference** | Prefers `Q4_K_M` / `Q5_K_M` / `Q6_K` over `IQ4_*` | Linear K-quants sustain ~40% higher effective bandwidth than lookup-table `IQ4_*` on Vulkan/Arc |
 | **Windows Commit Limit Guard** | Probes `GlobalMemoryStatusEx` | Warns (`WARN_COMMIT_LIMIT`) before launching models exceeding available RAM + pagefile |
 | **Slot Prompt Caching** | `--cache-reuse 256` | Cuts repeated prompt prefill latency in multi-turn chats |
@@ -30,15 +30,15 @@ Unlike discrete GPUs with dedicated GDDR6, Intel Arc integrated GPUs draw from *
 
 A **Mixture-of-Experts (MoE)** model like `Qwen3-Coder-30B-A3B` (`UD-Q4_K_XL`, ~16.5 GiB) only activates ~3B parameters per token. Instead of crashing with OOM or dropping to pure CPU:
 
-1. OpenLoom keeps attention layers, shared layers, and as many routed experts as safely fit inside your Intel Arc GPU pool.
+1. OpenLoka keeps attention layers, shared layers, and as many routed experts as safely fit inside your Intel Arc GPU pool.
 2. Only the excess expert layers are pinned to fast system RAM via **`--n-cpu-moe N`**.
-3. If an unexpected allocation spike triggers OOM, OpenLoom's **2-level fallback state machine** automatically retries with tighter KV cache / more CPU MoE layers.
+3. If an unexpected allocation spike triggers OOM, OpenLoka's **2-level fallback state machine** automatically retries with tighter KV cache / more CPU MoE layers.
 
-> **Tip**: Always click **Preview** (L2 Pre-Flight) in **Models → Discover & Pre-Flight** before downloading large MoE models. OpenLoom reads only ≤ 8 MiB of the remote GGUF header and shows the exact `--n-cpu-moe` count for your machine.
+> **Tip**: Always click **Preview** (L2 Pre-Flight) in **Models → Discover & Pre-Flight** before downloading large MoE models. OpenLoka reads only ≤ 8 MiB of the remote GGUF header and shows the exact `--n-cpu-moe` count for your machine.
 
 ## Running 80B–120B Sparse MoE (`NVMe Stretch`)
 
-For sparse MoE models exceeding physical RAM (up to **`2.5×` total RAM**), OpenLoom unlocks the violet **`NVMe Stretch`** rating instead of blocking them as *Not Recommended* (oversized **Dense** models such as 70B Dense remain *Not Recommended* due to SSD bandwidth physics):
+For sparse MoE models exceeding physical RAM (up to **`2.5×` total RAM**), OpenLoka unlocks the violet **`NVMe Stretch`** rating instead of blocking them as *Not Recommended* (oversized **Dense** models such as 70B Dense remain *Not Recommended* due to SSD bandwidth physics):
 
 - Empirically locked to **`--load-mode mmap` + `--cpu-moe` + asymmetric `q8_0/q4_0` KV** (skipping discrete `--moe-cache-mib`).
 - On a 32 GB Intel Arc laptop (`gemma-4-26B-A4B`, 12.66 GiB), `mmap + --cpu-moe` keeps routed experts file-backed (consuming only **`+3.38 GiB`** Windows Commit vs **`+11.28 GiB`** with DirectIO/`dio`) while loading **38.4% faster** and prefilling **5.5× faster** than regex `-ot` overrides.

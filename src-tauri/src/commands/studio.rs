@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use openloom_core::{
+use openloka_core::{
     list_id_photo_presets, AppError, BackendKind, FaceRestoreRequest, IdPhotoPresetSpec,
     IdPhotoRequest, MirrorId, OcrResult, QuickEditOps, StudioAcceleratorPack, StudioAsset,
     StudioCatalogItem,
@@ -9,8 +9,8 @@ use openloom_core::{
     StudioGenerateRequest, StudioGenerateVideoRequest, StudioMediaType, StudioModelRecord,
     StudioModelRole, StudioPromptMode, StudioRemoteModelResult,
 };
-use openloom_runtime::hardware::create_hardware_probe;
-use openloom_runtime::store::studio::StudioAssetFilter;
+use openloka_runtime::hardware::create_hardware_probe;
+use openloka_runtime::store::studio::StudioAssetFilter;
 use tauri::{AppHandle, State};
 
 use crate::event_sink::TauriEventSink;
@@ -210,7 +210,7 @@ pub fn studio_quick_edit(
     asset_id: String,
     ops: QuickEditOps,
 ) -> Result<StudioAsset, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state
         .studio
         .run_quick_edit(&state.store, &asset_id, &ops, &sink)
@@ -222,7 +222,7 @@ pub async fn studio_remove_background(
     state: State<'_, AppState>,
     asset_id: String,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_remove_background(state.store.clone(), asset_id, sink)
@@ -237,7 +237,7 @@ pub async fn studio_erase_object(
     mask_base64: String,
     feather_px: Option<u32>,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_erase_object(state.store.clone(), asset_id, mask_base64, feather_px, sink)
@@ -252,7 +252,7 @@ pub async fn studio_upscale_image(
     scale: u8,
     preset: String,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_upscale_image(state.store.clone(), asset_id, scale, preset, sink)
@@ -269,7 +269,7 @@ pub async fn studio_start_batch(
     scale: Option<u8>,
     preset: Option<String>,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_batch(
@@ -298,7 +298,7 @@ pub async fn studio_install_tool_runtime(
     state: State<'_, AppState>,
     engine_kind: String,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state
         .studio
         .install_tool_runtime(&engine_kind, sink)
@@ -356,7 +356,7 @@ pub async fn studio_install_sdcpp_engine(
     state: State<'_, AppState>,
     backend: BackendKind,
 ) -> Result<StudioEngineStatus, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state.studio.install_sdcpp_engine(backend, sink).await
 }
 
@@ -378,7 +378,7 @@ pub async fn studio_download_catalog_model(
     catalog_id: String,
     mirror: MirrorId,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_download_catalog_model(state.store.clone(), catalog_id, mirror, sink)
@@ -396,7 +396,7 @@ pub async fn studio_pause_download(
     job_id: String,
     app: AppHandle,
 ) -> Result<bool, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state.studio.pause_download(&job_id, &sink).await)
 }
 
@@ -406,7 +406,7 @@ pub async fn studio_resume_download(
     state: State<'_, AppState>,
     job_id: String,
 ) -> Result<(), AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state
         .studio
         .resume_download(state.store.clone(), job_id, sink)
@@ -451,7 +451,7 @@ pub async fn studio_download_remote_model(
     filename: String,
     mirror: MirrorId,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_download_remote_model(state.store.clone(), repo_id, filename, mirror, sink)
@@ -466,7 +466,7 @@ pub async fn studio_enhance_prompt(
     mode: StudioPromptMode,
     target_family: Option<String>,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state
         .studio
         .enhance_prompt(
@@ -486,7 +486,7 @@ pub async fn studio_generate_image(
     state: State<'_, AppState>,
     req: StudioGenerateRequest,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_generate_image(state.store.clone(), state.runtime.clone(), req, sink)
@@ -499,7 +499,7 @@ pub async fn studio_edit_image(
     state: State<'_, AppState>,
     req: StudioEditRequest,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_edit_image(state.store.clone(), state.runtime.clone(), req, sink)
@@ -509,7 +509,7 @@ pub async fn studio_edit_image(
 #[tauri::command]
 pub fn studio_list_sessions(
     state: State<'_, AppState>,
-) -> Result<Vec<openloom_core::StudioSession>, AppError> {
+) -> Result<Vec<openloka_core::StudioSession>, AppError> {
     state.studio.list_sessions(&state.store)
 }
 
@@ -517,7 +517,7 @@ pub fn studio_list_sessions(
 pub fn studio_create_session(
     state: State<'_, AppState>,
     title: String,
-) -> Result<openloom_core::StudioSession, AppError> {
+) -> Result<openloka_core::StudioSession, AppError> {
     state.studio.create_session(&state.store, &title)
 }
 
@@ -540,7 +540,7 @@ pub fn studio_list_session_assets(
 #[tauri::command]
 pub async fn studio_get_runtime_status(
     state: State<'_, AppState>,
-) -> Result<openloom_core::StudioRuntimeStatus, AppError> {
+) -> Result<openloka_core::StudioRuntimeStatus, AppError> {
     Ok(state.studio.get_runtime_status().await)
 }
 
@@ -549,7 +549,7 @@ pub async fn studio_unload_runtime(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state.studio.unload_runtime(&sink).await;
     Ok(())
 }
@@ -566,7 +566,7 @@ pub async fn studio_generate_id_photo(
     asset_id: String,
     request: IdPhotoRequest,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_generate_id_photo(state.store.clone(), asset_id, request, sink)
@@ -580,7 +580,7 @@ pub async fn studio_export_id_photo_sheet(
     asset_id: String,
     request: IdPhotoRequest,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_export_id_photo_sheet(state.store.clone(), asset_id, request, sink)
@@ -593,7 +593,7 @@ pub async fn studio_run_ocr(
     state: State<'_, AppState>,
     asset_id: String,
 ) -> Result<OcrResult, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state.studio.run_ocr(&state.store, &asset_id, sink).await
 }
 
@@ -603,7 +603,7 @@ pub async fn studio_restore_faces(
     state: State<'_, AppState>,
     request: FaceRestoreRequest,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_face_restore(state.store.clone(), request, sink)
@@ -616,7 +616,7 @@ pub async fn studio_generate_video(
     state: State<'_, AppState>,
     req: StudioGenerateVideoRequest,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_generate_video(state.store.clone(), state.runtime.clone(), req, sink)
@@ -631,7 +631,7 @@ pub fn studio_extract_video_frame(
     png_base64: String,
     timestamp_ms: i64,
 ) -> Result<StudioAsset, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state
         .studio
         .extract_video_frame(&state.store, &video_asset_id, &png_base64, timestamp_ms, &sink)
@@ -651,7 +651,7 @@ pub async fn studio_install_accelerator_pack(
     pack_id: String,
     mirror: Option<MirrorId>,
 ) -> Result<String, AppError> {
-    let sink: Arc<dyn openloom_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     Ok(state
         .studio
         .start_install_accelerator_pack(state.store.clone(), pack_id, mirror, sink)

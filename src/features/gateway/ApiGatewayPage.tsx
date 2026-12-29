@@ -82,7 +82,7 @@ export function ApiGatewayPage() {
   const snippets = buildGatewaySnippets({
     baseUrl,
     apiKey,
-    modelName: status?.activeModelName ?? "openloom-local",
+    modelName: status?.activeModelName ?? "openloka-local",
   });
 
   return (

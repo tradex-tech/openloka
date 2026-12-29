@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimal default capability for OpenLoom main window",
+  "description": "Minimal default capability for OpenLoka main window",
   "windows": ["main"],
   "permissions": [
     "core:default",

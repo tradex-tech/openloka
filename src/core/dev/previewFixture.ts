@@ -243,7 +243,7 @@ export function applyDevPreviewIfRequested(
   if (tab === "benchmark") {
     const hw = {
       schemaVersion: "1.0",
-      openloomVersion: "0.5.0",
+      openlokaVersion: "0.5.0",
       osFamily: "Windows",
       arch: "x86_64",
       cpuModel: "Intel(R) Core(TM) Ultra 9 285H",
@@ -342,7 +342,7 @@ export function applyDevPreviewIfRequested(
         },
       ],
     };
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400"><rect width="960" height="400" rx="18" fill="#0b101b" stroke="#1f2937" stroke-width="2"/><text x="36" y="46" fill="#f8fafc" font-family="Inter,Segoe UI,sans-serif" font-size="22" font-weight="700">OpenLoom Hardware Scorecard</text><text x="924" y="44" text-anchor="end" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="13">v0.5.0 · 2026-12-29</text><rect x="36" y="66" width="888" height="58" rx="12" fill="#0f172a" stroke="#1e293b"/><text x="54" y="90" fill="#e2e8f0" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Intel(R) Arc(TM) 140T GPU (18.0 GB UMA)</text><text x="54" y="111" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">Intel Core Ultra 9 285H · 31 GB RAM · Windows</text><text x="36" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">MODEL / QUANT</text><text x="330" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">DECODE SPEED (tok/s)</text><text x="908" y="148" text-anchor="end" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">TTFT · PREFILL · VRAM</text><rect x="36" y="158" width="888" height="52" rx="10" fill="#111827" stroke="#10b98166"/><text x="52" y="180" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3-4B-Instruct</text><text x="52" y="198" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 2.3 GB · vulkan</text><rect x="330" y="179" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="179" width="200" height="10" rx="5" fill="#10b981"/><text x="544" y="188" fill="#34d399" font-family="monospace" font-size="12" font-weight="700">22.8 t/s</text><text x="908" y="188" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">210 ms · 182.4 t/s · 3420 MiB</text><rect x="36" y="220" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="242" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3VL-8B-Instruct</text><text x="52" y="260" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 4.7 GB · vulkan</text><rect x="330" y="241" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="241" width="110" height="10" rx="5" fill="#3b82f6"/><text x="544" y="250" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">12.6 t/s</text><text x="908" y="250" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">390 ms · 94.5 t/s · 6840 MiB</text><rect x="36" y="282" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="304" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Gemma-4-26B-A4B-It</text><text x="52" y="322" fill="#94a3b8" font-family="monospace" font-size="11">UD-IQ4_XS · 12.7 GB · vulkan</text><rect x="330" y="303" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="303" width="75" height="10" rx="5" fill="#3b82f6"/><text x="544" y="312" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">8.6 t/s</text><text x="908" y="312" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">740 ms · 38.2 t/s · 10960 MiB</text><text x="36" y="378" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11">100% Local · Zero Telemetry · Zero PII</text></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400"><rect width="960" height="400" rx="18" fill="#0b101b" stroke="#1f2937" stroke-width="2"/><text x="36" y="46" fill="#f8fafc" font-family="Inter,Segoe UI,sans-serif" font-size="22" font-weight="700">OpenLoka Hardware Scorecard</text><text x="924" y="44" text-anchor="end" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="13">v0.5.0 · 2026-12-29</text><rect x="36" y="66" width="888" height="58" rx="12" fill="#0f172a" stroke="#1e293b"/><text x="54" y="90" fill="#e2e8f0" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Intel(R) Arc(TM) 140T GPU (18.0 GB UMA)</text><text x="54" y="111" fill="#94a3b8" font-family="Inter,Segoe UI,sans-serif" font-size="12">Intel Core Ultra 9 285H · 31 GB RAM · Windows</text><text x="36" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">MODEL / QUANT</text><text x="330" y="148" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">DECODE SPEED (tok/s)</text><text x="908" y="148" text-anchor="end" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11" font-weight="600">TTFT · PREFILL · VRAM</text><rect x="36" y="158" width="888" height="52" rx="10" fill="#111827" stroke="#10b98166"/><text x="52" y="180" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3-4B-Instruct</text><text x="52" y="198" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 2.3 GB · vulkan</text><rect x="330" y="179" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="179" width="200" height="10" rx="5" fill="#10b981"/><text x="544" y="188" fill="#34d399" font-family="monospace" font-size="12" font-weight="700">22.8 t/s</text><text x="908" y="188" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">210 ms · 182.4 t/s · 3420 MiB</text><rect x="36" y="220" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="242" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Qwen3VL-8B-Instruct</text><text x="52" y="260" fill="#94a3b8" font-family="monospace" font-size="11">Q4_K_M · 4.7 GB · vulkan</text><rect x="330" y="241" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="241" width="110" height="10" rx="5" fill="#3b82f6"/><text x="544" y="250" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">12.6 t/s</text><text x="908" y="250" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">390 ms · 94.5 t/s · 6840 MiB</text><rect x="36" y="282" width="888" height="52" rx="10" fill="#111827" stroke="#1f2937"/><text x="52" y="304" fill="#f1f5f9" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="600">Gemma-4-26B-A4B-It</text><text x="52" y="322" fill="#94a3b8" font-family="monospace" font-size="11">UD-IQ4_XS · 12.7 GB · vulkan</text><rect x="330" y="303" width="200" height="10" rx="5" fill="#1e293b"/><rect x="330" y="303" width="75" height="10" rx="5" fill="#3b82f6"/><text x="544" y="312" fill="#e2e8f0" font-family="monospace" font-size="12" font-weight="700">8.6 t/s</text><text x="908" y="312" text-anchor="end" fill="#94a3b8" font-family="monospace" font-size="11">740 ms · 38.2 t/s · 10960 MiB</text><text x="36" y="378" fill="#64748b" font-family="Inter,Segoe UI,sans-serif" font-size="11">100% Local · Zero Telemetry · Zero PII</text></svg>`;
     useArenaStore.setState({
       runs: [sampleRun],
       activeRunId: sampleRun.id,
@@ -351,7 +351,7 @@ export function applyDevPreviewIfRequested(
         scorecard: {
           schemaVersion: "1.0",
           generatedDate: "2026-12-28",
-          openloomVersion: "0.5.0",
+          openlokaVersion: "0.5.0",
           hardware: hw,
           maxTokens: 512,
           thinkingBudget: "off",
@@ -373,7 +373,7 @@ export function applyDevPreviewIfRequested(
           privacyGuarantee: "Zero PII",
         },
         markdown:
-          "## OpenLoom Anonymous Hardware Scorecard\n\n- **GPU**: Intel(R) Arc(TM) 140T GPU (18.0 GB UMA)\n- **CPU**: Intel Core Ultra 9 285H (16 cores, 6 P-cores) | **RAM**: 31 GB\n\n| Model | Quant | Decode | TTFT |\n| :--- | :--- | ---: | ---: |\n| Qwen3-4B-Instruct | `Q4_K_M` | **22.8 t/s** | 210 ms |\n| Qwen3VL-8B-Instruct | `Q4_K_M` | **12.6 t/s** | 390 ms |\n| Gemma-4-26B-A4B-It | `UD-IQ4_XS` | **8.6 t/s** | 740 ms |",
+          "## OpenLoka Anonymous Hardware Scorecard\n\n- **GPU**: Intel(R) Arc(TM) 140T GPU (18.0 GB UMA)\n- **CPU**: Intel Core Ultra 9 285H (16 cores, 6 P-cores) | **RAM**: 31 GB\n\n| Model | Quant | Decode | TTFT |\n| :--- | :--- | ---: | ---: |\n| Qwen3-4B-Instruct | `Q4_K_M` | **22.8 t/s** | 210 ms |\n| Qwen3VL-8B-Instruct | `Q4_K_M` | **12.6 t/s** | 390 ms |\n| Gemma-4-26B-A4B-It | `UD-IQ4_XS` | **8.6 t/s** | 740 ms |",
         svg,
       },
     });
@@ -745,10 +745,10 @@ export function applyDevPreviewIfRequested(
       tool === "ocr"
         ? {
             blocks: [
-              { text: "OpenLoom Local Studio", confidence: 0.99, bbox: [120, 110, 420, 56] },
+              { text: "OpenLoka Local Studio", confidence: 0.99, bbox: [120, 110, 420, 56] },
               { text: "100% 離線隱私文字擷取", confidence: 0.97, bbox: [120, 210, 380, 48] },
             ],
-            fullText: "OpenLoom Local Studio\n100% 離線隱私文字擷取",
+            fullText: "OpenLoka Local Studio\n100% 離線隱私文字擷取",
             elapsedMs: 312,
             imageWidth: 1024,
             imageHeight: 768,

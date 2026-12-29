@@ -1,4 +1,4 @@
-use openloom_core::{AppError, McpServerConfig, McpServerStatus, McpToolInfo};
+use openloka_core::{AppError, McpServerConfig, McpServerStatus, McpToolInfo};
 use tauri::State;
 
 use crate::AppState;

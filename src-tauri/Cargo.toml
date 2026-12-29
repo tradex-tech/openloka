@@ -1,23 +1,23 @@
 [package]
-name = "openloom"
+name = "openloka"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 homepage.workspace = true
 repository.workspace = true
-description = "Thin Tauri v2 desktop shell for OpenLoom"
+description = "Thin Tauri v2 desktop shell for OpenLoka"
 
 [lib]
-name = "openloom_lib"
+name = "openloka_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-openloom-core.workspace = true
-openloom-runtime.workspace = true
+openloka-core.workspace = true
+openloka-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

@@ -97,7 +97,7 @@ export function VideoPlayerStage({
     if (!isTauriRuntime()) return;
     const ext = asset.filePath.toLowerCase().endsWith(".mp4") ? "mp4" : "webm";
     const target = await save({
-      defaultPath: `openloom-video-${asset.id.slice(0, 8)}.${ext}`,
+      defaultPath: `openloka-video-${asset.id.slice(0, 8)}.${ext}`,
       filters: [{ name: "Video", extensions: [ext] }],
     });
     if (typeof target === "string" && target) {

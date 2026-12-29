@@ -13,7 +13,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { OpenLoomLogo } from "@/core/components/OpenLoomLogo";
+import { OpenLokaLogo } from "@/core/components/OpenLokaLogo";
 import { APP_VERSION } from "@/core/version";
 import { OomFallbackToast } from "@/features/runtime/OomFallbackToast";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
@@ -186,7 +186,7 @@ export function AppLayout({
             onClick={() => onSelectNav("chat")}
             className="flex items-center gap-2 text-left cursor-pointer"
           >
-            <OpenLoomLogo className="h-6 w-6 shrink-0" />
+            <OpenLokaLogo className="h-6 w-6 shrink-0" />
             <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
               {t("app.name")}
             </span>

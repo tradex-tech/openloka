@@ -1,8 +1,8 @@
-use openloom_runtime::events::EventSink;
+use openloka_runtime::events::EventSink;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
-/// Bridges `openloom-runtime` events to the Tauri frontend webview.
+/// Bridges `openloka-runtime` events to the Tauri frontend webview.
 #[derive(Clone)]
 pub struct TauriEventSink {
     app: AppHandle,
