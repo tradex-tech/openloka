@@ -106,6 +106,9 @@ pub fn build_llama_cli_args(
     }
     args.push("--no-webui".to_string());
     args.push("--metrics".to_string());
+    if plan.no_warmup {
+        args.push("--no-warmup".to_string());
+    }
 
     if plan.cpu_moe_all {
         args.push("--cpu-moe".to_string());

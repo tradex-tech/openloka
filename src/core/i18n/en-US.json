@@ -638,6 +638,7 @@
     "ERR_ENGINE_UNSUPPORTED": "This inference engine is not supported yet.",
     "ERR_ENGINE_START_FAILED": "Failed to start llama-server.",
     "ERR_ENGINE_OOM": "Out of memory even after automatic downgrade retries.",
+    "ERR_INSUFFICIENT_COMMIT": "Insufficient Windows virtual memory (Commit Limit). Close memory-heavy background apps and retry.",
     "ERR_NETWORK": "Network request failed.",
     "ERR_CHECKSUM_MISMATCH": "Downloaded file failed SHA-256 checksum verification.",
     "ERR_ARCHIVE_INVALID": "The engine archive is invalid or missing llama-server.",

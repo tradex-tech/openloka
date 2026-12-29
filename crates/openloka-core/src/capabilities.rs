@@ -20,6 +20,7 @@ pub struct LlamaCliCapabilities {
     pub dflash: bool,
     pub mtp: bool,
     pub image_max_tokens: bool,
+    pub no_warmup: bool,
 }
 
 impl LlamaCliCapabilities {
@@ -39,6 +40,7 @@ impl LlamaCliCapabilities {
             dflash: true,
             mtp: true,
             image_max_tokens: true,
+            no_warmup: true,
         }
     }
 }
@@ -98,6 +100,7 @@ pub fn parse_llama_help_capabilities(help: &str) -> LlamaCliCapabilities {
         dflash: lower.contains("draft-dflash"),
         mtp: lower.contains("draft-mtp"),
         image_max_tokens: lower.contains("--image-max-tokens"),
+        no_warmup: lower.contains("--no-warmup"),
     }
 }
 
@@ -158,6 +161,10 @@ pub fn apply_llama_capabilities(
     if !caps.image_max_tokens && plan.image_max_tokens.is_some() {
         plan.image_max_tokens = None;
         gated.push("--image-max-tokens");
+    }
+    if !caps.no_warmup && plan.no_warmup {
+        plan.no_warmup = false;
+        gated.push("--no-warmup");
     }
     if !caps.speculative && plan.draft_model_path.is_some() {
         plan.draft_model_path = None;
@@ -266,6 +273,7 @@ mod tests {
             --spec-type none,draft-simple,draft-mtp,draft-dflash
             -ctkd, --spec-draft-type-k TYPE
             --image-max-tokens N
+            --no-warmup
         ";
         assert_eq!(parse_llama_help_capabilities(help), LlamaCliCapabilities::all_enabled());
     }
@@ -283,6 +291,7 @@ mod tests {
         assert!(!caps.mmproj);
         assert!(!caps.speculative);
         assert!(!caps.image_max_tokens);
+        assert!(!caps.no_warmup);
     }
 
     #[test]
@@ -307,6 +316,7 @@ mod tests {
         plan.load_mode = Some("mmap".to_string());
         plan.mmproj_path = Some("mmproj.gguf".to_string());
         plan.image_max_tokens = Some(1024);
+        plan.no_warmup = true;
         plan.tensor_overrides = vec!["blk\\.0\\.ffn=CPU".to_string()];
         plan.moe_cache_mib = Some(512);
         plan.draft_model_path = Some("draft.gguf".to_string());
@@ -321,9 +331,11 @@ mod tests {
         assert!(gated.contains(&"-ot"));
         assert!(gated.contains(&"--load-mode"));
         assert!(gated.contains(&"--mmproj"));
+        assert!(gated.contains(&"--no-warmup"));
         assert!(gated.contains(&"--spec-type"));
         assert_eq!(plan.cache_reuse, 0);
         assert!(!plan.swa_full);
+        assert!(!plan.no_warmup);
         assert!(plan.mmproj_path.is_none());
         assert!(plan.image_max_tokens.is_none());
         assert!(plan.draft_model_path.is_none());

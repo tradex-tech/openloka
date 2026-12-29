@@ -458,6 +458,8 @@ use super::*;
         assert!(plan.cli_args.windows(2).any(|w| w == ["-ctk", "q8_0"]));
         assert!(plan.cli_args.windows(2).any(|w| w == ["-ctv", "q4_0"]));
         assert!(plan.cli_args.windows(2).any(|w| w == ["--load-mode", "mmap"]));
+        assert!(plan.no_warmup);
+        assert!(plan.cli_args.contains(&"--no-warmup".to_string()));
     }
 
     #[test]

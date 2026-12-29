@@ -439,6 +439,8 @@ pub struct LaunchPlan {
     pub image_max_tokens: Option<u32>,
     #[serde(default)]
     pub chat_template_override: Option<String>,
+    #[serde(default)]
+    pub no_warmup: bool,
     pub cli_args: Vec<String>,
 }
 

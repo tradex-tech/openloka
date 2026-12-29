@@ -3,7 +3,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use openloka_core::planner::{compute_launch_plan, DEFAULT_INTERNAL_PORT};
+use openloka_core::planner::moe_tier::check_commit_preflight_block;
+use openloka_core::planner::{compute_launch_plan, DEFAULT_INTERNAL_PORT, GIB};
 use openloka_core::profiles::match_model_profile;
 use openloka_core::{
     AppError, EngineRecord, HardwareSnapshot, MemoryTierMode, ModelRecord, PlanOverrides,
@@ -307,6 +308,47 @@ impl RuntimeController {
             .evict_other_gpu_holders(WorkloadKind::Llm, Arc::clone(&sink))
             .await;
 
+        let effective_hw = if hw.commit_available_bytes.is_some_and(|a| a < 8 * GIB) {
+            crate::hardware::create_hardware_probe()
+                .snapshot()
+                .await
+                .unwrap_or_else(|_| hw.clone())
+        } else {
+            hw.clone()
+        };
+        if let Some((avail, req)) = check_commit_preflight_block(&effective_hw, &plan) {
+            let err = AppError::InsufficientCommit(format!(
+                "Available virtual memory (Commit Limit): {:.2} GiB < minimum {:.2} GiB required. Close memory-heavy background apps and retry.",
+                avail as f64 / GIB as f64,
+                req as f64 / GIB as f64
+            ));
+            tracing::warn!(
+                model = %model.display_name,
+                avail_gib = avail as f64 / GIB as f64,
+                req_gib = req as f64 / GIB as f64,
+                "Blocked LLM startup due to critical Windows Commit Limit"
+            );
+            let mut st = self.status.lock().await;
+            st.state = RuntimeStateKind::Error;
+            st.last_error = Some(err.to_payload());
+            let snapshot = st.clone();
+            drop(st);
+            emit_status(&sink, &snapshot);
+            return Err(err);
+        }
+        if let Some(avail) = effective_hw.commit_available_bytes.filter(|&a| a < 8 * GIB) {
+            sink.emit_json(
+                "runtime://log",
+                json!({
+                    "level": "warn",
+                    "line": format!(
+                        "Low Windows Commit Limit ({:.2} GiB available); startup protection active.",
+                        avail as f64 / GIB as f64
+                    )
+                }),
+            );
+        }
+
         {
             let mut st = self.status.lock().await;
             st.state = RuntimeStateKind::Starting;
@@ -351,7 +393,18 @@ impl RuntimeController {
                 emit_status(&sink, &snapshot);
                 Ok(snapshot)
             }
-            Err(err) => {
+            Err(raw_err) => {
+                let err = match (&raw_err, effective_hw.commit_available_bytes) {
+                    (AppError::EngineStartFailed(msg), Some(avail))
+                        if avail < 8 * GIB && msg.contains("Timed out waiting for /health") =>
+                    {
+                        AppError::InsufficientCommit(format!(
+                            "Startup timed out under low Windows virtual memory (Commit Limit remaining: {:.2} GiB). Close background apps and retry.",
+                            avail as f64 / GIB as f64
+                        ))
+                    }
+                    _ => raw_err,
+                };
                 tracing::error!(
                     model = %model.display_name,
                     path = %model.path,

@@ -282,6 +282,7 @@ export function applyChatWorkbenchPreview(state: string): boolean {
         mmprojPath: null,
         imageMaxTokens: null,
         chatTemplateOverride: null,
+        noWarmup: false,
         cliArgs: [],
       },
       lastError: null,

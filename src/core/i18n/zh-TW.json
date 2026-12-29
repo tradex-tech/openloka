@@ -638,6 +638,7 @@
     "ERR_ENGINE_UNSUPPORTED": "此推理引擎尚未實作支援。",
     "ERR_ENGINE_START_FAILED": "啟動 llama-server 失敗。",
     "ERR_ENGINE_OOM": "經自動降檔重試後記憶體仍不足。",
+    "ERR_INSUFFICIENT_COMMIT": "系統可用虛擬記憶體（Commit Limit）不足，請先關閉佔用記憶體的背景程式後再試。",
     "ERR_NETWORK": "網路請求失敗。",
     "ERR_CHECKSUM_MISMATCH": "下載檔案 SHA-256 校驗失敗。",
     "ERR_ARCHIVE_INVALID": "壓縮檔無效或不包含 llama-server 執行檔。",

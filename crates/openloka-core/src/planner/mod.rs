@@ -329,6 +329,7 @@ pub fn compute_launch_plan(
         mmproj_path,
         image_max_tokens,
         chat_template_override,
+        no_warmup: memory_tier_mode == crate::MemoryTierMode::NvmeStretchMoE,
         cli_args: Vec::new(),
     };
     plan.cli_args = build_llama_cli_args(&plan, &meta.file_path, "127.0.0.1", DEFAULT_INTERNAL_PORT);

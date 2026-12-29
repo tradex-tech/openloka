@@ -23,7 +23,16 @@ use crate::events::EventSink;
 const MAX_STDERR_LINES: usize = 200;
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(250);
 const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
+const NVME_STRETCH_STARTUP_TIMEOUT: Duration = Duration::from_secs(240);
 const WARMUP_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn resolve_startup_timeout(base_timeout: Duration, args: &[String]) -> Duration {
+    if args.iter().any(|a| a == "--no-warmup") && base_timeout == DEFAULT_STARTUP_TIMEOUT {
+        NVME_STRETCH_STARTUP_TIMEOUT
+    } else {
+        base_timeout
+    }
+}
 
 pub struct LlamaCppEngine {
     startup_timeout: Duration,
@@ -148,7 +157,9 @@ impl ExecutionBackend for LlamaCppEngine {
             .timeout(Duration::from_secs(2))
             .build()
             .map_err(|e| AppError::Internal(e.to_string()))?;
-        let deadline = Instant::now() + self.startup_timeout;
+        let is_no_warmup = args.iter().any(|a| a == "--no-warmup");
+        let effective_timeout = resolve_startup_timeout(self.startup_timeout, args);
+        let deadline = Instant::now() + effective_timeout;
 
         loop {
             if let Ok(Some(status)) = proc.child.try_wait() {
@@ -168,8 +179,18 @@ impl ExecutionBackend for LlamaCppEngine {
 
             if let Ok(resp) = client.get(&health_url).send().await {
                 if resp.status().is_success() {
-                    // Best-effort silent 1-token warmup to trigger GPU shader compilation during load.
-                    run_silent_warmup(bind_port, &sink).await;
+                    if !is_no_warmup {
+                        // Best-effort silent 1-token warmup to trigger GPU shader compilation during load.
+                        run_silent_warmup(bind_port, &sink).await;
+                    } else {
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Skipped startup warmup (--no-warmup) to avoid NVMe cold-scan stall",
+                                "level": "info"
+                            }),
+                        );
+                    }
                     return Ok(proc);
                 }
             }
@@ -541,5 +562,21 @@ mod tests {
         .await;
         assert!(*flag.lock().unwrap());
         assert!(matches!(res, Err(AppError::Internal(s)) if s == "REACHED_ATTEMPT_1"));
+    }
+
+    #[test]
+    fn resolve_startup_timeout_widens_only_default_for_no_warmup() {
+        let regular = vec!["-m".to_string(), "m.gguf".to_string()];
+        let no_warmup = vec!["-m".to_string(), "m.gguf".to_string(), "--no-warmup".to_string()];
+        assert_eq!(
+            resolve_startup_timeout(DEFAULT_STARTUP_TIMEOUT, &regular),
+            DEFAULT_STARTUP_TIMEOUT
+        );
+        assert_eq!(
+            resolve_startup_timeout(DEFAULT_STARTUP_TIMEOUT, &no_warmup),
+            NVME_STRETCH_STARTUP_TIMEOUT
+        );
+        let custom = Duration::from_secs(10);
+        assert_eq!(resolve_startup_timeout(custom, &no_warmup), custom);
     }
 }

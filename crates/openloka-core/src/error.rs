@@ -38,6 +38,9 @@ pub enum AppError {
     #[error("Engine out of memory: {0}")]
     EngineOom(String),
 
+    #[error("Insufficient system virtual memory (Windows Commit Limit): {0}")]
+    InsufficientCommit(String),
+
     #[error("Network error: {0}")]
     Network(String),
 
@@ -89,6 +92,7 @@ impl AppError {
             AppError::EngineUnsupported(_) => "ERR_ENGINE_UNSUPPORTED",
             AppError::EngineStartFailed(_) => "ERR_ENGINE_START_FAILED",
             AppError::EngineOom(_) => "ERR_ENGINE_OOM",
+            AppError::InsufficientCommit(_) => "ERR_INSUFFICIENT_COMMIT",
             AppError::Network(_) => "ERR_NETWORK",
             AppError::ChecksumMismatch(_) => "ERR_CHECKSUM_MISMATCH",
             AppError::ArchiveInvalid(_) => "ERR_ARCHIVE_INVALID",
@@ -114,6 +118,7 @@ impl AppError {
             | AppError::EngineUnsupported(d)
             | AppError::EngineStartFailed(d)
             | AppError::EngineOom(d)
+            | AppError::InsufficientCommit(d)
             | AppError::Network(d)
             | AppError::ChecksumMismatch(d)
             | AppError::ArchiveInvalid(d)

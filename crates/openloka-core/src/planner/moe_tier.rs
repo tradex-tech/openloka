@@ -135,6 +135,31 @@ pub fn check_commit_guard(hw: &HardwareSnapshot, full_need_bytes: u64) -> Option
     }
 }
 
+/// Hard preflight guard returning `Some((available_bytes, min_required_bytes))` when Windows
+/// Commit Limit headroom is critically too low to survive `llama-server` initialization.
+pub fn check_commit_preflight_block(
+    hw: &HardwareSnapshot,
+    plan: &crate::types::LaunchPlan,
+) -> Option<(u64, u64)> {
+    let avail = hw.commit_available_bytes?;
+    let floor = (3.5 * GIB as f64) as u64;
+    let is_nvme = plan.memory_tier_mode == Some(MemoryTierMode::NvmeStretchMoE);
+    let min_req = if is_nvme {
+        plan.estimated_kv_cache_bytes
+            .saturating_add(3 * GIB)
+            .clamp(floor, 5 * GIB)
+    } else {
+        let total_est = plan
+            .estimated_gpu_bytes
+            .saturating_add(plan.estimated_ram_bytes);
+        if total_est < 3 * GIB {
+            return None;
+        }
+        total_est.min(floor)
+    };
+    (avail < min_req).then_some((avail, min_req))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,5 +272,74 @@ mod tests {
         assert!(ot3.is_empty());
         assert_eq!(ctv3, Some(KvCacheType::Q4_0));
         assert_eq!(lm3.as_deref(), Some("mmap"));
+    }
+
+    #[test]
+    fn commit_preflight_block_protects_against_critical_virtual_memory() {
+        let mut plan = crate::types::LaunchPlan {
+            backend: BackendKind::Vulkan,
+            selected_gpu_index: Some(0),
+            main_gpu_flag: None,
+            is_unified_memory: true,
+            context_length: 4096,
+            gpu_layers: 999,
+            n_cpu_moe: None,
+            cpu_moe_all: true,
+            flash_attention: true,
+            kv_cache_type: KvCacheType::Q8_0,
+            threads: 6,
+            threads_batch: 16,
+            batch_size: 512,
+            ubatch_size: 256,
+            parallel_slots: 1,
+            cache_reuse: 256,
+            swa_full: false,
+            mmap: true,
+            estimated_kv_cache_bytes: 512 * 1024 * 1024,
+            estimated_gpu_bytes: 4 * GIB,
+            estimated_ram_bytes: 2 * GIB,
+            safe_gpu_budget_bytes: 14 * GIB,
+            safe_ram_budget_bytes: 20 * GIB,
+            os_reserve_bytes: 4 * GIB,
+            total_system_ram_bytes: 32 * GIB,
+            experience_rating: crate::types::ExperienceRating::NvmeStretch,
+            warnings: Vec::new(),
+            profile: crate::profiles::match_model_profile("gemma4", ""),
+            fallback_level: 0,
+            draft_model_path: None,
+            moe_cache_fit: false,
+            moe_cache_mib: None,
+            moe_cache_cpu_share: None,
+            spec_type: None,
+            spec_draft_n_max: None,
+            spec_draft_p_min: None,
+            spec_draft_kv_type: None,
+            slot_save_path: None,
+            memory_tier_mode: Some(MemoryTierMode::NvmeStretchMoE),
+            tensor_overrides: Vec::new(),
+            kv_cache_type_v: Some(KvCacheType::Q4_0),
+            load_mode: Some("mmap".to_string()),
+            mmproj_path: None,
+            image_max_tokens: None,
+            chat_template_override: None,
+            no_warmup: true,
+            cli_args: Vec::new(),
+        };
+
+        assert_eq!(check_commit_preflight_block(&make_hw_with_commit(None), &plan), None);
+        assert_eq!(
+            check_commit_preflight_block(&make_hw_with_commit(Some(6 * GIB)), &plan),
+            None
+        );
+        assert!(check_commit_preflight_block(&make_hw_with_commit(Some(2 * GIB)), &plan).is_some());
+
+        // Non-NVMe tiny model never false-blocks.
+        plan.memory_tier_mode = Some(MemoryTierMode::GpuResident);
+        plan.estimated_gpu_bytes = GIB;
+        plan.estimated_ram_bytes = 512 * 1024 * 1024;
+        assert_eq!(
+            check_commit_preflight_block(&make_hw_with_commit(Some(2 * GIB)), &plan),
+            None
+        );
     }
 }
