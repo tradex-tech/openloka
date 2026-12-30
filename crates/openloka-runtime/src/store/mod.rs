@@ -5,6 +5,7 @@ pub mod legacy_migration;
 pub mod mcp;
 pub mod models;
 pub mod rag;
+pub mod rag_folders;
 mod rag_queries;
 pub mod settings;
 pub mod studio;
@@ -67,6 +68,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         10,
         "0010_project_rag",
         include_str!("migrations/0010_project_rag.sql"),
+    ),
+    (
+        11,
+        "0011_rag_folder_watch",
+        include_str!("migrations/0011_rag_folder_watch.sql"),
     ),
 ];
 
@@ -272,7 +278,7 @@ mod tests {
                     .map_err(|e| AppError::Database(e.to_string()))
             })
             .unwrap();
-        assert_eq!(mig_count, 10);
+        assert_eq!(mig_count, MIGRATIONS.len() as i64);
 
         drop(s2);
         let _ = fs::remove_dir_all(&dir);

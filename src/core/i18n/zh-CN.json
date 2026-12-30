@@ -111,7 +111,24 @@
     "calibrationTitle": "硬件极速自动校准（15 秒）",
     "calibrationDesc": "调用 llama-bench 实测本机 FA 与 KV Cache（F16 / Q8_0）真实速度，内存宽裕时自动启用更快配置。",
     "calibrationRun": "执行 15 秒校准",
-    "calibrationRunning": "校准中..."
+    "calibrationRunning": "校准中...",
+    "deepAccelTitle": "底层硬件直通与低功耗常驻加速",
+    "deepAccelSubtitle": "零显存争抢的 Intel NPU 静态分桶加速插件，以及绕过 Windows 内存分页锁的 IoRing 超界 MoE 直读引擎。",
+    "deepAccelSentinelBadge": "5 秒哨兵自动降级保护",
+    "npuCardTitle": "NPU 低功耗常驻加速插件（OpenVINO FP16）",
+    "npuCardDesc": "将后台动态文件夹建库（Granite-97M FP16）与扫描 PDF 离线 OCR（PP-OCRv4）卸载至 NPU，卸载 98% 以上 CPU 功耗且零显存占用；异常时 < 1 ms 自动退回 P-Core。",
+    "npuNotDetected": "未检测到专用 NPU（使用 CPU P-Core 副通道）",
+    "npuPluginOptional": "可选加速包未安装",
+    "npuLaneActive": "NPU 副通道启用中 · +0 MB GPU",
+    "npuCpuPcoreActive": "CPU P-Core 副通道待命 · +0 MB GPU",
+    "ioringCardTitle": "Windows 11 IoRing (QD=24) 超界 MoE 直读引擎",
+    "ioringCardDesc": "通过 kernelbase IoRing (QD=24) 非缓冲直读与 4096-byte 扇区信封对齐，搭配 512 MiB LFU 热专家缓存池，消除超大型稀疏 MoE 模型的 mmap 4 KiB 单页缺页阻塞。",
+    "ioringWin10Fallback": "当前系统不支持 IoRing（自动采用 Overlapped IOCP）",
+    "ioringSpeedupLabel": "冷读取加速比",
+    "ioringSentinelVerified": "5 秒健康哨兵已验证就绪",
+    "ioringSentinelStandby": "启动或测速时执行 5 秒哨兵验证",
+    "ioringBenchBtn": "实测 NVMe 直读加速",
+    "ioringBenchRunning": "实测中..."
   },
   "engines": {
     "title": "推理引擎管理（llama.cpp）",
@@ -534,7 +551,25 @@
       "previewModalTitle": "知识库原文溯源预览",
       "previewMatchedExcerpt": "检索命中关键片段",
       "previewParentContext": "完整母区块上下文（含保留表头／章节结构）",
-      "previewSection": "章节路径"
+      "previewSection": "章节路径",
+      "npuActiveBadge": "NPU 低功耗启用 · +0 MB GPU",
+      "npuFallbackBadge": "CPU P-Core 模式",
+      "npuLowPowerDesc": "可选 OpenVINO FP16 静态分桶插件，后台文件夹同步与扫描 OCR 零显存占用、不抢夺 CPU 性能核。",
+      "npuInstallBtn": "安装 NPU 加速包（{{size}}）",
+      "npuInstalling": "正在部署 OpenVINO NPU 与 FP16 权重（{{percent}}%）...",
+      "npuSwitchLabel": "切换 NPU 低功耗副通道加速",
+      "watchTitle": "动态同步文件夹（实时增量监听）",
+      "watchDesc": "自动监听新增、修改与删除文件；仅重新计算变动段落向量，自动忽略 Office 临时锁文件与构建目录。",
+      "watchBindBtn": "绑定文件夹",
+      "watchEmpty": "尚未绑定常驻同步文件夹。绑定团队合同、SOP 或项目目录后，后台保存即自动完成增量知识同步。",
+      "watchStatusIdle": "已同步",
+      "watchStatusSyncing": "同步中",
+      "watchStatusPaused": "已暂停",
+      "watchStatusError": "同步异常",
+      "watchTrackedCount": "追踪 {{count}} 份文档",
+      "watchToggleLabel": "切换文件夹自动同步",
+      "watchRescanBtn": "立即对账",
+      "watchUnbindBtn": "解除绑定"
     }
   },
   "gateway": {
@@ -1228,6 +1263,7 @@
     "popoverTitle": "本机三通道算力状态",
     "gpuLaneTitle": "主加速通道 (GPU)",
     "auxLaneTitle": "零争抢副通道 (P-Core)",
+    "auxLaneTitleNpu": "零争抢低功耗副通道 (NPU)",
     "memLaneTitle": "内存与前缀池 (RAM / NVMe)",
     "detecting": "探测中...",
     "standby": "待命",
@@ -1236,11 +1272,13 @@
     "vramLabel": "专用显存",
     "cpuFallback": "纯 CPU 模式",
     "auxSpec": "{{count}} 性能核 · +0 MB GPU",
+    "auxSpecNpu": "{{device}} · +0 MB GPU",
     "auxRunning": "执行中 · {{task}}",
     "auxLast": "最近 · {{task}} · {{ms}} ms",
     "auxNoRuns": "暂无执行记录",
     "kvCacheStat": "已缓存 {{count}} 组对话前缀 · {{size}}",
     "nvmeStreaming": "NVMe 分层流式加载中",
+    "ioringStreaming": "IoRing QD=24 直读中",
     "openLauncher": "启动与调参规划抽屉...",
     "openHardware": "硬件与引擎设置",
     "placement": {
@@ -1253,6 +1291,7 @@
     "auxTask": {
       "ragQuery": "知识库检索",
       "ragIngest": "知识库建库",
+      "ragWatchSync": "文件夹增量同步",
       "ocr": "离线 OCR",
       "default": "副通道任务"
     }

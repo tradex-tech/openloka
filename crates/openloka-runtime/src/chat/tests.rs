@@ -234,6 +234,7 @@ use super::tool_round::emit_strict_abstention_turn;
                         fts_tokens: "gross margin 64 2".to_string(),
                         embedding_f16: vec![0u8; 768],
                         estimated_tokens: 24,
+                        chunk_sha256: None,
                     }],
                 }],
             )

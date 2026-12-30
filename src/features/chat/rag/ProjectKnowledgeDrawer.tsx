@@ -1,20 +1,9 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import {
-  BookOpen,
-  Cpu,
-  Download,
-  FolderPlus,
-  Loader2,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
-import { Badge } from "@/core/components/Badge";
+import { BookOpen, FolderPlus, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@/core/components/Button";
-import { formatBytes } from "@/core/components/format";
 import { PolicyManagedBadge } from "@/core/components/PolicyManagedBadge";
-import { ProgressBar } from "@/core/components/ProgressBar";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { SlideOverDrawer } from "@/core/components/SlideOverDrawer";
 import type { Conversation, Project, RagRouteTier } from "@/core/types/ipc";
@@ -24,46 +13,15 @@ import {
 } from "@/features/settings/useRuntimeContextStore";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { RagDocumentsSection } from "./RagDocumentsSection";
+import { RagEngineStatusCard } from "./RagEngineStatusCard";
+import { RagWatchedFoldersSection } from "./RagWatchedFoldersSection";
 import { useProjectRagStore } from "./useProjectRagStore";
 
 const SUPPORTED_DOC_EXTENSIONS = [
-  "pdf",
-  "xlsx",
-  "xls",
-  "ods",
-  "csv",
-  "tsv",
-  "docx",
-  "md",
-  "mdx",
-  "rst",
-  "txt",
-  "log",
-  "rs",
-  "ts",
-  "tsx",
-  "js",
-  "jsx",
-  "py",
-  "go",
-  "java",
-  "kt",
-  "c",
-  "cc",
-  "cpp",
-  "h",
-  "hpp",
-  "cs",
-  "swift",
-  "sql",
-  "toml",
-  "yaml",
-  "yml",
-  "json",
-  "sh",
-  "ps1",
-  "html",
-  "css",
+  "pdf", "xlsx", "xls", "ods", "csv", "tsv", "docx", "md", "mdx", "rst", "txt",
+  "log", "rs", "ts", "tsx", "js", "jsx", "py", "go", "java", "kt", "c", "cc",
+  "cpp", "h", "hpp", "cs", "swift", "sql", "toml", "yaml", "yml", "json", "sh",
+  "ps1", "html", "css",
 ];
 
 interface ProjectKnowledgeDrawerProps {
@@ -93,17 +51,28 @@ export function ProjectKnowledgeDrawer({
     engineStatus,
     engineProgress,
     installingEngine,
+    npuStatus,
+    npuProgress,
+    installingNpu,
     summariesByProject,
     documentsByProject,
+    watchedFoldersByProject,
+    folderBusyId,
     indexProgress,
     ingesting,
     error,
     refreshEngineStatus,
     installEngine,
+    installNpuAccelerator,
+    toggleNpuAccelerator,
     loadProjectRag,
     toggleStrictGrounding,
     ingestPaths,
     ingestDroppedFiles,
+    bindWatchedFolder,
+    toggleWatchedFolder,
+    rescanWatchedFolder,
+    removeWatchedFolder,
     deleteDocument,
     clearProject,
   } = useProjectRagStore();
@@ -121,6 +90,7 @@ export function ProjectKnowledgeDrawer({
   const projectId = activeProject?.id ?? "";
   const summary = projectId ? summariesByProject[projectId] : undefined;
   const documents = projectId ? (documentsByProject[projectId] ?? []) : [];
+  const watchedFolders = projectId ? (watchedFoldersByProject[projectId] ?? []) : [];
   const effectivePolicy = useRuntimeContextStore((s) => s.context.effectivePolicy);
   const lockedKeys = useRuntimeContextStore((s) => s.context.lockedKeys);
   const knowledgeSources = useRuntimeContextStore((s) => s.context.knowledgeSources);
@@ -154,14 +124,19 @@ export function ProjectKnowledgeDrawer({
     }
   };
 
-  const handlePickFolder = async () => {
+  const handlePickFolderOnce = async () => {
     if (!projectId || !isTauriRuntime()) return;
-    const picked = await openDialog({
-      multiple: false,
-      directory: true,
-    });
+    const picked = await openDialog({ multiple: false, directory: true });
     if (typeof picked === "string" && picked.trim()) {
       await ingestPaths(projectId, [picked]);
+    }
+  };
+
+  const handleBindLiveFolder = async () => {
+    if (!projectId || !isTauriRuntime()) return;
+    const picked = await openDialog({ multiple: false, directory: true });
+    if (typeof picked === "string" && picked.trim()) {
+      await bindWatchedFolder(projectId, picked);
     }
   };
 
@@ -178,7 +153,7 @@ export function ProjectKnowledgeDrawer({
       subtitle={t("chat.rag.drawerSubtitle")}
       widthClass="w-full max-w-[540px]"
       headerActions={
-        activeProject && documents.length > 0 ? (
+        activeProject && (documents.length > 0 || watchedFolders.length > 0) ? (
           <Button
             size="sm"
             variant="ghost"
@@ -264,66 +239,18 @@ export function ProjectKnowledgeDrawer({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/45 p-3.5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                  <Cpu className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  <span>{t("chat.rag.engineTitle")}</span>
-                </div>
-                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  {t("chat.rag.engineSpec", {
-                    embed: engineStatus?.embeddingModelName ?? "IBM Granite-97M-R2 (INT8)",
-                    rerank: engineStatus?.rerankerModelName ?? "mMARCO-mMiniLMv2-L12 (INT8)",
-                    license: engineStatus?.license ?? "Apache-2.0",
-                  })}
-                </p>
-              </div>
-              {engineStatus?.installed ? (
-                <Badge className="border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
-                  {t("chat.rag.engineReady")}
-                </Badge>
-              ) : (
-                <Badge className="border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300">
-                  {t("chat.rag.engineNotInstalled", {
-                    size: formatBytes(engineStatus?.totalSizeBytes ?? 258_862_446),
-                  })}
-                </Badge>
-              )}
-            </div>
-
-            {!engineStatus?.installed && (
-              <div className="mt-3 space-y-2">
-                {installingEngine ? (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
-                      <span className="flex items-center gap-1.5">
-                        <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />
-                        {t("chat.rag.installingEngine", {
-                          percent: Math.round(engineProgress?.percent ?? 0),
-                        })}
-                      </span>
-                      {engineProgress?.speedBps ? (
-                        <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-                          {formatBytes(engineProgress.speedBps)}/s
-                        </span>
-                      ) : null}
-                    </div>
-                    <ProgressBar value={engineProgress?.percent ?? 5} max={100} />
-                  </div>
-                ) : effectivePolicy.allowRemoteDownloads ? (
-                  <Button size="sm" variant="primary" onClick={() => void installEngine()}>
-                    <Download className="h-3.5 w-3.5" />
-                    {t("chat.rag.installEngineBtn")}
-                  </Button>
-                ) : (
-                  <div className="text-[11px] text-[var(--text-secondary)]">
-                    {t("governance.offlineEngineNotice")}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <RagEngineStatusCard
+            engineStatus={engineStatus}
+            engineProgress={engineProgress}
+            installingEngine={installingEngine}
+            npuStatus={npuStatus}
+            npuProgress={npuProgress}
+            installingNpu={installingNpu}
+            allowRemoteDownloads={effectivePolicy.allowRemoteDownloads}
+            onInstallEngine={() => void installEngine()}
+            onInstallNpu={() => void installNpuAccelerator()}
+            onToggleNpu={(en) => void toggleNpuAccelerator(en)}
+          />
 
           {sharedSources.length > 0 && (
             <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 p-3">
@@ -405,13 +332,22 @@ export function ProjectKnowledgeDrawer({
             </button>
           </div>
 
+          <RagWatchedFoldersSection
+            folders={watchedFolders}
+            busyId={folderBusyId}
+            onBindFolder={() => void handleBindLiveFolder()}
+            onToggleEnabled={(fid, en) => void toggleWatchedFolder(projectId, fid, en)}
+            onRescan={(fid) => void rescanWatchedFolder(projectId, fid)}
+            onUnbind={(fid) => void removeWatchedFolder(projectId, fid)}
+          />
+
           <RagDocumentsSection
             documents={documents}
             ingesting={ingesting}
             indexProgress={indexProgress}
             error={error}
             onPickFiles={handlePickFiles}
-            onPickFolder={handlePickFolder}
+            onPickFolder={handlePickFolderOnce}
             onDropFiles={(files) => void ingestDroppedFiles(projectId, files)}
             onDeleteDoc={(docId) => void deleteDocument(projectId, docId)}
           />

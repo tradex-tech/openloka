@@ -126,6 +126,10 @@ pub async fn get_compute_lanes_snapshot(
             (None, None, None, None, false)
         };
 
+    let npu_st = openloka_runtime::fabric::npu_openvino::get_npu_accelerator_status();
+    let ioring_st = openloka_runtime::engine::ioring_moe::get_ioring_moe_status();
+    let ioring_moe_active = nvme_stream_active && ioring_st.os_ioring_supported && ioring_st.enabled;
+
     Ok(ComputeLanesSnapshot {
         gpu_device_name,
         gpu_short_name,
@@ -136,11 +140,14 @@ pub async fn get_compute_lanes_snapshot(
         gpu_placement_mode,
         gpu_backend,
         pcore_count: hw.p_core_count.max(1) as u32,
+        aux_accelerator_kind: npu_st.active_lane,
+        npu_device_name: npu_st.device_name,
         aux_active,
         aux_active_task,
         aux_last_task,
         aux_last_elapsed_ms,
         nvme_stream_active,
+        ioring_moe_active,
         ram_total_bytes,
         ram_available_bytes,
         kv_cached_count,

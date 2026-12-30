@@ -99,6 +99,7 @@ impl Drop for AuxCpuLeaseGuard {
 pub struct ResourceGovernor {
     gpu_lock: Arc<Mutex<()>>,
     aux_cpu_lock: Arc<Mutex<()>>,
+    foreground_aux_waiters: Arc<AtomicUsize>,
     aux_active_count: Arc<AtomicUsize>,
     aux_active_task: Arc<std::sync::Mutex<Option<String>>>,
     last_aux_record: Arc<std::sync::Mutex<Option<(String, u64)>>>,
@@ -174,13 +175,35 @@ impl ResourceGovernor {
         self.acquire_aux_inner(None, None).await
     }
 
-    /// Named variant recording elapsed latency and emitting `runtime://lanes-changed`.
+    /// Named foreground variant (`rag_query`, interactive OCR/ingest) cutting ahead of background folder sync.
     pub async fn acquire_aux_cpu_named(
         &self,
         _requester: WorkloadKind,
         task_name: &'static str,
         sink: Option<Arc<dyn EventSink>>,
     ) -> AuxCpuLeaseGuard {
+        struct WaiterGuard(Arc<AtomicUsize>);
+        impl Drop for WaiterGuard {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        self.foreground_aux_waiters.fetch_add(1, Ordering::SeqCst);
+        let _wg = WaiterGuard(Arc::clone(&self.foreground_aux_waiters));
+        self.acquire_aux_inner(Some(task_name.to_string()), sink)
+            .await
+    }
+
+    /// Background micro-batch variant used by live folder-watch sync: yields immediately whenever
+    /// a foreground `rag_query` is waiting so background indexing never stalls interactive chat.
+    pub async fn acquire_aux_cpu_background_batch(
+        &self,
+        task_name: &'static str,
+        sink: Option<Arc<dyn EventSink>>,
+    ) -> AuxCpuLeaseGuard {
+        while self.foreground_aux_waiters.load(Ordering::Acquire) > 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
         self.acquire_aux_inner(Some(task_name.to_string()), sink)
             .await
     }

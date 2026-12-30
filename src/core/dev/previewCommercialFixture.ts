@@ -1,4 +1,6 @@
 import type { NavId } from "@/app/navRegistry";
+import { useHardwarePreviewStore } from "@/features/hardware/HardwareEnginesPage";
+import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
 import {
   DEFAULT_RUNTIME_CONTEXT,
   useRuntimeContextStore,
@@ -110,6 +112,105 @@ export function applyCommercialPreview(
       },
     });
     setActiveNav(tab === "settings" ? "settings" : "chat");
+    return true;
+  }
+
+  if (tab === "hardware" && state === "v07_accelerators") {
+    const gib = 1024 ** 3;
+    useHardwarePreviewStore.setState({
+      previewSnapshot: {
+        os: "Windows 11 Pro (26300)",
+        arch: "x86_64",
+        cpuBrand: "Intel(R) Core(TM) Ultra 9 285H",
+        physicalCores: 16,
+        pCoreCount: 6,
+        logicalCores: 16,
+        totalRamBytes: Math.round(31.4 * gib),
+        freeRamBytes: Math.round(18.6 * gib),
+        gpus: [
+          {
+            index: 0,
+            name: "Intel(R) Arc(TM) 140T GPU (16GB)",
+            vendorId: 0x8086,
+            deviceId: 0x7d55,
+            dedicatedVramBytes: Math.round(0.125 * gib),
+            sharedSystemMemoryBytes: Math.round(17.9 * gib),
+            isIntegrated: true,
+            isSoftwareAdapter: false,
+          },
+        ],
+        selectedGpuIndex: 0,
+        availableBackends: ["vulkan", "cpu"],
+        recommendedBackend: "vulkan",
+        capturedAtMs: Date.now(),
+        commitTotalBytes: Math.round(36.0 * gib),
+        commitAvailableBytes: Math.round(22.5 * gib),
+      },
+      previewNpu: {
+        hardwareDetected: true,
+        deviceName: "Intel(R) AI Boost",
+        runtimeInstalled: true,
+        fp16ModelsInstalled: true,
+        enabled: true,
+        compiledBlobsReady: true,
+        activeLane: "intel_npu_openvino",
+        bundleSizeBytes: 282_796_359,
+        fallbackReason: null,
+      },
+      previewIoRing: {
+        osIoringSupported: true,
+        negotiatedIoringVersion: 300,
+        pluginCompiled: true,
+        pluginPath: "builtin://ggml-ioring-moe-qd24",
+        enabled: true,
+        sentinelVerified: true,
+        queueDepth: 24,
+        hotCacheBudgetMib: 512,
+        measuredIoringGbps: 3.54,
+        measuredMmapGbps: 0.52,
+        speedupRatio: 6.82,
+        fallbackEngineId: "official_llama_cpp",
+        lastFallbackReason: null,
+      },
+      previewEngines: [
+        {
+          id: "llama.cpp:b13733:vulkan",
+          kind: "llama.cpp",
+          version: "b13733",
+          backend: "vulkan",
+          binaryPath: "C:\\Users\\user\\AppData\\Local\\OpenLoka\\engines\\llama-server.exe",
+          sha256: null,
+          isActive: true,
+          installedAtMs: Date.now() - 86_400_000,
+        },
+      ],
+    });
+    useRuntimeStore.setState({
+      lanes: {
+        gpuDeviceName: "Intel(R) Arc(TM) 140T GPU (16GB)",
+        gpuShortName: "Arc 140T",
+        gpuUnifiedMemory: true,
+        gpuBudgetBytes: Math.round(16.4 * gib),
+        gpuHolder: null,
+        gpuActiveLabel: null,
+        gpuPlacementMode: null,
+        gpuBackend: null,
+        pcoreCount: 6,
+        auxAcceleratorKind: "intel_npu_openvino",
+        npuDeviceName: "Intel(R) AI Boost",
+        auxActive: false,
+        auxActiveTask: null,
+        auxLastTask: "rag_watch_sync",
+        auxLastElapsedMs: 38,
+        nvmeStreamActive: false,
+        ioringMoeActive: true,
+        ramTotalBytes: Math.round(31.4 * gib),
+        ramAvailableBytes: Math.round(18.6 * gib),
+        kvCachedCount: 3,
+        kvCachedBytes: 256_901_120,
+      },
+    });
+    setActiveNav("hardware");
     return true;
   }
 

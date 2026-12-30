@@ -1,4 +1,5 @@
 pub mod acceleration;
+pub mod accelerators_v07;
 pub mod arena;
 pub mod backend;
 pub mod calibration;
@@ -26,6 +27,7 @@ pub mod types;
 pub mod vision;
 
 pub use acceleration::*;
+pub use accelerators_v07::*;
 pub use arena::*;
 pub use backend::*;
 pub use calibration::*;

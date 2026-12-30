@@ -1,24 +1,24 @@
+mod bootstrap;
 mod commands;
 mod event_sink;
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use openloka_core::{BrandManifest, GatewayPolicyMode};
+use openloka_core::BrandManifest;
+use openloka_runtime::engine::ioring_moe::set_ioring_moe_enabled;
 use openloka_runtime::engine::manager::EngineManager;
+use openloka_runtime::fabric::npu_openvino::set_npu_accelerator_enabled;
 use openloka_runtime::hub::downloader::DownloadManager;
 use openloka_runtime::store::resolve_db_path;
 use openloka_runtime::{
-    init_logging, ActiveProcessSlot, AppPaths, ArenaService, ChatService, GatewayServer,
-    KnowledgeSourceRegistry, LocalStoreKnowledgeSource, McpManager, PolicyEngine, RagService,
-    ResourceGovernor, RuntimeController, RuntimeExtensions, Store, StudioService, WorkloadKind,
+    init_logging, ActiveProcessSlot, AppPaths, ArenaService, ChatService, FolderWatchService,
+    GatewayServer, KnowledgeSourceRegistry, LocalStoreKnowledgeSource, McpManager, PolicyEngine,
+    RagService, ResourceGovernor, RuntimeController, RuntimeExtensions, Store, StudioService,
 };
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, RunEvent, WindowEvent};
-use tracing::{error, info};
+use tracing::info;
 
-use crate::event_sink::TauriEventSink;
+use crate::bootstrap::{run_app_setup, SetupServices};
 
 struct LogGuardState(#[allow(dead_code)] Mutex<Option<Box<dyn std::any::Any + Send>>>);
 
@@ -35,6 +35,7 @@ pub struct AppState {
     pub arena: ArenaService,
     pub studio: StudioService,
     pub rag: RagService,
+    pub folder_watch: FolderWatchService,
     pub mcp: Arc<McpManager>,
     pub governor: ResourceGovernor,
 }
@@ -48,7 +49,6 @@ pub fn run() {
 }
 
 /// Primary extensible Tauri entrypoint accepting the caller binary crate's `tauri::Context`
-/// (so Enterprise & OEM builds own their own `tauri.conf.json`, ACL `capabilities/`, and Windows `.rc` icons)
 /// alongside pluggable `RuntimeExtensions`.
 pub fn run_with_context_and_extensions(
     tauri_context: tauri::Context<tauri::Wry>,
@@ -76,6 +76,23 @@ pub fn run_with_context_and_extensions(
 
     let db_path = resolve_db_path();
     let store = Store::open(&db_path).expect("failed to initialize SQLite store");
+
+    // Restore persisted v0.7 NPU & IoRing toggle preferences.
+    let npu_pref = store
+        .get_setting("npu_accelerator_enabled")
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    set_npu_accelerator_enabled(npu_pref);
+    let ioring_pref = store
+        .get_setting("ioring_moe_enabled")
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    set_ioring_moe_enabled(ioring_pref);
+
     let policy = PolicyEngine::new(
         brand.clone(),
         extensions.license_provider,
@@ -100,6 +117,7 @@ pub fn run_with_context_and_extensions(
     let governor = ResourceGovernor::new();
     let rag = RagService::new(governor.clone())
         .with_extensions(policy.clone(), Arc::clone(&kb_registry));
+    let folder_watch = FolderWatchService::new(store.clone(), rag.clone());
     let runtime = RuntimeController::new(active_process)
         .with_governor(governor.clone())
         .with_policy(policy.clone());
@@ -113,17 +131,19 @@ pub fn run_with_context_and_extensions(
     let mcp_exit = Arc::clone(&mcp);
     let downloader = DownloadManager::new();
 
-    let gateway_setup = gateway.clone();
-    let store_setup = store.clone();
-    let dl_setup = downloader.clone();
-    let studio_setup = studio.clone();
+    let setup_services = SetupServices {
+        brand: brand.clone(),
+        store: store.clone(),
+        downloader: downloader.clone(),
+        studio: studio.clone(),
+        runtime: runtime.clone(),
+        governor: governor.clone(),
+        gateway: gateway.clone(),
+        folder_watch: folder_watch.clone(),
+        boot_gateway_policy: boot_policy.gateway_policy,
+    };
     let studio_exit = studio.clone();
-    let runtime_setup = runtime.clone();
-    let governor_setup = governor.clone();
-    let governor_tray = governor.clone();
     let store_close = store.clone();
-    let brand_setup = brand.clone();
-    let boot_gateway_policy = boot_policy.gateway_policy;
 
     let app_state = AppState {
         brand,
@@ -138,6 +158,7 @@ pub fn run_with_context_and_extensions(
         arena,
         studio,
         rag,
+        folder_watch,
         mcp,
         governor,
     };
@@ -167,205 +188,9 @@ pub fn run_with_context_and_extensions(
                 }
             }
         })
-        .setup(move |app| {
-            if let Some(main_win) = app.get_webview_window("main") {
-                let _ = main_win.set_title(&brand_setup.product_name);
-            }
-            // System Tray setup (brand-aware labels & tray ID)
-            let show_label = format!("Show {}", brand_setup.product_name);
-            let quit_label = format!("Quit {}", brand_setup.product_name);
-            let tray_tooltip = format!("{} — Local AI Runtime", brand_setup.product_name);
-            let tray_id = format!("{}-tray", brand_setup.brand_id);
-            if let (Ok(open_item), Ok(unload_item), Ok(quit_item)) = (
-                MenuItemBuilder::with_id("open", &show_label).build(app),
-                MenuItemBuilder::with_id("unload", "Unload Model").build(app),
-                MenuItemBuilder::with_id("quit", &quit_label).build(app),
-            ) {
-                if let Ok(menu) = MenuBuilder::new(app)
-                    .items(&[&open_item, &unload_item, &quit_item])
-                    .build()
-                {
-                    let gov_menu = governor_tray.clone();
-                    let mut builder = TrayIconBuilder::with_id(tray_id)
-                        .menu(&menu)
-                        .tooltip(&tray_tooltip)
-                        .on_menu_event(move |app, event| match event.id().as_ref() {
-                            "open" => {
-                                if let Some(w) = app.get_webview_window("main") {
-                                    let _ = w.show();
-                                    let _ = w.unminimize();
-                                    let _ = w.set_focus();
-                                }
-                            }
-                            "unload" => {
-                                let gov = gov_menu.clone();
-                                let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app.clone()));
-                                tauri::async_runtime::spawn(async move {
-                                    gov.release_all(sink).await;
-                                });
-                            }
-                            "quit" => {
-                                app.exit(0);
-                            }
-                            _ => {}
-                        })
-                        .on_tray_icon_event(|tray, event| {
-                            if let TrayIconEvent::Click {
-                                button: MouseButton::Left,
-                                button_state: MouseButtonState::Up,
-                                ..
-                            } = event
-                            {
-                                let app = tray.app_handle();
-                                if let Some(w) = app.get_webview_window("main") {
-                                    let _ = w.show();
-                                    let _ = w.unminimize();
-                                    let _ = w.set_focus();
-                                }
-                            }
-                        });
-                    if let Some(icon) = app.default_window_icon().cloned() {
-                        builder = builder.icon(icon);
-                    }
-                    let _ = builder.build(app);
-                }
-            }
-
-            // Hydrate resumable `.part` downloads and start local API gateway.
-            let sink = Arc::new(TauriEventSink::new(app.handle().clone()));
-            let managed_dir = store_setup.get_managed_models_dir().ok();
-            if let Some(ref dir) = managed_dir {
-                studio_setup.discover_resumable_downloads(dir, &store_setup);
-            }
-            let (port, api_key, idle_mins) = store_setup
-                .get_gateway_config()
-                .unwrap_or((brand_setup.default_gateway_port, None, 10));
-            let auto_load = store_setup.get_gateway_auto_load();
-            let studio_gov = studio_setup.clone();
-            let runtime_gov = runtime_setup.clone();
-            let gov_init = governor_setup.clone();
-            let sink_reaper = sink.clone();
-            tauri::async_runtime::spawn(async move {
-                // Register all subsystems with the single unified ResourceGovernor.
-                let rt_evict = runtime_gov.clone();
-                gov_init
-                    .register_evictor(
-                        WorkloadKind::Llm,
-                        Arc::new(move |s| {
-                            let rt = rt_evict.clone();
-                            Box::pin(async move {
-                                if rt.is_running().await && rt.in_flight_count() == 0 {
-                                    rt.try_hibernate_slot().await;
-                                    let _ = rt.stop_model(s).await;
-                                }
-                            })
-                        }),
-                    )
-                    .await;
-                let rt_idle = runtime_gov.clone();
-                gov_init
-                    .register_idle_check(
-                        WorkloadKind::Llm,
-                        Arc::new(move |s| {
-                            let rt = rt_idle.clone();
-                            Box::pin(async move { rt.maybe_unload_if_idle_current(s).await })
-                        }),
-                    )
-                    .await;
-
-                let st_evict = studio_gov.clone();
-                gov_init
-                    .register_evictor(
-                        WorkloadKind::StudioDiffusion,
-                        Arc::new(move |s| {
-                            let st = st_evict.clone();
-                            Box::pin(async move {
-                                st.sd_server().unload(Some(&s)).await;
-                            })
-                        }),
-                    )
-                    .await;
-                let st_idle = studio_gov.clone();
-                gov_init
-                    .register_idle_check(
-                        WorkloadKind::StudioDiffusion,
-                        Arc::new(move |s| {
-                            let st = st_idle.clone();
-                            Box::pin(async move { st.sd_server().reap_if_idle(Some(&s)).await })
-                        }),
-                    )
-                    .await;
-
-                gov_init
-                    .register_evictor(
-                        WorkloadKind::OnnxGpu,
-                        Arc::new(|_| {
-                            Box::pin(async move {
-                                openloka_runtime::fabric::evict_gpu_onnx_sessions();
-                            })
-                        }),
-                    )
-                    .await;
-                gov_init
-                    .register_evictor(
-                        WorkloadKind::OnnxAuxCpu,
-                        Arc::new(|_| {
-                            Box::pin(async move {
-                                openloka_runtime::fabric::evict_all_onnx_sessions();
-                            })
-                        }),
-                    )
-                    .await;
-                gov_init
-                    .register_idle_check(
-                        WorkloadKind::OnnxAuxCpu,
-                        Arc::new(|_| {
-                            Box::pin(async move {
-                                openloka_runtime::fabric::reap_idle_onnx_sessions() > 0
-                            })
-                        }),
-                    )
-                    .await;
-
-                gov_init.start_unified_reaper(Duration::from_secs(15), sink_reaper);
-
-                if let Some(dir) = managed_dir {
-                    dl_setup.discover_resumable_tasks(&dir).await;
-                }
-                let sink_prewarm = sink.clone();
-                if boot_gateway_policy == GatewayPolicyMode::Disabled {
-                    info!("Local API gateway disabled by organization policy");
-                } else {
-                    match gateway_setup
-                        .start_with_options(port, api_key, idle_mins, auto_load, sink)
-                        .await
-                    {
-                        Ok(st) => info!(url = %st.base_url, auto_load, "Local API gateway started"),
-                        Err(err) => error!(error = %err, "Failed starting local API gateway"),
-                    }
-                }
-
-                let startup_prewarm = store_setup
-                    .get_setting("startup_prewarm_last_model")
-                    .ok()
-                    .flatten()
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-                if startup_prewarm
-                    && store_setup.list_models().is_ok_and(|m| !m.is_empty())
-                {
-                    let rt_warm = runtime_gov.clone();
-                    let st_warm = store_setup.clone();
-                    tokio::spawn(async move {
-                        tokio::time::sleep(Duration::from_secs(2)).await;
-                        let _ = rt_warm.ensure_model_running(&st_warm, None, sink_prewarm).await;
-                    });
-                }
-            });
-            Ok(())
-        })
+        .setup(move |app| run_app_setup(app, setup_services))
         .invoke_handler(tauri::generate_handler![
-            // Hardware
+            // Hardware & v0.7 Deep Accelerators
             commands::hardware::get_hardware_snapshot,
             commands::hardware::get_hardware_budget,
             commands::hardware::refresh_memory,
@@ -373,6 +198,12 @@ pub fn run_with_context_and_extensions(
             commands::hardware::inspect_gguf_and_plan,
             commands::hardware::get_hardware_calibration,
             commands::hardware::run_hardware_calibration,
+            commands::accelerators::get_npu_accelerator_status,
+            commands::accelerators::install_npu_accelerator,
+            commands::accelerators::set_npu_accelerator_enabled,
+            commands::accelerators::get_ioring_moe_status,
+            commands::accelerators::set_ioring_moe_enabled,
+            commands::accelerators::benchmark_ioring_moe,
             // Engine
             commands::engine::list_engines,
             commands::engine::fetch_available_engine_releases,
@@ -514,7 +345,7 @@ pub fn run_with_context_and_extensions(
             commands::runtime::llm_remove_accelerator_pack,
             commands::runtime::llm_list_speculative_verdicts,
             commands::runtime::llm_verify_speculative_speedup,
-            // Project Knowledge Base (3-Tier Commercial Offline RAG)
+            // Project Knowledge Base (3-Tier Commercial Offline RAG + v0.7 Live Folder Watch)
             commands::rag::rag_get_engine_status,
             commands::rag::rag_install_engine,
             commands::rag::rag_get_project_summary,
@@ -524,6 +355,11 @@ pub fn run_with_context_and_extensions(
             commands::rag::rag_ingest_bytes,
             commands::rag::rag_delete_document,
             commands::rag::rag_clear_project,
+            commands::rag::rag_list_watched_folders,
+            commands::rag::rag_add_watched_folder,
+            commands::rag::rag_set_watched_folder_enabled,
+            commands::rag::rag_rescan_watched_folder,
+            commands::rag::rag_remove_watched_folder,
             commands::rag::rag_export_loka_kb,
         ])
         .build(tauri_context)

@@ -243,13 +243,19 @@ pub async fn run_ocr(
         let dict = load_dict(&dict_path)?;
         let (det_input, det_w, det_h) = preprocess_det(&src);
 
-        // Try DirectML first; evict and fall back cleanly to CPU on dynamic-shape errors.
-        let (prob_map, map_w, map_h) = match run_det_once(&det_path, &det_input, det_w, det_h, false) {
-            Ok(out) => out,
-            Err(err) => {
-                tracing::warn!("OCR det DirectML failed ({err}), falling back to CPU");
-                evict_onnx_session(&det_path, false);
-                run_det_once(&det_path, &det_input, det_w, det_h, true)?
+        // Prefer zero-VRAM Intel NPU static bucket when active; otherwise DirectML -> CpuPcore fallback.
+        let (prob_map, map_w, map_h) = if let Some(npu_det) =
+            crate::fabric::try_run_ocr_det_npu(&det_path, &det_input, det_w, det_h)
+        {
+            npu_det
+        } else {
+            match run_det_once(&det_path, &det_input, det_w, det_h, false) {
+                Ok(out) => out,
+                Err(err) => {
+                    tracing::warn!("OCR det DirectML failed ({err}), falling back to CPU");
+                    evict_onnx_session(&det_path, false);
+                    run_det_once(&det_path, &det_input, det_w, det_h, true)?
+                }
             }
         };
 
@@ -275,7 +281,11 @@ pub async fn run_ocr(
             let crop = imageops::crop_imm(&src, bx, by, bw, bh).to_image();
             let (rec_input, rec_w) = preprocess_rec(&crop);
 
-            let (probs, seq_len, num_classes) =
+            let (probs, seq_len, num_classes) = if let Some(npu_rec) =
+                crate::fabric::try_run_ocr_rec_npu(&rec_path, &rec_input, rec_w)
+            {
+                npu_rec
+            } else {
                 match run_rec_once(&rec_path, &rec_input, rec_w, rec_cpu_only) {
                     Ok(out) => out,
                     Err(err) if !rec_cpu_only => {
@@ -285,7 +295,8 @@ pub async fn run_ocr(
                         run_rec_once(&rec_path, &rec_input, rec_w, true)?
                     }
                     Err(err) => return Err(err),
-                };
+                }
+            };
 
             let (text, conf) = ctc_greedy_decode(&probs, seq_len, num_classes, &dict);
             if !text.is_empty() && conf >= OCR_MIN_CONFIDENCE {

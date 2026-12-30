@@ -36,6 +36,6 @@ pub use hardware::{create_hardware_probe, get_top_memory_processes, HardwareProb
 pub use logging::{init_logging, resolve_logs_dir};
 pub use mcp::McpManager;
 pub use paths::AppPaths;
-pub use rag::{RagService, RagTurnPlan};
+pub use rag::{FolderWatchService, HybridSearchParams, RagService, RagTurnPlan};
 pub use store::Store;
 pub use studio::StudioService;

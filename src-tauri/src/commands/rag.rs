@@ -1,8 +1,9 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use openloka_core::{
     AppError, KbManifest, MirrorId, RagDocumentRecord, RagEngineStatus, RagProjectSummary,
+    RagWatchedFolderRecord,
 };
 use tauri::{AppHandle, State};
 
@@ -109,8 +110,74 @@ pub async fn rag_clear_project(
     project_id: String,
     state: State<'_, AppState>,
 ) -> Result<RagProjectSummary, AppError> {
+    state.folder_watch.stop_project_folders(&project_id);
     state.store.clear_project_rag(&project_id)?;
     state.rag.project_summary(&state.store, &project_id)
+}
+
+#[tauri::command]
+pub async fn rag_list_watched_folders(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<RagWatchedFolderRecord>, AppError> {
+    state.store.list_rag_watched_folders(&project_id)
+}
+
+#[tauri::command]
+pub async fn rag_add_watched_folder(
+    project_id: String,
+    folder_path: String,
+    recursive: Option<bool>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RagWatchedFolderRecord, AppError> {
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    state
+        .folder_watch
+        .bind_and_start_folder(
+            &project_id,
+            Path::new(&folder_path),
+            recursive.unwrap_or(true),
+            sink,
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn rag_set_watched_folder_enabled(
+    folder_id: String,
+    enabled: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RagWatchedFolderRecord, AppError> {
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    state
+        .folder_watch
+        .set_folder_enabled(&folder_id, enabled, sink)
+        .await
+}
+
+#[tauri::command]
+pub async fn rag_rescan_watched_folder(
+    folder_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RagWatchedFolderRecord, AppError> {
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    state.folder_watch.rescan_folder(&folder_id, sink).await
+}
+
+#[tauri::command]
+pub async fn rag_remove_watched_folder(
+    folder_id: String,
+    remove_indexed_docs: Option<bool>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    state
+        .folder_watch
+        .remove_folder(&folder_id, remove_indexed_docs.unwrap_or(true), &sink)
 }
 
 #[tauri::command]

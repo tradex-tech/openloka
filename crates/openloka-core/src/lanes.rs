@@ -20,12 +20,18 @@ pub struct ComputeLanesSnapshot {
     pub gpu_placement_mode: Option<String>,
     pub gpu_backend: Option<String>,
     pub pcore_count: u32,
+    #[serde(default)]
+    pub aux_accelerator_kind: crate::accelerators_v07::AuxAcceleratorKind,
+    #[serde(default)]
+    pub npu_device_name: Option<String>,
     pub aux_active: bool,
     pub aux_active_task: Option<String>,
     pub aux_last_task: Option<String>,
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub aux_last_elapsed_ms: Option<u64>,
     pub nvme_stream_active: bool,
+    #[serde(default)]
+    pub ioring_moe_active: bool,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub ram_total_bytes: u64,
     #[cfg_attr(feature = "ts", ts(type = "number"))]

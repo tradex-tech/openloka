@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,19 +10,23 @@ use openloka_core::{
 };
 use serde_json::json;
 use uuid::Uuid;
-use walkdir::WalkDir;
 
 use crate::events::EventSink;
 use crate::fabric::{ScopedTempDir, WorkloadKind};
 use crate::hardware::current_timestamp_ms;
 use crate::hub::security::SecurityGate;
 use crate::rag::engine_installer::ensure_rag_engine_installed;
+use crate::rag::ingest_scan::{
+    collect_supported_files, compute_chunk_sha256, is_transient_file_lock_error, IngestChunkStats,
+    IngestJobOptions,
+};
 use crate::rag::onnx_models::{
-    embed_texts_cpu_pcore, encode_f16_le_bytes, warm_rag_engine_cpu_pcore,
+    embed_texts_active_lane, encode_f16_le_bytes, warm_rag_engine_cpu_pcore,
 };
 use crate::rag::parsers::parse_enterprise_document;
 use crate::rag::service::RagService;
 use crate::store::rag::{PersistedRagChildInput, PersistedRagParentInput};
+use crate::store::rag_folders::normalize_local_source_path;
 use crate::store::Store;
 
 const EMBED_INDEX_BATCH_SIZE: usize = 16;
@@ -47,12 +52,23 @@ impl RagService {
         let tmp = ScopedTempDir::create(&std::env::temp_dir(), "rag_upload")?;
         let staged = tmp.path().join(safe_name);
         fs::write(&staged, raw)?;
-        self.ingest_files_internal(store, project_id, vec![(staged, false)], sink)
-            .await
+        let (docs, _) = self
+            .ingest_files_internal(
+                store,
+                project_id,
+                vec![(staged, false)],
+                IngestJobOptions {
+                    watched_folder_id: None,
+                    is_background_sync: false,
+                },
+                sink,
+            )
+            .await?;
+        Ok(docs)
     }
 
     /// Incrementally ingests files and/or folders into `project_id`, skipping unchanged files via
-    /// `(file_size_bytes, mtime_ms, sha256)` fingerprinting.
+    /// `(file_size_bytes, mtime_ms, sha256)` fingerprinting and reusing unchanged chunk vectors.
     pub async fn ingest_paths(
         &self,
         store: &Store,
@@ -60,12 +76,53 @@ impl RagService {
         paths: Vec<PathBuf>,
         sink: Arc<dyn EventSink>,
     ) -> Result<Vec<RagDocumentRecord>, AppError> {
-        let discovered: Vec<(PathBuf, bool)> = collect_supported_files(&paths)
+        let discovered: Vec<(PathBuf, bool)> = collect_supported_files(&paths, true)
             .into_iter()
             .map(|p| (p, true))
             .collect();
-        self.ingest_files_internal(store, project_id, discovered, sink)
-            .await
+        let (docs, _) = self
+            .ingest_files_internal(
+                store,
+                project_id,
+                discovered,
+                IngestJobOptions {
+                    watched_folder_id: None,
+                    is_background_sync: false,
+                },
+                sink,
+            )
+            .await?;
+        Ok(docs)
+    }
+
+    /// Background folder-watch entrypoint returning chunk reuse telemetry and preserving
+    /// existing `Ready` indexes if a file is transiently locked by Word/Excel (`OS Error 32`).
+    pub(crate) async fn ingest_watched_files(
+        &self,
+        store: &Store,
+        project_id: &str,
+        watched_folder_id: &str,
+        files: Vec<PathBuf>,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<(Vec<RagDocumentRecord>, IngestChunkStats), AppError> {
+        if files.is_empty() {
+            return Ok((
+                store.list_rag_documents(project_id)?,
+                IngestChunkStats::default(),
+            ));
+        }
+        let discovered: Vec<(PathBuf, bool)> = files.into_iter().map(|p| (p, true)).collect();
+        self.ingest_files_internal(
+            store,
+            project_id,
+            discovered,
+            IngestJobOptions {
+                watched_folder_id: Some(watched_folder_id.to_string()),
+                is_background_sync: true,
+            },
+            sink,
+        )
+        .await
     }
 
     async fn ingest_files_internal(
@@ -73,8 +130,9 @@ impl RagService {
         store: &Store,
         project_id: &str,
         discovered: Vec<(PathBuf, bool)>,
+        opts: IngestJobOptions,
         sink: Arc<dyn EventSink>,
-    ) -> Result<Vec<RagDocumentRecord>, AppError> {
+    ) -> Result<(Vec<RagDocumentRecord>, IngestChunkStats), AppError> {
         let _ = store.get_project(project_id)?;
         if discovered.is_empty() {
             return Err(AppError::InvalidArgument(
@@ -83,17 +141,30 @@ impl RagService {
         }
         let mirror = store.get_download_mirror();
         let hf_token = store.get_hf_token();
-        ensure_rag_engine_installed(mirror, hf_token.as_deref(), &sink).await?;
-        let _ = tokio::task::spawn_blocking(warm_rag_engine_cpu_pcore).await;
+        if self.custom_embedder.is_none() {
+            ensure_rag_engine_installed(mirror, hf_token.as_deref(), &sink).await?;
+            let _ = tokio::task::spawn_blocking(warm_rag_engine_cpu_pcore).await;
+        }
 
+        let mut stats = IngestChunkStats::default();
         let total_files = discovered.len();
+
         for (file_idx, (file_path, persist_source_path)) in discovered.into_iter().enumerate() {
+            if let Some(ref fid) = opts.watched_folder_id {
+                let still_active = store
+                    .get_rag_watched_folder(fid)?
+                    .is_some_and(|f| f.enabled);
+                if !still_active {
+                    break;
+                }
+            }
+
             let file_name = file_path
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("document")
                 .to_string();
-            let source_opt = persist_source_path.then(|| file_path.to_string_lossy().to_string());
+            let source_opt = persist_source_path.then(|| normalize_local_source_path(&file_path));
 
             let Ok(meta) = fs::metadata(&file_path) else {
                 continue;
@@ -119,16 +190,32 @@ impl RagService {
                 }
             }
 
-            let sha256 = SecurityGate::compute_file_sha256(&file_path)?;
+            let sha256 = match SecurityGate::compute_file_sha256(&file_path) {
+                Ok(h) => h,
+                Err(err) if opts.is_background_sync && is_transient_file_lock_error(&err) => {
+                    return Err(err);
+                }
+                Err(err) => return Err(err),
+            };
             if let Some(ref ex) = existing {
                 if ex.status == RagDocumentStatus::Ready && ex.sha256 == sha256 {
                     continue;
                 }
             }
 
+            let existing_was_ready = existing
+                .as_ref()
+                .is_some_and(|e| e.status == RagDocumentStatus::Ready);
             let doc_id = existing
-                .map(|e| e.id)
+                .as_ref()
+                .map(|e| e.id.clone())
                 .unwrap_or_else(|| Uuid::new_v4().to_string());
+            let existing_chunk_map: HashMap<String, Vec<u8>> = if existing.is_some() {
+                store.load_existing_chunk_embeddings(&doc_id)?
+            } else {
+                HashMap::new()
+            };
+
             let now = current_timestamp_ms();
             sink.emit_json(
                 "rag://index-progress",
@@ -148,6 +235,11 @@ impl RagService {
                 {
                     Ok(p) => p,
                     Err(err) => {
+                        if opts.is_background_sync
+                            && (existing_was_ready || is_transient_file_lock_error(&err))
+                        {
+                            return Err(err);
+                        }
                         let ext = file_path
                             .extension()
                             .and_then(|s| s.to_str())
@@ -171,40 +263,76 @@ impl RagService {
                             created_at: now,
                             updated_at: now,
                         };
-                        store.upsert_rag_document_with_chunks(&failed_rec, &[])?;
+                        store.upsert_rag_document_with_chunks_for_folder(
+                            &failed_rec,
+                            &[],
+                            opts.watched_folder_id.as_deref(),
+                        )?;
                         continue;
                     }
                 };
 
             let chunked_parents = chunk_document_sections(&file_name, &parsed.sections);
-            let all_embed_inputs: Vec<String> = chunked_parents
+            let flat_children: Vec<(String, String)> = chunked_parents
                 .iter()
-                .flat_map(|p| p.children.iter().map(|c| c.contextual_embedding_text.clone()))
+                .flat_map(|p| {
+                    p.children.iter().map(|c| {
+                        let c_sha = compute_chunk_sha256(&c.contextual_embedding_text);
+                        (c_sha, c.contextual_embedding_text.clone())
+                    })
+                })
                 .collect();
 
-            let _lease = self
-                .governor
-                .acquire_aux_cpu_named(
-                    WorkloadKind::OnnxAuxCpu,
-                    "rag_ingest",
-                    Some(Arc::clone(&sink)),
-                )
-                .await;
-            let mut all_f16_blobs: Vec<Vec<u8>> = Vec::with_capacity(all_embed_inputs.len());
-            for (b_idx, batch) in all_embed_inputs.chunks(EMBED_INDEX_BATCH_SIZE).enumerate() {
-                let batch_owned = batch.to_vec();
-                let vecs =
-                    tokio::task::spawn_blocking(move || embed_texts_cpu_pcore(&batch_owned))
-                        .await
-                        .map_err(|e| AppError::Internal(format!("Embed task join error: {e}")))??;
-                for v in &vecs {
-                    all_f16_blobs.push(encode_f16_le_bytes(v));
+            let mut resolved_blobs: Vec<Option<Vec<u8>>> = vec![None; flat_children.len()];
+            let mut missing_positions: Vec<usize> = Vec::new();
+            let mut missing_texts: Vec<String> = Vec::new();
+
+            for (idx, (c_sha, text)) in flat_children.iter().enumerate() {
+                if let Some(cached_blob) = existing_chunk_map.get(c_sha) {
+                    resolved_blobs[idx] = Some(cached_blob.clone());
+                    stats.reused_chunks += 1;
+                } else {
+                    missing_positions.push(idx);
+                    missing_texts.push(text.clone());
                 }
-                let done = ((b_idx + 1) * EMBED_INDEX_BATCH_SIZE).min(all_embed_inputs.len());
-                let sub = if all_embed_inputs.is_empty() {
+            }
+
+            for (b_idx, batch) in missing_texts.chunks(EMBED_INDEX_BATCH_SIZE).enumerate() {
+                let _lease = if opts.is_background_sync {
+                    self.governor
+                        .acquire_aux_cpu_background_batch("rag_watch_sync", Some(Arc::clone(&sink)))
+                        .await
+                } else {
+                    self.governor
+                        .acquire_aux_cpu_named(
+                            WorkloadKind::OnnxAuxCpu,
+                            "rag_ingest",
+                            Some(Arc::clone(&sink)),
+                        )
+                        .await
+                };
+
+                let batch_owned = batch.to_vec();
+                let vecs = if let Some(ref custom) = self.custom_embedder {
+                    custom(&batch_owned)?
+                } else {
+                    tokio::task::spawn_blocking(move || embed_texts_active_lane(&batch_owned))
+                        .await
+                        .map_err(|e| AppError::Internal(format!("Embed task join error: {e}")))??
+                };
+
+                let base_offset = b_idx * EMBED_INDEX_BATCH_SIZE;
+                for (local_i, v) in vecs.iter().enumerate() {
+                    let target_pos = missing_positions[base_offset + local_i];
+                    resolved_blobs[target_pos] = Some(encode_f16_le_bytes(v));
+                    stats.embedded_chunks += 1;
+                }
+
+                let done = ((b_idx + 1) * EMBED_INDEX_BATCH_SIZE).min(missing_texts.len());
+                let sub = if missing_texts.is_empty() {
                     1.0
                 } else {
-                    done as f64 / all_embed_inputs.len() as f64
+                    done as f64 / missing_texts.len() as f64
                 };
                 sink.emit_json(
                     "rag://index-progress",
@@ -219,7 +347,8 @@ impl RagService {
                 );
             }
 
-            let mut blob_iter = all_f16_blobs.into_iter();
+            let mut sha_iter = flat_children.into_iter().map(|(sha, _)| sha);
+            let mut blob_iter = resolved_blobs.into_iter().map(Option::unwrap_or_default);
             let mut persisted_parents = Vec::with_capacity(chunked_parents.len());
             let mut total_tokens = 0u32;
             let mut total_children = 0u32;
@@ -236,6 +365,7 @@ impl RagService {
                         fts_tokens: c.fts_tokens,
                         embedding_f16: blob_iter.next().unwrap_or_default(),
                         estimated_tokens: c.estimated_tokens,
+                        chunk_sha256: sha_iter.next(),
                     });
                 }
                 persisted_parents.push(PersistedRagParentInput {
@@ -254,6 +384,15 @@ impl RagService {
                 });
             }
 
+            if let Some(ref fid) = opts.watched_folder_id {
+                let still_active = store
+                    .get_rag_watched_folder(fid)?
+                    .is_some_and(|f| f.enabled);
+                if !still_active {
+                    break;
+                }
+            }
+
             let ready_rec = RagDocumentRecord {
                 id: doc_id,
                 project_id: project_id.to_string(),
@@ -269,10 +408,14 @@ impl RagService {
                 child_count: total_children,
                 estimated_tokens: total_tokens,
                 ocr_pages: parsed.ocr_pages,
-                created_at: now,
+                created_at: existing.map(|e| e.created_at).unwrap_or(now),
                 updated_at: current_timestamp_ms(),
             };
-            store.upsert_rag_document_with_chunks(&ready_rec, &persisted_parents)?;
+            store.upsert_rag_document_with_chunks_for_folder(
+                &ready_rec,
+                &persisted_parents,
+                opts.watched_folder_id.as_deref(),
+            )?;
         }
 
         sink.emit_json(
@@ -286,57 +429,6 @@ impl RagService {
                 "percent": 100.0,
             }),
         );
-        store.list_rag_documents(project_id)
+        Ok((store.list_rag_documents(project_id)?, stats))
     }
-}
-
-fn collect_supported_files(paths: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let skip_dirs = [
-        ".git",
-        "node_modules",
-        "target",
-        "dist",
-        "build",
-        ".next",
-        ".venv",
-        "venv",
-        "__pycache__",
-    ];
-
-    for root in paths {
-        if root.is_file() {
-            if is_supported_path(root) {
-                out.push(root.clone());
-            }
-            continue;
-        }
-        if !root.is_dir() {
-            continue;
-        }
-        let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
-            if e.file_type().is_dir() {
-                let name = e.file_name().to_string_lossy();
-                if e.depth() > 0 && (name.starts_with('.') || skip_dirs.contains(&name.as_ref())) {
-                    return false;
-                }
-            }
-            true
-        });
-        for entry in walker.flatten() {
-            if entry.file_type().is_file() && is_supported_path(entry.path()) {
-                out.push(entry.path().to_path_buf());
-            }
-        }
-    }
-    out.sort();
-    out.dedup();
-    out
-}
-
-fn is_supported_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|s| s.to_str())
-        .and_then(RagDocumentKind::from_extension)
-        .is_some()
 }

@@ -111,7 +111,24 @@
     "calibrationTitle": "硬體極速自動校準（15 秒）",
     "calibrationDesc": "呼叫 llama-bench 實測本機 FA 與 KV Cache（F16 / Q8_0）真實速度，記憶體寬裕時自動啟用更快配置。",
     "calibrationRun": "執行 15 秒校準",
-    "calibrationRunning": "校準中..."
+    "calibrationRunning": "校準中...",
+    "deepAccelTitle": "底層硬體直通與低功耗常駐加速",
+    "deepAccelSubtitle": "零顯存爭搶之 Intel NPU 靜態分桶加速外掛，以及繞過 Windows 記憶體分頁鎖的 IoRing 超界 MoE 直讀引擎。",
+    "deepAccelSentinelBadge": "5 秒哨兵自動降級保護",
+    "npuCardTitle": "NPU 低功耗常駐加速外掛（OpenVINO FP16）",
+    "npuCardDesc": "將背景動態資料夾建庫（Granite-97M FP16）與掃描 PDF 離線 OCR（PP-OCRv4）卸載至 NPU，卸載 98% 以上 CPU 功耗且零顯存佔用；異常時 < 1 ms 自動退回 P-Core。",
+    "npuNotDetected": "未偵測到專用 NPU（使用 CPU P-Core 副通道）",
+    "npuPluginOptional": "選用加速包未安裝",
+    "npuLaneActive": "NPU 副通道啟用中 · +0 MB GPU",
+    "npuCpuPcoreActive": "CPU P-Core 副通道待命 · +0 MB GPU",
+    "ioringCardTitle": "Windows 11 IoRing (QD=24) 超界 MoE 直讀引擎",
+    "ioringCardDesc": "透過 kernelbase IoRing (QD=24) 非緩衝直讀與 4096-byte 磁區信封對齊，搭配 512 MiB LFU 熱專家快取池，消除超大型稀疏 MoE 模型的 mmap 4 KiB 單頁缺頁阻塞。",
+    "ioringWin10Fallback": "目前系統不支援 IoRing（自動採用 Overlapped IOCP）",
+    "ioringSpeedupLabel": "冷讀取加速比",
+    "ioringSentinelVerified": "5 秒健康哨兵已驗證就緒",
+    "ioringSentinelStandby": "啟動或測速時執行 5 秒哨兵驗證",
+    "ioringBenchBtn": "實測 NVMe 直讀加速",
+    "ioringBenchRunning": "實測中..."
   },
   "engines": {
     "title": "推理引擎管理（llama.cpp）",
@@ -534,7 +551,25 @@
       "previewModalTitle": "知識庫原文溯源預覽",
       "previewMatchedExcerpt": "檢索命中關鍵片段",
       "previewParentContext": "完整母區塊上下文（含保留表頭／章節結構）",
-      "previewSection": "章節路徑"
+      "previewSection": "章節路徑",
+      "npuActiveBadge": "NPU 低功耗啟用 · +0 MB GPU",
+      "npuFallbackBadge": "CPU P-Core 模式",
+      "npuLowPowerDesc": "選用 OpenVINO FP16 靜態分桶外掛，背景資料夾同步與掃描 OCR 零顯存佔用、不搶奪 CPU 效能核。",
+      "npuInstallBtn": "安裝 NPU 加速包（{{size}}）",
+      "npuInstalling": "正在部署 OpenVINO NPU 與 FP16 權重（{{percent}}%）...",
+      "npuSwitchLabel": "切換 NPU 低功耗副通道加速",
+      "watchTitle": "動態同步資料夾（即時增量監聽）",
+      "watchDesc": "自動監聽新增、修改與刪除檔案；僅重新計算異動段落向量，自動忽略 Office 暫存鎖檔與建置目錄。",
+      "watchBindBtn": "綁定資料夾",
+      "watchEmpty": "尚未綁定常駐同步資料夾。綁定團隊合約、SOP 或專案目錄後，背景存檔即自動完成增量知識同步。",
+      "watchStatusIdle": "已同步",
+      "watchStatusSyncing": "同步中",
+      "watchStatusPaused": "已暫停",
+      "watchStatusError": "同步異常",
+      "watchTrackedCount": "追蹤 {{count}} 份文件",
+      "watchToggleLabel": "切換資料夾自動同步",
+      "watchRescanBtn": "立即對帳",
+      "watchUnbindBtn": "解除綁定"
     }
   },
   "gateway": {
@@ -1228,6 +1263,7 @@
     "popoverTitle": "本機三通道算力狀態",
     "gpuLaneTitle": "主加速通道 (GPU)",
     "auxLaneTitle": "零爭搶副通道 (P-Core)",
+    "auxLaneTitleNpu": "零爭搶低功耗副通道 (NPU)",
     "memLaneTitle": "記憶體與前綴池 (RAM / NVMe)",
     "detecting": "探測中...",
     "standby": "待命",
@@ -1236,11 +1272,13 @@
     "vramLabel": "專用顯存",
     "cpuFallback": "純 CPU 模式",
     "auxSpec": "{{count}} 效能核 · +0 MB GPU",
+    "auxSpecNpu": "{{device}} · +0 MB GPU",
     "auxRunning": "執行中 · {{task}}",
     "auxLast": "最近 · {{task}} · {{ms}} ms",
     "auxNoRuns": "尚無執行紀錄",
     "kvCacheStat": "已快取 {{count}} 組對話前綴 · {{size}}",
     "nvmeStreaming": "NVMe 分層串流中",
+    "ioringStreaming": "IoRing QD=24 直讀中",
     "openLauncher": "啟動與調參規劃抽屜...",
     "openHardware": "硬體與引擎設定",
     "placement": {
@@ -1253,6 +1291,7 @@
     "auxTask": {
       "ragQuery": "知識庫檢索",
       "ragIngest": "知識庫建庫",
+      "ragWatchSync": "資料夾增量同步",
       "ocr": "離線 OCR",
       "default": "副通道任務"
     }

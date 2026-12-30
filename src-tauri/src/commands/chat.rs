@@ -49,6 +49,7 @@ pub async fn delete_project(
     project_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
+    state.folder_watch.stop_project_folders(&project_id);
     state.store.delete_project(&project_id)
 }
 

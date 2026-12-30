@@ -1,13 +1,126 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use openloka_core::planner::moe_tier::check_commit_preflight_block;
+use openloka_core::planner::GIB;
 use openloka_core::{
-    apply_calibration_to_plan, GgufMetadata, HardwareSnapshot, LaunchPlan, ModelRecord,
-    PlanOverrides,
+    apply_calibration_to_plan, AppError, EngineKind, EngineRecord, EngineVariantKind, GgufMetadata,
+    HardwareSnapshot, LaunchPlan, MemoryTierMode, ModelRecord, PlanOverrides,
 };
 use serde_json::json;
 
+use crate::engine::ioring_moe::{is_ioring_moe_enabled, resolve_ioring_sidecar_binary};
+use crate::engine::manager::resolve_binary_with_5s_sentinel;
+use crate::events::EventSink;
 use crate::store::Store;
+
+/// Decides whether true NVMe out-of-core / low-free-RAM pressure warrants switching from
+/// in-RAM `mmap` (`OfficialBaseline`) to Zero-Copy `IoRing (QD=24)` Direct-I/O (`llama-server-ioring.exe`).
+pub(crate) fn should_activate_ioring_out_of_core(
+    plan: &LaunchPlan,
+    meta: &GgufMetadata,
+    hw: &HardwareSnapshot,
+) -> bool {
+    if plan.memory_tier_mode != Some(MemoryTierMode::NvmeStretchMoE) || !is_ioring_moe_enabled() {
+        return false;
+    }
+    if std::env::var("OPENLOKA_FORCE_IORING_MOE")
+        .ok()
+        .as_deref()
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    {
+        return true;
+    }
+    meta.total_file_bytes.saturating_add(4 * GIB) > hw.free_ram_bytes
+}
+
+/// Resolves the active `llama-server` executable for `plan`, guarding any `llama-server-ioring.exe`
+/// sidecar upgrade with the 5-second health sentinel and instant `OfficialBaseline` fallback.
+pub(crate) async fn select_llama_binary_for_launch(
+    engine_rec: &EngineRecord,
+    plan: &LaunchPlan,
+    meta: &GgufMetadata,
+    hw: &HardwareSnapshot,
+    sink: &Arc<dyn EventSink>,
+) -> PathBuf {
+    let baseline = Path::new(&engine_rec.binary_path);
+    if engine_rec.kind != EngineKind::LlamaCpp
+        || !should_activate_ioring_out_of_core(plan, meta, hw)
+    {
+        return baseline.to_path_buf();
+    }
+    let sidecar = resolve_ioring_sidecar_binary(Some(baseline));
+    if sidecar.is_none() {
+        return baseline.to_path_buf();
+    }
+    let (chosen, verdict) = resolve_binary_with_5s_sentinel(
+        baseline,
+        sidecar.as_deref(),
+        EngineVariantKind::IoRingMoeOptimized,
+        engine_rec.backend,
+        Some(sink),
+    )
+    .await;
+    if !verdict.fell_back && chosen != baseline {
+        sink.emit_json(
+            "runtime://log",
+            json!({
+                "level": "info",
+                "line": format!(
+                    "Activated Zero-Copy IoRing (QD=24) Direct-I/O MoE engine in {} ms ({})",
+                    verdict.elapsed_ms,
+                    chosen.display()
+                )
+            }),
+        );
+    }
+    chosen
+}
+
+/// Verifies Windows Commit Limit headroom before spawning a large GGUF engine process.
+pub(crate) async fn verify_commit_preflight(
+    hw: &HardwareSnapshot,
+    plan: &LaunchPlan,
+    model_name: &str,
+    sink: &Arc<dyn EventSink>,
+) -> Result<HardwareSnapshot, AppError> {
+    let effective_hw = if hw.commit_available_bytes.is_some_and(|a| a < 8 * GIB) {
+        crate::hardware::create_hardware_probe()
+            .snapshot()
+            .await
+            .unwrap_or_else(|_| hw.clone())
+    } else {
+        hw.clone()
+    };
+    if let Some((avail, req)) = check_commit_preflight_block(&effective_hw, plan) {
+        let err = AppError::InsufficientCommit(format!(
+            "Available virtual memory (Commit Limit): {:.2} GiB < minimum {:.2} GiB required. Close memory-heavy background apps and retry.",
+            avail as f64 / GIB as f64,
+            req as f64 / GIB as f64
+        ));
+        tracing::warn!(
+            model = %model_name,
+            avail_gib = avail as f64 / GIB as f64,
+            req_gib = req as f64 / GIB as f64,
+            "Blocked LLM startup due to critical Windows Commit Limit"
+        );
+        return Err(err);
+    }
+    if let Some(avail) = effective_hw.commit_available_bytes.filter(|&a| a < 8 * GIB) {
+        sink.emit_json(
+            "runtime://log",
+            json!({
+                "level": "warn",
+                "line": format!(
+                    "Low Windows Commit Limit ({:.2} GiB available); startup protection active.",
+                    avail as f64 / GIB as f64
+                )
+            }),
+        );
+    }
+    Ok(effective_hw)
+}
 
 /// Auto-pairs a sibling `mmproj*.gguf` vision projector when launching a multimodal GGUF.
 pub(crate) fn auto_pair_sibling_mmproj(
@@ -127,7 +240,6 @@ pub fn resolve_auto_overrides_with_hw_fp(
             None => openloka_core::gguf::parse_gguf_file(Path::new(&model.path)).ok(),
         };
         if let Some(m) = meta {
-            // Sparse MoE auto-speculation is strictly blocked unless an empirical gate explicitly passed.
             let moe_allowed = !m.is_moe || gate_verdict.as_ref().is_some_and(|v| v.passed);
             if wants_auto_spec && moe_allowed {
                 if let Some(best) =

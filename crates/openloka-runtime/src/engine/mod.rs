@@ -1,9 +1,11 @@
 pub mod calibrate;
 pub mod capabilities;
 pub mod controller;
+mod controller_guards;
 #[cfg(test)]
 mod controller_tests;
 pub mod dual_brain;
+pub mod ioring_moe;
 pub mod job;
 pub mod lifecycle;
 pub mod llamacpp;

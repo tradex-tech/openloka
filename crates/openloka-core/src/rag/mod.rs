@@ -25,7 +25,8 @@ pub use retrieval::{
 pub use types::{
     builtin_rag_engine_manifest, default_local_rag_source_id, RagCitation, RagDocumentKind,
     RagDocumentRecord, RagDocumentStatus, RagEngineFileSpec, RagEngineManifest, RagEngineStatus,
-    RagProjectSummary, RagRouteTier, RAG_EMBEDDING_DIM,
+    RagProjectSummary, RagRouteTier, RagWatchedFolderRecord, RagWatchedFolderStatus,
+    RAG_EMBEDDING_DIM,
 };
 
 #[cfg(test)]

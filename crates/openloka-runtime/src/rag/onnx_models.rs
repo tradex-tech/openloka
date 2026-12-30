@@ -93,6 +93,15 @@ pub fn warm_rag_engine_cpu_pcore() -> Result<(), AppError> {
     Ok(())
 }
 
+/// Dispatches batch RAG text embedding to the active auxiliary lane (`IntelNpuOpenVino` clean FP16
+/// static-bucket `.blob` when enabled and ready, transparently falling back in `< 1 ms` to `CpuPcore` INT8).
+pub fn embed_texts_active_lane(texts: &[String]) -> Result<Vec<Vec<f32>>, AppError> {
+    if let Some(vecs) = crate::fabric::try_embed_texts_npu_fp16(texts) {
+        return Ok(vecs);
+    }
+    embed_texts_cpu_pcore(texts)
+}
+
 /// Computes CLS-pooled, L2-normalized 384-dim embeddings on `OnnxDeviceTarget::CpuPcore`
 /// (`+0.0 MiB` GPU VRAM contention; resident 26B LLM stays 100% hot in VRAM).
 pub fn embed_texts_cpu_pcore(texts: &[String]) -> Result<Vec<Vec<f32>>, AppError> {

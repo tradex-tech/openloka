@@ -11,8 +11,11 @@ import type {
   HardwareCalibrationProfile,
   HardwareSnapshot,
   InspectAndPlanResult,
+  IoRingMoeStatus,
   MemoryReading,
   MemoryUsageReport,
+  MirrorId,
+  NpuAcceleratorStatus,
   PlanOverrides,
   RuntimeContextSnapshot,
 } from "@/core/types/ipc";
@@ -62,6 +65,30 @@ export const systemClient = {
   },
   setDualBrainConfig(config: DualBrainConfig): Promise<void> {
     return callIpc<void>("set_dual_brain_config", { config });
+  },
+
+  // v0.7 Deep Accelerators (Intel NPU OpenVINO FP16 + Windows 11 IoRing QD=24 MoE)
+  getNpuAcceleratorStatus(): Promise<NpuAcceleratorStatus> {
+    return callIpc<NpuAcceleratorStatus>("get_npu_accelerator_status");
+  },
+  installNpuAccelerator(mirror?: MirrorId): Promise<NpuAcceleratorStatus> {
+    return callIpc<NpuAcceleratorStatus>("install_npu_accelerator", {
+      mirror: mirror ?? null,
+    });
+  },
+  setNpuAcceleratorEnabled(enabled: boolean): Promise<NpuAcceleratorStatus> {
+    return callIpc<NpuAcceleratorStatus>("set_npu_accelerator_enabled", {
+      enabled,
+    });
+  },
+  getIoRingMoeStatus(): Promise<IoRingMoeStatus> {
+    return callIpc<IoRingMoeStatus>("get_ioring_moe_status");
+  },
+  setIoRingMoeEnabled(enabled: boolean): Promise<IoRingMoeStatus> {
+    return callIpc<IoRingMoeStatus>("set_ioring_moe_enabled", { enabled });
+  },
+  benchmarkIoRingMoe(): Promise<IoRingMoeStatus> {
+    return callIpc<IoRingMoeStatus>("benchmark_ioring_moe");
   },
 
   // Engine

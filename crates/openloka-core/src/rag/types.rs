@@ -250,6 +250,59 @@ pub struct RagProjectSummary {
     pub engine_installed: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "snake_case")]
+pub enum RagWatchedFolderStatus {
+    #[default]
+    Idle,
+    Syncing,
+    Paused,
+    Error,
+}
+
+impl RagWatchedFolderStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Syncing => "syncing",
+            Self::Paused => "paused",
+            Self::Error => "error",
+        }
+    }
+
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "syncing" => Self::Syncing,
+            "paused" => Self::Paused,
+            "error" => Self::Error,
+            _ => Self::Idle,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "camelCase")]
+pub struct RagWatchedFolderRecord {
+    pub id: String,
+    pub project_id: String,
+    pub folder_path: String,
+    pub enabled: bool,
+    pub recursive: bool,
+    pub status: RagWatchedFolderStatus,
+    pub tracked_files: u32,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub last_sync_at: Option<i64>,
+    pub last_error: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub created_at: i64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub updated_at: i64,
+}
+
 pub fn default_local_rag_source_id() -> String {
     "local".to_string()
 }

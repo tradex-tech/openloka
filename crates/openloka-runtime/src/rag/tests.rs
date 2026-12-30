@@ -74,6 +74,7 @@ async fn sqlite_rag_store_fts5_f16_tier1_and_agentic_tools_roundtrip() {
             fts_tokens: "重 大 重大 過 失 過失 賠 償 賠償 300 err-703".to_string(),
             embedding_f16: f16_blob,
             estimated_tokens: 45,
+            chunk_sha256: None,
         }],
     };
     store

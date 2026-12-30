@@ -14,6 +14,7 @@ pub struct PersistedRagChildInput {
     pub fts_tokens: String,
     pub embedding_f16: Vec<u8>,
     pub estimated_tokens: u32,
+    pub chunk_sha256: Option<String>,
 }
 
 pub struct PersistedRagParentInput {
@@ -93,7 +94,7 @@ impl Store {
                         mtime_ms, sha256, status, error_message, parent_count, child_count,
                         estimated_tokens, ocr_pages, created_at, updated_at
                  FROM rag_documents
-                 WHERE project_id = ?1 AND source_path = ?2
+                 WHERE project_id = ?1 AND source_path = ?2 COLLATE NOCASE
                  LIMIT 1",
                 params![project_id, source_path],
                 map_rag_doc_row,
@@ -153,6 +154,15 @@ impl Store {
         doc: &RagDocumentRecord,
         parents: &[PersistedRagParentInput],
     ) -> Result<(), AppError> {
+        self.upsert_rag_document_with_chunks_for_folder(doc, parents, None)
+    }
+
+    pub fn upsert_rag_document_with_chunks_for_folder(
+        &self,
+        doc: &RagDocumentRecord,
+        parents: &[PersistedRagParentInput],
+        watched_folder_id: Option<&str>,
+    ) -> Result<(), AppError> {
         self.with_conn_mut(|conn| {
             let tx = conn
                 .transaction()
@@ -172,8 +182,8 @@ impl Store {
                 "INSERT INTO rag_documents (
                     id, project_id, file_name, source_path, doc_kind, file_size_bytes,
                     mtime_ms, sha256, status, error_message, parent_count, child_count,
-                    estimated_tokens, ocr_pages, created_at, updated_at
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                    estimated_tokens, ocr_pages, created_at, updated_at, watched_folder_id
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
                 params![
                     doc.id,
                     doc.project_id,
@@ -191,6 +201,7 @@ impl Store {
                     doc.ocr_pages as i64,
                     doc.created_at,
                     doc.updated_at,
+                    watched_folder_id,
                 ],
             )
             .map_err(|e| AppError::Database(e.to_string()))?;
@@ -209,8 +220,8 @@ impl Store {
                     .prepare(
                         "INSERT INTO rag_child_chunks (
                             id, parent_block_id, document_id, project_id, child_index,
-                            display_excerpt, fts_tokens, embedding_f16, estimated_tokens
-                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                            display_excerpt, fts_tokens, embedding_f16, estimated_tokens, chunk_sha256
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     )
                     .map_err(|e| AppError::Database(e.to_string()))?;
 
@@ -252,6 +263,7 @@ impl Store {
                                 c.fts_tokens,
                                 c.embedding_f16,
                                 c.estimated_tokens as i64,
+                                c.chunk_sha256,
                             ])
                             .map_err(|e| AppError::Database(e.to_string()))?;
 

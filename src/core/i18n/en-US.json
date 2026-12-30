@@ -111,7 +111,24 @@
     "calibrationTitle": "Hardware Speed Calibration (15s)",
     "calibrationDesc": "Runs llama-bench locally to measure real FA and KV cache (F16 / Q8_0) speeds and auto-select the fastest safe profile.",
     "calibrationRun": "Run 15s Calibration",
-    "calibrationRunning": "Calibrating..."
+    "calibrationRunning": "Calibrating...",
+    "deepAccelTitle": "Low-Level Hardware Direct-I/O & Low-Power Accelerators",
+    "deepAccelSubtitle": "Zero-VRAM-contention Intel NPU static-bucket plugin and Windows 11 IoRing Direct-I/O sparse-MoE streaming engine.",
+    "deepAccelSentinelBadge": "5s Auto-Fallback Sentinel",
+    "npuCardTitle": "NPU Low-Power Resident Accelerator (OpenVINO FP16)",
+    "npuCardDesc": "Offloads background folder RAG indexing (Granite-97M FP16) and scanned-PDF OCR (PP-OCRv4) onto NPU, saving >98% CPU power with +0 MB GPU VRAM and <1 ms P-Core fallback.",
+    "npuNotDetected": "No dedicated NPU detected (using CPU P-Core lane)",
+    "npuPluginOptional": "Optional pack not installed",
+    "npuLaneActive": "NPU Aux Lane Active · +0 MB GPU",
+    "npuCpuPcoreActive": "CPU P-Core Aux Lane Standby · +0 MB GPU",
+    "ioringCardTitle": "Windows 11 IoRing (QD=24) Oversized MoE Direct-I/O Engine",
+    "ioringCardDesc": "Bypasses mmap 4 KiB synchronous page-fault stalls via kernelbase IoRing (QD=24) unbuffered Direct-I/O, 4096-byte sector envelopes, and a 512 MiB LFU hot-expert pool.",
+    "ioringWin10Fallback": "IoRing unavailable on this OS (using Overlapped IOCP)",
+    "ioringSpeedupLabel": "Cold Read Speedup",
+    "ioringSentinelVerified": "5s Health Sentinel Verified",
+    "ioringSentinelStandby": "5s Sentinel runs on launch or benchmark",
+    "ioringBenchBtn": "Benchmark NVMe Direct-I/O",
+    "ioringBenchRunning": "Benchmarking..."
   },
   "engines": {
     "title": "Inference Engine Manager (llama.cpp)",
@@ -534,7 +551,25 @@
       "previewModalTitle": "Source Evidence & Parent Block Preview",
       "previewMatchedExcerpt": "Matched Evidence Snippet",
       "previewParentContext": "Full Parent Block Context (Headers & Section Preserved)",
-      "previewSection": "Section Path"
+      "previewSection": "Section Path",
+      "npuActiveBadge": "NPU Low-Power Active · +0 MB GPU",
+      "npuFallbackBadge": "CPU P-Core Mode",
+      "npuLowPowerDesc": "Optional OpenVINO FP16 static-bucket plugin: zero GPU VRAM and near-zero CPU P-Core usage for background folder sync & OCR.",
+      "npuInstallBtn": "Install NPU Pack ({{size}})",
+      "npuInstalling": "Deploying OpenVINO NPU & FP16 weights ({{percent}}%)...",
+      "npuSwitchLabel": "Toggle NPU low-power auxiliary acceleration",
+      "watchTitle": "Live Watched Folders (Incremental Sync)",
+      "watchDesc": "Monitors file additions, edits, and deletions in real time; re-embeds only changed paragraphs while ignoring Office lock files and build folders.",
+      "watchBindBtn": "Bind Folder",
+      "watchEmpty": "No live watched folders bound yet. Bind a contract, SOP, or codebase directory to keep project knowledge updated automatically on save.",
+      "watchStatusIdle": "Synced",
+      "watchStatusSyncing": "Syncing",
+      "watchStatusPaused": "Paused",
+      "watchStatusError": "Error",
+      "watchTrackedCount": "{{count}} tracked files",
+      "watchToggleLabel": "Toggle automatic folder sync",
+      "watchRescanBtn": "Reconcile",
+      "watchUnbindBtn": "Unbind"
     }
   },
   "gateway": {
@@ -1228,6 +1263,7 @@
     "popoverTitle": "Local 3-Lane Compute Status",
     "gpuLaneTitle": "Primary Accelerator (GPU)",
     "auxLaneTitle": "Zero-Contention Aux Lane (P-Core)",
+    "auxLaneTitleNpu": "Zero-Contention Low-Power Aux Lane (NPU)",
     "memLaneTitle": "Memory & Prefix Pool (RAM / NVMe)",
     "detecting": "Probing...",
     "standby": "Standby",
@@ -1236,11 +1272,13 @@
     "vramLabel": "Dedicated VRAM",
     "cpuFallback": "CPU-only mode",
     "auxSpec": "{{count}} P-Cores · +0 MB GPU",
+    "auxSpecNpu": "{{device}} · +0 MB GPU",
     "auxRunning": "Running · {{task}}",
     "auxLast": "Last · {{task}} · {{ms}} ms",
     "auxNoRuns": "No runs yet",
     "kvCacheStat": "{{count}} cached prefixes · {{size}}",
     "nvmeStreaming": "NVMe tiered stream active",
+    "ioringStreaming": "IoRing QD=24 Direct-I/O",
     "openLauncher": "Launch & Tuning Drawer...",
     "openHardware": "Hardware & Engines",
     "placement": {
@@ -1253,6 +1291,7 @@
     "auxTask": {
       "ragQuery": "KB Retrieval",
       "ragIngest": "KB Indexing",
+      "ragWatchSync": "Folder Incremental Sync",
       "ocr": "Offline OCR",
       "default": "Aux Task"
     }

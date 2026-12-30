@@ -4,6 +4,7 @@ import type {
   RagDocumentRecord,
   RagEngineStatus,
   RagProjectSummary,
+  RagWatchedFolderRecord,
 } from "@/core/types/ipc";
 import { callIpc } from "./invoke";
 
@@ -62,6 +63,45 @@ export const ragClient = {
   },
   clearProjectRag(projectId: string): Promise<RagProjectSummary> {
     return callIpc<RagProjectSummary>("rag_clear_project", { projectId });
+  },
+  listRagWatchedFolders(projectId: string): Promise<RagWatchedFolderRecord[]> {
+    return callIpc<RagWatchedFolderRecord[]>("rag_list_watched_folders", {
+      projectId,
+    });
+  },
+  addRagWatchedFolder(
+    projectId: string,
+    folderPath: string,
+    recursive = true,
+  ): Promise<RagWatchedFolderRecord> {
+    return callIpc<RagWatchedFolderRecord>("rag_add_watched_folder", {
+      projectId,
+      folderPath,
+      recursive,
+    });
+  },
+  setRagWatchedFolderEnabled(
+    folderId: string,
+    enabled: boolean,
+  ): Promise<RagWatchedFolderRecord> {
+    return callIpc<RagWatchedFolderRecord>("rag_set_watched_folder_enabled", {
+      folderId,
+      enabled,
+    });
+  },
+  rescanRagWatchedFolder(folderId: string): Promise<RagWatchedFolderRecord> {
+    return callIpc<RagWatchedFolderRecord>("rag_rescan_watched_folder", {
+      folderId,
+    });
+  },
+  removeRagWatchedFolder(
+    folderId: string,
+    removeIndexedDocs = true,
+  ): Promise<void> {
+    return callIpc<void>("rag_remove_watched_folder", {
+      folderId,
+      removeIndexedDocs,
+    });
   },
   exportProjectLokaKb(params: {
     projectId: string;

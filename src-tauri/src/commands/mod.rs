@@ -1,3 +1,4 @@
+pub mod accelerators;
 pub mod arena;
 pub mod chat;
 pub mod engine;
