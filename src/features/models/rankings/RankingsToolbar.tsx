@@ -4,7 +4,7 @@ import { Award, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
-import type { RankingsSnapshot, StudioModelCapability } from "@/core/types/ipc";
+import type { RankingsSnapshot } from "@/core/types/ipc";
 import type { HardwareScope } from "./useRankingsFilter";
 
 export function RankingsLoadingCard() {
@@ -104,40 +104,6 @@ export function RankingsToolbar<TSort extends string>({
         </label>
       </div>
     </div>
-  );
-}
-
-export function ImageCapabilityFilterPills({
-  capFilter,
-  onChangeCapFilter,
-}: {
-  capFilter: "all" | StudioModelCapability;
-  onChangeCapFilter: (cap: "all" | StudioModelCapability) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <span
-        aria-hidden="true"
-        className="hidden h-4 w-px bg-[var(--border-subtle)] sm:inline-block"
-      />
-      <div className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-[11px]">
-        {(["all", "t2i", "edit", "hybrid"] as const).map((cap) => (
-          <button
-            key={cap}
-            type="button"
-            onClick={() => onChangeCapFilter(cap)}
-            className={`rounded-full px-2.5 py-0.5 font-medium whitespace-nowrap transition cursor-pointer ${
-              capFilter === cap
-                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {cap === "all" ? t("studio.library.allMedia") : t(`studio.capability.${cap}`)}
-          </button>
-        ))}
-      </div>
-    </>
   );
 }
 

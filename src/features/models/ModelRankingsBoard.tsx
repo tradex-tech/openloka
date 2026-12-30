@@ -7,7 +7,6 @@ import type {
   RemoteModelResult,
   StudioCatalogItem,
   StudioDownloadTask,
-  StudioModelCapability,
 } from "@/core/types/ipc";
 import {
   RankingsRatingHeader,
@@ -20,7 +19,6 @@ import {
   VideoRankingRow,
 } from "./rankings/RankingsRow";
 import {
-  ImageCapabilityFilterPills,
   RankingsEmptyScope,
   RankingsFooter,
   RankingsLoadingCard,
@@ -165,7 +163,6 @@ export function ImageRankingsBoard({
   const { snapshot, loading, refreshing, refresh } = useRankings(mirror);
   const [sortBy, setSortBy] = useState<ImageSortKey>("overall");
   const [scope, setScope] = useState<HardwareScope>("fast_smooth");
-  const [capFilter, setCapFilter] = useState<"all" | StudioModelCapability>("all");
   const [showClosed, setShowClosed] = useState(false);
 
   const { catalogById, visibleItems, visibleClassic } = useFilteredImageRankings(
@@ -173,14 +170,13 @@ export function ImageRankingsBoard({
     catalog,
     sortBy,
     scope,
-    capFilter,
     showClosed,
   );
 
   if (loading && !snapshot) return <RankingsLoadingCard />;
   if (!snapshot) return null;
 
-  const sortOptions = (["overall", "t2i", "edit"] as const).map((key) => ({
+  const sortOptions = (["overall", "t2i", "edit", "hybrid"] as const).map((key) => ({
     key,
     label: t(`rankings.imageSort.${key}`),
   }));
@@ -197,9 +193,6 @@ export function ImageRankingsBoard({
         onChangeSortBy={setSortBy}
         showClosed={showClosed}
         onChangeShowClosed={setShowClosed}
-        extraFilterSlot={
-          <ImageCapabilityFilterPills capFilter={capFilter} onChangeCapFilter={setCapFilter} />
-        }
       />
 
       <div className="overflow-x-auto">

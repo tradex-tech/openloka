@@ -14,7 +14,7 @@ import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { getStudioModelCapability } from "../studioCapability";
 
 export type LlmSortKey = "overall" | "coding" | "reasoning" | "lightweight";
-export type ImageSortKey = "overall" | "t2i" | "edit";
+export type ImageSortKey = "overall" | "t2i" | "edit" | "hybrid";
 export type VideoSortKey = "overall" | "t2v" | "i2v";
 export type HardwareScope = "fast_smooth" | "include_slow" | "all";
 
@@ -133,12 +133,21 @@ export function useFilteredLlmRankings(
   }, [snapshot, sortBy, scope, showClosed]);
 }
 
+function capabilityMatchesImageTab(
+  cap: StudioModelCapability,
+  sortBy: ImageSortKey,
+): boolean {
+  if (sortBy === "overall") return true;
+  if (sortBy === "hybrid") return cap === "hybrid";
+  if (sortBy === "t2i") return cap === "t2i" || cap === "hybrid";
+  return cap === "edit" || cap === "hybrid";
+}
+
 export function useFilteredImageRankings(
   snapshot: RankingsSnapshot | null,
   catalog: StudioCatalogItem[],
   sortBy: ImageSortKey,
   scope: HardwareScope,
-  capFilter: "all" | StudioModelCapability,
   showClosed: boolean,
 ) {
   const catalogById = useMemo(() => {
@@ -154,23 +163,23 @@ export function useFilteredImageRankings(
     }
     return catalog.filter((c) => {
       if (rankedIds.has(c.id) || !ratingMatchesScope(c.fit.rating, scope)) return false;
-      if (capFilter === "all") return true;
-      return getStudioModelCapability(c.family, c.role) === capFilter;
+      const cap = getStudioModelCapability(c.family, c.role);
+      return capabilityMatchesImageTab(cap, sortBy);
     });
-  }, [catalog, snapshot, scope, capFilter]);
+  }, [catalog, snapshot, scope, sortBy]);
 
   const visibleItems = useMemo<RankedImageItem[]>(() => {
     if (!snapshot) return [];
     const filtered = snapshot.image.filter((item) => {
       if (!item.isOpenWeight) return showClosed;
       if (!ratingMatchesScope(item.fit?.rating, scope)) return false;
-      if (capFilter !== "all") {
+      if (sortBy !== "overall") {
         const cat = item.catalogId ? catalogById.get(item.catalogId) : undefined;
         const cap = getStudioModelCapability(
           cat?.family ?? item.catalogId ?? item.name,
           cat?.role,
         );
-        if (cap !== capFilter) return false;
+        if (!capabilityMatchesImageTab(cap, sortBy)) return false;
       }
       return true;
     });
@@ -179,7 +188,7 @@ export function useFilteredImageRankings(
       if (sortBy === "edit") return (b.editScore ?? -1) - (a.editScore ?? -1);
       return b.overallScore - a.overallScore;
     });
-  }, [snapshot, sortBy, scope, showClosed, capFilter, catalogById]);
+  }, [snapshot, sortBy, scope, showClosed, catalogById]);
 
   return { catalogById, visibleItems, visibleClassic };
 }

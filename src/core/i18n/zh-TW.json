@@ -1142,7 +1142,8 @@
     "imageSort": {
       "overall": "綜合最強",
       "t2i": "文生圖",
-      "edit": "指令改圖"
+      "edit": "指令改圖",
+      "hybrid": "生圖＋改圖"
     },
     "videoSort": {
       "overall": "綜合最強",

@@ -1142,7 +1142,8 @@
     "imageSort": {
       "overall": "Overall",
       "t2i": "Text-to-Image",
-      "edit": "Edit"
+      "edit": "Edit",
+      "hybrid": "T2I + Edit"
     },
     "videoSort": {
       "overall": "Overall",
