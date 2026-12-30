@@ -174,12 +174,18 @@ pub async fn get_top_memory_processes(limit: usize) -> Result<MemoryUsageReport,
         let free_ram_bytes = sys.available_memory();
         let used_ram_bytes = total_ram_bytes.saturating_sub(free_ram_bytes);
 
+        let self_exe_stem = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()));
         let mut grouped: HashMap<String, MemoryProcessEntry> = HashMap::new();
 
         for proc_info in sys.processes().values() {
             let raw_name = proc_info.name().to_string_lossy();
             let (norm, without_exe) = normalize_process_name(&raw_name);
-            if norm.is_empty() || EXCLUDED_PROCESS_NAMES.contains(&norm.as_str()) {
+            if norm.is_empty()
+                || EXCLUDED_PROCESS_NAMES.contains(&norm.as_str())
+                || self_exe_stem.as_deref() == Some(norm.as_str())
+            {
                 continue;
             }
             let (group_key, display_name) = map_process_group(&norm, &without_exe);

@@ -5,39 +5,21 @@ use openloka_core::AppError;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::EnvFilter;
 
-/// Resolves the rolling log directory (`%LOCALAPPDATA%\OpenLoka\logs` on Windows).
+use crate::paths::AppPaths;
+
+/// Resolves the rolling log directory (`%LOCALAPPDATA%\<DataDirName>\logs` on Windows).
 pub fn resolve_logs_dir() -> PathBuf {
-    #[cfg(windows)]
-    {
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            return PathBuf::from(local_app_data).join("OpenLoka").join("logs");
-        }
-    }
-
-    #[cfg(not(windows))]
-    {
-        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-            return PathBuf::from(xdg).join("openloka").join("logs");
-        }
-        if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("openloka")
-                .join("logs");
-        }
-    }
-
-    std::env::temp_dir().join("openloka").join("logs")
+    AppPaths::global().logs_dir()
 }
 
 /// Initializes daily rolling file logging without any sensitive payload fields.
 /// Keep the returned `WorkerGuard` alive for the lifetime of the application.
 pub fn init_logging() -> Result<(PathBuf, WorkerGuard), AppError> {
-    let log_dir = resolve_logs_dir();
+    let paths = AppPaths::global();
+    let log_dir = paths.logs_dir();
     fs::create_dir_all(&log_dir)?;
 
-    let file_appender = tracing_appender::rolling::daily(&log_dir, "openloka.log");
+    let file_appender = tracing_appender::rolling::daily(&log_dir, paths.log_filename());
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
     let env_filter =

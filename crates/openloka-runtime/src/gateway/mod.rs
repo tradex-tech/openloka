@@ -14,7 +14,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use openloka_core::{AppError, GatewayStatus};
+use openloka_core::{AppError, GatewayPolicyMode, GatewayStatus, PolicyAction};
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::{oneshot, Mutex};
@@ -22,6 +22,7 @@ use tokio::task::JoinHandle;
 
 use crate::engine::controller::RuntimeController;
 use crate::events::EventSink;
+use crate::extensions::PolicyEngine;
 use crate::fabric::ResourceGovernor;
 use crate::rag::RagService;
 use crate::store::Store;
@@ -33,6 +34,7 @@ pub(crate) struct GatewayAppState {
     pub store: Store,
     pub runtime: RuntimeController,
     pub rag: RagService,
+    pub policy: PolicyEngine,
     pub api_key: Option<String>,
     pub auto_load_enabled: bool,
     pub request_count: Arc<AtomicU64>,
@@ -46,6 +48,7 @@ pub struct GatewayServer {
     store: Store,
     runtime: RuntimeController,
     rag: RagService,
+    policy: PolicyEngine,
     inner: Arc<Mutex<Option<RunningGateway>>>,
 }
 
@@ -65,12 +68,18 @@ impl GatewayServer {
             store,
             runtime,
             rag: RagService::new(ResourceGovernor::new()),
+            policy: PolicyEngine::community(),
             inner: Arc::new(Mutex::new(None)),
         }
     }
 
     pub fn with_rag(mut self, rag: RagService) -> Self {
         self.rag = rag;
+        self
+    }
+
+    pub fn with_policy(mut self, policy: PolicyEngine) -> Self {
+        self.policy = policy;
         self
     }
 
@@ -91,18 +100,21 @@ impl GatewayServer {
                 request_count: g.request_count.load(Ordering::Relaxed),
                 active_model_name,
             },
-            None => GatewayStatus {
-                running: false,
-                bind_host: DEFAULT_BIND_HOST.to_string(),
-                port: 11435,
-                base_url: "http://127.0.0.1:11435".to_string(),
-                auth_required: false,
-                idle_unload_minutes: 10,
-                idle_seconds_remaining: None,
-                auto_load_enabled: true,
-                request_count: 0,
-                active_model_name,
-            },
+            None => {
+                let default_port = self.policy.brand().default_gateway_port;
+                GatewayStatus {
+                    running: false,
+                    bind_host: DEFAULT_BIND_HOST.to_string(),
+                    port: default_port,
+                    base_url: format!("http://{DEFAULT_BIND_HOST}:{default_port}"),
+                    auth_required: false,
+                    idle_unload_minutes: 10,
+                    idle_seconds_remaining: None,
+                    auto_load_enabled: true,
+                    request_count: 0,
+                    active_model_name,
+                }
+            }
         }
     }
 
@@ -126,6 +138,16 @@ impl GatewayServer {
         auto_load_enabled: bool,
         sink: Arc<dyn EventSink>,
     ) -> Result<GatewayStatus, AppError> {
+        let normalized_key = api_key.filter(|s| !s.trim().is_empty());
+        self.policy.enforce(
+            Some(&self.store),
+            &PolicyAction::StartGateway {
+                bind_host: DEFAULT_BIND_HOST.to_string(),
+                has_api_key: normalized_key.is_some(),
+            },
+            "gatewayPolicy",
+        )?;
+
         self.stop().await;
 
         let addr: SocketAddr = format!("{DEFAULT_BIND_HOST}:{port}")
@@ -141,7 +163,6 @@ impl GatewayServer {
         })?;
         let bound_port = listener.local_addr()?.port();
 
-        let normalized_key = api_key.filter(|s| !s.trim().is_empty());
         let http_client = reqwest::Client::builder()
             .pool_max_idle_per_host(8)
             .build()
@@ -154,6 +175,7 @@ impl GatewayServer {
             store: self.store.clone(),
             runtime: self.runtime.clone(),
             rag: self.rag.clone(),
+            policy: self.policy.clone(),
             api_key: normalized_key.clone(),
             auto_load_enabled,
             request_count: Arc::clone(&request_count),
@@ -220,26 +242,63 @@ pub(crate) fn build_router(state: GatewayAppState) -> Router {
         .route("/v1/completions", post(openai::completions_handler))
         .route("/v1/embeddings", post(openai::embeddings_handler))
         .route("/v1/messages", post(anthropic::messages_handler))
-        .layer(middleware::from_fn(cors_middleware))
+        .layer(middleware::from_fn_with_state(state.clone(), cors_middleware))
         .with_state(state)
 }
 
-async fn cors_middleware(req: Request<Body>, next: Next) -> Response {
+async fn cors_middleware(
+    State(state): State<GatewayAppState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let (eff_policy, _) = state.policy.resolve(Some(&state.store));
+    let strict_cors = eff_policy.gateway_policy != GatewayPolicyMode::LoopbackOptionalKey;
+    let req_origin = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+
+    if strict_cors {
+        if let Some(ref origin) = req_origin {
+            let allowed = eff_policy
+                .gateway_allowed_cors_origins
+                .iter()
+                .any(|o| o.trim().eq_ignore_ascii_case(origin.trim()));
+            if !allowed {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "error": {
+                            "code": "ERR_POLICY_BLOCKED",
+                            "message": "Cross-origin browser request to localhost Gateway blocked by organization policy"
+                        }
+                    })),
+                )
+                    .into_response();
+            }
+        }
+    }
+
     if req.method() == Method::OPTIONS {
         let mut resp = StatusCode::NO_CONTENT.into_response();
-        apply_cors_headers(resp.headers_mut());
+        apply_cors_headers(resp.headers_mut(), strict_cors, req_origin.as_deref());
         return resp;
     }
     let mut resp = next.run(req).await;
-    apply_cors_headers(resp.headers_mut());
+    apply_cors_headers(resp.headers_mut(), strict_cors, req_origin.as_deref());
     resp
 }
 
-fn apply_cors_headers(headers: &mut HeaderMap) {
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
-    );
+fn apply_cors_headers(headers: &mut HeaderMap, strict_cors: bool, allowed_origin: Option<&str>) {
+    if !strict_cors {
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            HeaderValue::from_static("*"),
+        );
+    } else if let Some(origin) = allowed_origin.and_then(|o| HeaderValue::from_str(o).ok()) {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    }
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
         HeaderValue::from_static("GET, POST, OPTIONS"),

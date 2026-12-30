@@ -2,8 +2,6 @@ use std::path::{Path, PathBuf};
 
 use openloka_core::{accelerator_pack_matches_family, builtin_studio_accelerator_packs};
 
-use crate::store::resolve_managed_models_dir;
-
 /// Metadata for an installed 4-step Lightning / LCM / LightX2V / Turbo acceleration LoRA.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstalledLightningLora {
@@ -39,9 +37,9 @@ impl InstalledTurboLora {
     }
 }
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\models\studio\loras`.
+/// Resolves `models/studio/loras` (checking writable user dir then preloaded seed).
 pub fn resolve_studio_loras_dir() -> PathBuf {
-    resolve_managed_models_dir().join("studio").join("loras")
+    crate::paths::AppPaths::global().resolve_overlay_subdir("models/studio/loras")
 }
 
 fn family_match_key(family: &str) -> Option<(&'static str, bool)> {

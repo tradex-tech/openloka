@@ -2,8 +2,8 @@ mod args;
 mod jobs;
 
 pub use args::{
-    build_sd_server_args, build_sd_server_prompt_with_extra_args, build_sdcpp_v1_img_gen_payload,
-    SD_SERVER_PORT,
+    build_sd_server_args, build_sd_server_args_with_port, build_sd_server_prompt_with_extra_args,
+    build_sdcpp_v1_img_gen_payload, SD_SERVER_PORT,
 };
 
 use std::path::{Path, PathBuf};
@@ -28,6 +28,7 @@ pub struct SdServerCapabilities {
 }
 
 struct RunningSdServer {
+    port: u16,
     model_id: String,
     model_name: String,
     offload_to_cpu: bool,
@@ -190,7 +191,14 @@ impl SdServerManager {
         idle_ttl_secs: Option<u64>,
         cancel: &Arc<AtomicBool>,
         sink: &Arc<dyn EventSink>,
-    ) -> Result<(Arc<std::sync::Mutex<Option<SdJobContext>>>, Arc<Mutex<Vec<String>>>), AppError> {
+    ) -> Result<
+        (
+            u16,
+            Arc<std::sync::Mutex<Option<SdJobContext>>>,
+            Arc<Mutex<Vec<String>>>,
+        ),
+        AppError,
+    > {
         let needs_restart = {
             let mut guard = self.inner.lock().await;
             if let Some(srv) = guard.as_mut() {
@@ -214,7 +222,8 @@ impl SdServerManager {
         if needs_restart {
             self.unload(None).await;
             let start_wait = Instant::now();
-            let args = build_sd_server_args(inv, idle_ttl_secs);
+            let port = crate::fabric::resolve_available_loopback_port(SD_SERVER_PORT);
+            let args = build_sd_server_args_with_port(inv, idle_ttl_secs, port);
             let mut cmd = Command::new(binary_path);
             cmd.args(&args)
                 .stdout(std::process::Stdio::piped())
@@ -256,6 +265,7 @@ impl SdServerManager {
                 *pm = pid;
             }
             *self.inner.lock().await = Some(RunningSdServer {
+                port,
                 model_id: model_id.to_string(),
                 model_name: model_name.to_string(),
                 offload_to_cpu: inv.offload_to_cpu,
@@ -275,7 +285,7 @@ impl SdServerManager {
             let st = self.status().await;
             emit_runtime_status(sink, &st);
 
-            let probe_url = format!("http://127.0.0.1:{SD_SERVER_PORT}/v1/models");
+            let probe_url = format!("http://127.0.0.1:{port}/v1/models");
             let deadline = Instant::now() + Duration::from_secs(90);
             loop {
                 if cancel.load(Ordering::SeqCst) {
@@ -304,7 +314,7 @@ impl SdServerManager {
                     .await
                 {
                     if resp.status().is_success() {
-                        let probed_caps = self.probe_runtime_capabilities().await;
+                        let probed_caps = self.probe_runtime_capabilities(port).await;
                         if let Some(srv) = self.inner.lock().await.as_mut() {
                             srv.capabilities = probed_caps.clone();
                         }
@@ -333,7 +343,11 @@ impl SdServerManager {
             .as_ref()
             .ok_or_else(|| AppError::EngineStartFailed("sd-server missing".to_string()))?;
         let _ = srv.pid;
-        Ok((Arc::clone(&srv.job_ctx), Arc::clone(&srv.log_buf)))
+        Ok((
+            srv.port,
+            Arc::clone(&srv.job_ctx),
+            Arc::clone(&srv.log_buf),
+        ))
     }
 
     /// Generates a PNG image via the warm resident `sd-server`.
@@ -351,14 +365,13 @@ impl SdServerManager {
         batch_item_total: usize,
         sink: &Arc<dyn EventSink>,
     ) -> Result<Vec<u8>, AppError> {
-        let url = format!("http://127.0.0.1:{SD_SERVER_PORT}/v1/images/generations");
         let body = json!({
             "prompt": build_sd_server_prompt_with_extra_args(inv),
             "size": format!("{}x{}", inv.width.max(64), inv.height.max(64)),
             "n": 1,
             "response_format": "b64_json",
         });
-        let req = self.client.post(&url).json(&body);
+        let client = self.client.clone();
         self.execute_image_request(
             binary_path,
             model_id,
@@ -370,7 +383,10 @@ impl SdServerManager {
             batch_item_index,
             batch_item_total,
             "T2I",
-            req,
+            move |port| {
+                let url = format!("http://127.0.0.1:{port}/v1/images/generations");
+                client.post(&url).json(&body)
+            },
             sink,
         )
         .await
@@ -396,8 +412,8 @@ impl SdServerManager {
         }
     }
 
-    async fn probe_runtime_capabilities(&self) -> SdServerCapabilities {
-        let url = format!("http://127.0.0.1:{SD_SERVER_PORT}/sdcpp/v1/capabilities");
+    async fn probe_runtime_capabilities(&self, port: u16) -> SdServerCapabilities {
+        let url = format!("http://127.0.0.1:{port}/sdcpp/v1/capabilities");
         let Ok(resp) = self
             .client
             .get(&url)

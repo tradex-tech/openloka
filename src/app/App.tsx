@@ -6,6 +6,10 @@ import { useChatStore } from "@/features/chat/useChatStore";
 import { LaunchCard } from "@/features/runtime/LaunchCard";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
 import { applyThemeToDocument, useAppStore } from "@/features/settings/useAppStore";
+import {
+  isNavTabHidden,
+  useRuntimeContextStore,
+} from "@/features/settings/useRuntimeContextStore";
 import { AppLayout } from "./AppLayout";
 import type { NavId } from "./navRegistry";
 
@@ -40,6 +44,10 @@ export function App() {
   const [benchmarkSidebarOpen, setBenchmarkSidebarOpen] = useState(true);
 
   const hydrateFromBackend = useAppStore((s) => s.hydrateFromBackend);
+  const hydrateRuntimeContext = useRuntimeContextStore((s) => s.hydrateRuntimeContext);
+  const initContextListeners = useRuntimeContextStore((s) => s.initContextListeners);
+  const productName = useRuntimeContextStore((s) => s.context.brand.productName);
+  const effectivePolicy = useRuntimeContextStore((s) => s.context.effectivePolicy);
   const theme = useAppStore((s) => s.theme);
   const runtimeStatus = useRuntimeStore((s) => s.status);
   const refreshStatus = useRuntimeStore((s) => s.refreshStatus);
@@ -47,8 +55,17 @@ export function App() {
   const setSelectedModelId = useRuntimeStore((s) => s.setSelectedModelId);
   const createConversation = useChatStore((s) => s.createConversation);
 
+  const safeSelectNav = (target: NavId) => {
+    if (isNavTabHidden(effectivePolicy, target)) {
+      setActiveNav("chat");
+      return;
+    }
+    setActiveNav(target);
+  };
+
   useEffect(() => {
     void hydrateFromBackend();
+    void hydrateRuntimeContext();
     void refreshStatus();
     if (import.meta.env.DEV) {
       void import("@/core/dev/previewFixture").then(({ applyDevPreviewIfRequested }) => {
@@ -56,13 +73,30 @@ export function App() {
       });
     }
     let cleanup: (() => void) | undefined;
+    let cleanupCtx: (() => void) | undefined;
     void initRuntimeListeners().then((fn) => {
       cleanup = fn;
     });
+    void initContextListeners().then((fn) => {
+      cleanupCtx = fn;
+    });
     return () => {
       cleanup?.();
+      cleanupCtx?.();
     };
-  }, [hydrateFromBackend, initRuntimeListeners, refreshStatus]);
+  }, [
+    hydrateFromBackend,
+    hydrateRuntimeContext,
+    initContextListeners,
+    initRuntimeListeners,
+    refreshStatus,
+  ]);
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && productName) {
+      document.title = productName;
+    }
+  }, [productName]);
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -123,7 +157,7 @@ export function App() {
   return (
     <AppLayout
       activeNav={activeNav}
-      onSelectNav={setActiveNav}
+      onSelectNav={safeSelectNav}
       sidebarOpen={currentSidebarOpen}
       onToggleSidebar={handleToggleSidebar}
       onOpenLauncher={() => setLauncherOpen(true)}
@@ -138,7 +172,7 @@ export function App() {
         {activeNav === "chat" && (
           <ChatPage
             sidebarOpen={chatSidebarOpen}
-            onNavigate={(id) => setActiveNav(id)}
+            onNavigate={safeSelectNav}
             onOpenLauncher={() => setLauncherOpen(true)}
           />
         )}
@@ -147,7 +181,7 @@ export function App() {
             sidebarOpen={studioSidebarOpen}
             onOpenImageModels={() => {
               setModelsDomain("image");
-              setActiveNav("models");
+              safeSelectNav("models");
             }}
           />
         )}
@@ -163,7 +197,7 @@ export function App() {
             sidebarOpen={benchmarkSidebarOpen}
             onOpenModels={() => {
               setModelsDomain("llm");
-              setActiveNav("models");
+              safeSelectNav("models");
             }}
           />
         )}
@@ -187,7 +221,7 @@ export function App() {
           onOpenModels={() => {
             setLauncherOpen(false);
             setModelsDomain("llm");
-            setActiveNav("models");
+            safeSelectNav("models");
           }}
         />
       </SlideOverDrawer>

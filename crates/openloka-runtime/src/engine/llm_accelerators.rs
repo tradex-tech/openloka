@@ -19,16 +19,16 @@ use crate::fabric::perf::{compute_hardware_fingerprint, record_perf_sample, Perf
 use crate::hardware::current_timestamp_ms;
 use crate::hub::build_remote_file_url;
 use crate::hub::security::SecurityGate;
-use crate::store::{resolve_managed_models_dir, Store};
+use crate::store::Store;
 
 const GATE_SETTING_PREFIX: &str = "spec_gate:";
 const GATE_BENCH_PROMPT: &str = "Write an idiomatic Rust function `merge_intervals(mut ranges: Vec<(i64, i64)>) -> Vec<(i64, i64)>` with unit tests and explain its time and space complexity.";
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\models\drafters`.
+/// Resolves `models/drafters` (checking writable user dir then preloaded seed).
 /// Stored in a dedicated subdirectory so 0.5B–1B speculative drafters are automatically
 /// discovered by `engine::speculative` without cluttering the user's primary Chat model list.
 pub fn resolve_llm_drafters_dir() -> PathBuf {
-    resolve_managed_models_dir().join("drafters")
+    crate::paths::AppPaths::global().resolve_overlay_subdir("models/drafters")
 }
 
 pub fn is_llm_accelerator_installed(drafters_dir: &Path, pack: &LlmAcceleratorPack) -> bool {

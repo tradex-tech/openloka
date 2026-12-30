@@ -650,6 +650,7 @@
     "ERR_PORT_IN_USE": "指定的网关端口已被占用。",
     "ERR_NO_FACE_DETECTED": "图像中未检测到清晰人脸，请确认五官完整可见。",
     "ERR_INVALID_ARGUMENT": "请输入有效的参数内容。",
+    "ERR_POLICY_BLOCKED": "此操作已被组织管理策略限制。",
     "ERR_RUNTIME_BUSY": "当前仍有对话流式输出进行中，请等待完成后再执行重度创作工坊任务。",
     "ERR_INTERNAL": "发生未预期的错误。"
   },
@@ -1289,5 +1290,32 @@
     "ragAttached": "知识库 {{count}} 份",
     "ragMount": "+ 挂载知识库",
     "switchModel": "切换模型"
+  },
+  "governance": {
+    "managedByPolicy": "由组织策略管理",
+    "managedByGpo": "由系统组策略锁定",
+    "communityCardTitle": "企业治理与离线授权",
+    "communityCardDesc": "支持导入离线数字签名授权、部门共享只读知识库与合规审计",
+    "importLicenseBtn": "导入离线授权",
+    "exportAuditZipBtn": "导出合规审计包 (.zip)",
+    "verifyLicenseBtn": "验证并应用",
+    "pasteLicenseLabel": "粘贴离线签名 license.json 内容",
+    "title": "组织治理与授权状态",
+    "licensedToDesc": "授权对象：{{org}}（席位上限：{{seats}}）",
+    "policyActiveDesc": "此设备已应用系统管理员部署的本机治理策略",
+    "licenseValid": "离线签名有效",
+    "licenseGrace": "续约宽限期（剩余 {{days}} 天）",
+    "licenseExpiredSoft": "授权已到期（本机数据保持可读）",
+    "licenseInvalid": "签名或系统时钟异常",
+    "softDegradeNotice": "企业授权已过宽限期：部门共享知识库与合规审计已暂停，但您本机的所有历史对话、个人知识库与模型永久保持完整可用。",
+    "activeLocksTitle": "已生效的强制管控项目（{{count}} 项）",
+    "sharedKbTitle": "已挂载共享只读知识库（{{count}} 套）",
+    "mcpDisabledDesc": "外部 MCP 工具服务器已被组织安全策略停用。",
+    "gatewayDisabledDesc": "本机 HTTP API 网关已被组织安全策略停用。",
+    "offlineEngineNotice": "组织已启用离线管控策略，请由 IT 部署预装检索组件。",
+    "fullAuditBanner": "组织已启用对话内容合规审计留存",
+    "aboutBrandTitle": "关于 {{product}}",
+    "aboutCommercialLicense": "软件许可",
+    "oemPrivacyDesc": "{{product}} 100% 本机离线运行，零遥测、零硬件指纹上报，所有计算与数据均留存于本机。"
   }
 }

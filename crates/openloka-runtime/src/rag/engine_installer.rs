@@ -13,14 +13,13 @@ use crate::events::EventSink;
 use crate::fabric::onnx_installer::download_stream_to_file_tracked;
 use crate::fabric::{ensure_onnx_dylib, ensure_onnx_initialized, resolve_onnx_dir};
 use crate::hub::security::SecurityGate;
-use crate::store::resolve_managed_models_dir;
 
 pub fn current_rag_manifest() -> RagEngineManifest {
     builtin_rag_engine_manifest(cfg!(target_arch = "aarch64"))
 }
 
 pub fn resolve_rag_models_dir() -> PathBuf {
-    resolve_managed_models_dir().join("rag")
+    crate::paths::AppPaths::global().resolve_overlay_subdir("models/rag")
 }
 
 pub(super) fn local_path_for(root: &Path, spec: &RagEngineFileSpec) -> PathBuf {

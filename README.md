@@ -173,9 +173,9 @@ OpenLoka 採用嚴格單向依賴的 **三層 Cargo Workspace** 搭配 **Feature
 ```text
 openloka/
 ├── crates/
-│   ├── openloka-core/      # 純核心領域邏輯：GGUF 解析、Auto-Tiering 與 UMA 直讀規劃、三軌專案知識庫（rag/）、投機與生圖加速包目錄、LMArena 排行與跑分卡 DTO、TS 型別匯出（ts-rs）
-│   └── openloka-runtime/   # 硬體探測（DXGI/PDH/P-Core）、三通道 ResourceGovernor 與 CpuPcore ONNX 池（fabric/）、純 Rust 多格式文件解析與雙階段混合精排（rag/）、4 MiB 多連線下載、Local Studio（sd-server、ONNX、Real-ESRGAN）、Axum 網關、SQLite WAL
-├── src-tauri/              # 薄層 Tauri v2 殼層：IPC 指令、系統匣常駐、單實例保護、Windows Job Object 進程守護
+│   ├── openloka-core/      # 純核心領域邏輯：GGUF 解析、Auto-Tiering 與 UMA 直讀規劃、三軌專案知識庫（rag/）、企業治理契約（commercial/）、加速包與跑分卡 DTO、TS 型別匯出（ts-rs）
+│   └── openloka-runtime/   # 硬體探測（DXGI/PDH/P-Core）、三通道 ResourceGovernor、雙層零複製 AppPaths、可插拔擴充接縫（extensions/）、多知識源混合精排與 .loka-kb 封裝（rag/）、Local Studio、Axum 網關、SQLite WAL
+├── src-tauri/              # 薄層 Tauri v2 殼層（run_with_context_and_extensions）：IPC 指令、系統匣常駐、單實例保護、Windows Job Object 進程守護
 └── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next（模組化 core/ipc/、features/chat/rag/ 與 features/studio/，繁中 / 簡中 / 英文）
 ```
 
@@ -191,7 +191,7 @@ openloka/
 | **v0.4.0 – v0.4.3**（已發布） | **Foundation vNext**、**Model Trust & Security Shield**（預設最嚴格 5 層本機安全防護）、**4-Step Lightning LoRA 一鍵加速包**（最高 `6.72×` 提速）、**單機串行多模型對比評測 Arena & 零隱私匿名硬體跑分卡**（960px SVG / 2× PNG / Markdown / JSON）與 **實機驗證 `Wan 2.2 A14B` UMA 磁碟串流 + 雙專家 4 步 LoRA + RIFE ONNX `.mp4`** |
 | **v0.5.0**（已發布） | **商用級三軌零顯存爭搶離線專案知識庫 RAG**（100% `Apache-2.0` `Granite-97M-R2 + mMARCO-mMiniLMv2` `CpuPcore` `< 150 ms` 混合精排、PDF 表格 + 掃描件自動離線 OCR、Excel `calamine` 凍結表頭、Word `.docx`、Agentic 4 步查證、嚴謹防幻覺拒答、母區塊溯源預覽、Gateway `POST /v1/embeddings`）、**UMA 全 GPU 直讀突破**（`--load-mode none --moe-cache-fit`，`Gemma-4-26B` Prefill `5.9×`、Decode `+63%`）、**`sd.cpp` `TaylorSeer`（`30.85 dB`）+ 秒級保活中斷**、**4 套 SHA-256 LLM 投機加速包 + 5 秒實測守門員**與統一三通道 `ResourceGovernor` 架構清創 |
 | **v0.5.1**（已發布） | **精密桌面儀器風升級**：頂部 48px **三通道算力讀數器與儀表 Popover**（真實 `GPU / P-Core / NVMe` 遙測、`rag_query`/`rag_ingest` 毫秒紀錄、KV 前綴快取統計與原地 `[釋放]`）、左對齊 **本機算力工作台清單**（一鍵載入模型、0 模型 3 步初始化檢查清單、運行中精簡單行規格條、徹底移除置中星星與廣告大卡片）與 `1200px` 標題列響應式間距優化 |
-| **v0.6.0**（長期規劃） | macOS（Apple Silicon Metal / MLX）與 Linux 正式安裝包建置、超界稀疏 MoE（`> 實體 RAM`）非同步跨層預取研究 |
+| **v0.6.0**（架構已就緒） | **Open-Core 可插拔治理底座與多知識源架構**：雙層零複製 `AppPaths`、底層 `OutboundNetworkGate` 零外連防護、後端強制 `PolicyEngine`（含 MCP 進程管控與 Gateway 防 CSRF）、跨知識源三軌複合鍵 RAG 與單檔 `.loka-kb` 封裝；後續擴展 macOS（Apple Silicon Metal / MLX）與 Linux 正式安裝包 |
 
 ---
 
@@ -202,9 +202,20 @@ openloka/
 
 ---
 
-## 企業版與商業合作
+## 版本矩陣：社群開源版 / 企業治理版 / OEM 白牌預載版
 
-OpenLoka 由 **躍創科技股份有限公司（Tradex CO., LTD.）** 維護與開發。若貴公司需要企業團隊版、私有化部署、權限治理、客製化整合或商業授權服務，歡迎與我們聯繫：
+OpenLoka 採用 **Open-Core（開源核心 ＋ 商業擴充授權）** 模式，由 **躍創科技股份有限公司（Tradex CO., LTD.）** 開發與維護：
+
+| 功能與授權維度 | **Community 社群開源版**（本倉庫） | **Enterprise 企業治理版**（商業授權） | **OEM / AI PC 白牌預載版**（商業授權） |
+| :--- | :--- | :--- | :--- |
+| **核心本地推理、Local Studio 2.0、個人三軌 RAG 與本地 API 網關** | 完整內建（100% 免費、零遙測） | 完整內建 | 完整內建（可依硬體規格裁切模組） |
+| **離線數位簽章授權與內網氣隙（Air-Gapped）零外連強制鎖定** | — | Ed25519 離線授權 ＋ `HKLM` GPO / Intune MDM 簽章策略強制管控 | 支援出廠預設離線策略鎖定 |
+| **部門共享唯讀知識包（`.loka-kb`）與 NAS/SMB 本機 SSD 快取掛載** | 支援個人專案匯出 `.loka-kb` | 支援內網 NAS 自動簽章掛載、本機 SSD 快取與個人＋部門跨源混合精排 | 支援出廠預載專屬產品／行業知識庫 |
+| **防篡改 SHA-256 雜湊鏈合規稽核日誌與 `.zip` 稽核匯出** | — | `MetadataOnly`（零明文）／`FullContent` 雙模式輪替雜湊鏈與驗鏈工具 | 選配 |
+| **多帳號 `ProgramData` 零複製引擎／模型預載與完全去品牌白牌授權** | 衍生散佈須保留 [NOTICE](NOTICE) 歸屬聲明，且不得使用 OpenLoka 商標 | 企業內部部署支援（保留或客製企業識別） | 獨立品牌名稱、圖示、Bundle ID、預設埠與免歸屬聲明之完整白牌商業授權 |
+| **適用授權條款** | **[Apache License 2.0](LICENSE)** | **Tradex Commercial Enterprise License** | **Tradex Commercial OEM License** |
+
+若貴公司需要 **OpenLoka Enterprise** 企業內網 POC／正式授權，或硬體廠商／系統整合商需要 **OpenLoka OEM** 預載白牌合作，歡迎直接聯繫我們：
 
 - **官方網站**：https://www.tradex-tech.com/
 - **電子信箱**：[service@tradex-tech.com](mailto:service@tradex-tech.com)
@@ -214,5 +225,6 @@ OpenLoka 由 **躍創科技股份有限公司（Tradex CO., LTD.）** 維護與�
 
 ## 授權與商標聲明
 
-- 本專案原始碼採用 **[Apache License 2.0](LICENSE)** 授權；版權歸屬詳見 [NOTICE](NOTICE)。
-- **`OpenLoka`** 與 **`Tradex`（躍創科技）** 之名稱、標誌與品牌識別屬 **躍創科技股份有限公司** 商標權範圍，不包含於 Apache-2.0 授權之內。
+- **社群版開源授權**：本公開倉庫內之 **OpenLoka Community Edition** 原始碼採用 **[Apache License 2.0](LICENSE)** 授權；版權與衍生作品歸屬聲明要求詳見 **[NOTICE](NOTICE)**。
+- **商業版專有授權**：**OpenLoka Enterprise Edition** 與 **OpenLoka OEM / White-Label Edition** 之私有商業模組、離線簽章管理套件與免除 Apache-2.0 第 4(d) 條 `NOTICE` 歸屬顯示之白牌散佈權，屬 **躍創科技股份有限公司** 專有商業軟體與商業授權範圍，不包含於 Apache-2.0 授權之內。
+- **商標權保護**：**`OpenLoka`**、**`Tradex`** 與 **`躍創科技`** 之名稱、標誌、圖示與品牌識別屬 **躍創科技股份有限公司** 商標權範圍，未經事前書面許可，不得用於背書、推廣或散佈修改後之商業產品。

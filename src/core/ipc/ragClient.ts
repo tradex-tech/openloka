@@ -1,4 +1,5 @@
 import type {
+  KbManifest,
   MirrorId,
   RagDocumentRecord,
   RagEngineStatus,
@@ -61,5 +62,14 @@ export const ragClient = {
   },
   clearProjectRag(projectId: string): Promise<RagProjectSummary> {
     return callIpc<RagProjectSummary>("rag_clear_project", { projectId });
+  },
+  exportProjectLokaKb(params: {
+    projectId: string;
+    kbId: string;
+    title: string;
+    version: string;
+    destPath: string;
+  }): Promise<KbManifest> {
+    return callIpc<KbManifest>("rag_export_loka_kb", params);
   },
 };

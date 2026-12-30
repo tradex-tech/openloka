@@ -179,6 +179,16 @@ pub async fn start_download(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<DownloadTask, AppError> {
+    state.policy.enforce(
+        Some(&state.store),
+        &openloka_core::PolicyAction::RemoteDownload {
+            repo_id: Some(repo_id.clone()),
+            has_sha256: expected_sha256
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty()),
+        },
+        "allowRemoteDownloads",
+    )?;
     let dest_dir = state.store.get_managed_models_dir()?;
     let hf_token = state.store.get_hf_token();
     let concurrency = state.store.get_download_concurrency();

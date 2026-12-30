@@ -158,6 +158,9 @@ export function CitationPreviewModal({ citation, onClose }: CitationPreviewModal
             <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
               {citation.fileName}
             </span>
+            {citation.sourceLabel && (
+              <Badge className="font-medium">{citation.sourceLabel}</Badge>
+            )}
             {citation.locatorLabel && (
               <Badge>{citation.locatorLabel}</Badge>
             )}

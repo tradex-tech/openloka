@@ -14,7 +14,6 @@ use tokio::process::Command;
 use zip::ZipArchive;
 
 use crate::engine::job::ChildJobGuard;
-use crate::engine::manager::resolve_engines_dir;
 use crate::events::EventSink;
 use crate::studio::onnx_runtime::download_stream_to_file;
 
@@ -56,9 +55,9 @@ impl UpscalePreset {
     }
 }
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\engines\realesrgan`.
+/// Resolves `engines/realesrgan` (checking writable user dir then preloaded seed).
 pub fn resolve_realesrgan_dir() -> PathBuf {
-    resolve_engines_dir().join("realesrgan")
+    crate::paths::AppPaths::global().resolve_overlay_subdir("engines/realesrgan")
 }
 
 pub fn realesrgan_binary_name() -> &'static str {

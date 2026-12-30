@@ -13,7 +13,7 @@ use crate::studio::sdcpp::{SdCppInvocation, SdJobContext};
 use super::args::{
     build_sd_server_prompt_with_extra_args, build_sdcpp_v1_img_gen_payload,
     decode_completed_job_image, parse_b64_image_response, push_multipart_field,
-    push_multipart_file, SD_SERVER_PORT,
+    push_multipart_file,
 };
 use super::{emit_runtime_status, SdServerManager};
 
@@ -86,15 +86,7 @@ impl SdServerManager {
         }
         body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
 
-        let url = format!("http://127.0.0.1:{SD_SERVER_PORT}/v1/images/edits");
-        let req = self
-            .client
-            .post(&url)
-            .header(
-                reqwest::header::CONTENT_TYPE,
-                format!("multipart/form-data; boundary={boundary}"),
-            )
-            .body(body);
+        let client = self.client.clone();
 
         self.execute_image_request(
             binary_path,
@@ -107,14 +99,23 @@ impl SdServerManager {
             1,
             1,
             "EDIT",
-            req,
+            move |port| {
+                let url = format!("http://127.0.0.1:{port}/v1/images/edits");
+                client
+                    .post(&url)
+                    .header(
+                        reqwest::header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(body)
+            },
             sink,
         )
         .await
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn execute_image_request(
+    pub(super) async fn execute_image_request<B>(
         &self,
         binary_path: &Path,
         model_id: &str,
@@ -126,9 +127,12 @@ impl SdServerManager {
         batch_item_index: usize,
         batch_item_total: usize,
         op_label: &'static str,
-        req: reqwest::RequestBuilder,
+        build_req: B,
         sink: &Arc<dyn EventSink>,
-    ) -> Result<Vec<u8>, AppError> {
+    ) -> Result<Vec<u8>, AppError>
+    where
+        B: FnOnce(u16) -> reqwest::RequestBuilder,
+    {
         sink.emit_json(
             "studio://job-progress",
             json!({
@@ -142,7 +146,7 @@ impl SdServerManager {
             }),
         );
 
-        let (job_ctx, log_buf) = self
+        let (active_port, job_ctx, log_buf) = self
             .ensure_started(
                 binary_path,
                 model_id,
@@ -173,10 +177,19 @@ impl SdServerManager {
 
         let req_start = Instant::now();
         let result = if supports_async_cancel {
-            drop(req);
-            self.execute_async_job_request(inv, model_name, op_label, cancel, &log_buf, sink)
-                .await
+            drop(build_req);
+            self.execute_async_job_request(
+                active_port,
+                inv,
+                model_name,
+                op_label,
+                cancel,
+                &log_buf,
+                sink,
+            )
+            .await
         } else {
+            let req = build_req(active_port);
             let req_fut = req.send();
             tokio::pin!(req_fut);
             let cancel_flag = Arc::clone(cancel);
@@ -188,7 +201,7 @@ impl SdServerManager {
 
             tokio::select! {
                 _ = cancel_fut => {
-                    let interrupted = self.try_interrupt_in_flight(&mut req_fut).await;
+                    let interrupted = self.try_interrupt_in_flight(active_port, &mut req_fut).await;
                     if !interrupted {
                         self.unload(Some(sink)).await;
                     }
@@ -235,8 +248,10 @@ impl SdServerManager {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn execute_async_job_request(
         &self,
+        port: u16,
         inv: &SdCppInvocation,
         model_name: &str,
         op_label: &'static str,
@@ -246,7 +261,7 @@ impl SdServerManager {
     ) -> Result<Vec<u8>, AppError> {
         let req_start = Instant::now();
         let payload = build_sdcpp_v1_img_gen_payload(inv)?;
-        let submit_url = format!("http://127.0.0.1:{SD_SERVER_PORT}/sdcpp/v1/img_gen");
+        let submit_url = format!("http://127.0.0.1:{port}/sdcpp/v1/img_gen");
         let resp = self
             .client
             .post(&submit_url)
@@ -277,7 +292,7 @@ impl SdServerManager {
             })?
             .to_string();
 
-        let poll_url = format!("http://127.0.0.1:{SD_SERVER_PORT}/sdcpp/v1/jobs/{sd_job_id}");
+        let poll_url = format!("http://127.0.0.1:{port}/sdcpp/v1/jobs/{sd_job_id}");
         let cancel_url = format!("{poll_url}/cancel");
 
         loop {
@@ -381,11 +396,11 @@ impl SdServerManager {
     /// Requests a non-destructive sub-second interrupt via `POST /sdapi/v1/interrupt` so
     /// `sd-server` aborts sampling after the current diffusion step while keeping all weights
     /// hot in VRAM. Returns `true` if the server unwound the request cleanly within 4s.
-    async fn try_interrupt_in_flight<F>(&self, req_fut: &mut std::pin::Pin<&mut F>) -> bool
+    async fn try_interrupt_in_flight<F>(&self, port: u16, req_fut: &mut std::pin::Pin<&mut F>) -> bool
     where
         F: std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
     {
-        let interrupt_url = format!("http://127.0.0.1:{SD_SERVER_PORT}/sdapi/v1/interrupt");
+        let interrupt_url = format!("http://127.0.0.1:{port}/sdapi/v1/interrupt");
         let cancel_start = Instant::now();
         let post_ok = self
             .client

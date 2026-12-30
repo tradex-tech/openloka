@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use openloka_core::capabilities::apply_llama_capabilities;
 use openloka_core::planner::build_llama_cli_args;
-use openloka_core::planner::oom::{classify_oom, downgrade_plan};
+use openloka_core::planner::oom::{classify_oom, downgrade_plan_with_port};
 use openloka_core::{AppError, BackendCapabilities, BackendKind, EngineKind, GgufMetadata, LaunchPlan};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -316,7 +316,9 @@ pub async fn start_with_oom_fallback(
                         continue;
                     }
                     FailureKind::Oom => {
-                        if let Some(next_plan) = downgrade_plan(&current_plan, meta) {
+                        if let Some(next_plan) =
+                            downgrade_plan_with_port(&current_plan, meta, bind_port)
+                        {
                             sink.emit_json(
                                 "runtime://fallback",
                                 json!({

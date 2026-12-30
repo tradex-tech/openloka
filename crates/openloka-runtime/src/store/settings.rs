@@ -63,11 +63,14 @@ impl Store {
     }
 
     pub fn get_gateway_config(&self) -> Result<(u16, Option<String>, u32), AppError> {
+        let default_gw_port = crate::paths::AppPaths::global()
+            .brand()
+            .default_gateway_port;
         let port = self
             .get_setting("gateway_port")?
             .and_then(|v| v.as_u64())
             .map(|p| p.clamp(1024, 65535) as u16)
-            .unwrap_or(11435);
+            .unwrap_or(default_gw_port);
         let api_key = self
             .get_setting("gateway_api_key")?
             .and_then(|v| v.as_str().map(str::to_string))

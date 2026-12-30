@@ -10,6 +10,7 @@ import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { useStudioStore, type StudioActiveTool } from "@/features/studio/useStudioStore";
 import { applyChatRagPreview } from "./previewRagFixture";
 import { applyChatWorkbenchPreview } from "./previewWorkbenchFixture";
+import { applyCommercialPreview } from "./previewCommercialFixture";
 
 const SAMPLE_ARTWORK_SVG = encodeURIComponent(`
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="768" viewBox="0 0 1024 768">
@@ -86,6 +87,10 @@ export function applyDevPreviewIfRequested(
 
   if (theme === "dark" || theme === "light" || theme === "system") {
     useAppStore.getState().setTheme(theme);
+  }
+
+  if (applyCommercialPreview(tab, state, setActiveNav)) {
+    return;
   }
 
   if (tab === "models") {

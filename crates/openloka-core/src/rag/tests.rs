@@ -130,6 +130,8 @@ fn rrf_parent_dedup_abstention_gate_and_kv_safe_composer_work() {
     // Two winning children pointing to the SAME parent `p1` must deduplicate to 1 citation.
     let cands = vec![
         RerankedChildCandidate {
+            source_id: "local".to_string(),
+            source_label: None,
             child_id: "c1".to_string(),
             parent_block_id: "p1".to_string(),
             document_id: "d1".to_string(),
@@ -143,6 +145,8 @@ fn rrf_parent_dedup_abstention_gate_and_kv_safe_composer_work() {
             parent_tokens: 60,
         },
         RerankedChildCandidate {
+            source_id: "local".to_string(),
+            source_label: None,
             child_id: "c2".to_string(),
             parent_block_id: "p1".to_string(),
             document_id: "d1".to_string(),
@@ -163,6 +167,7 @@ fn rrf_parent_dedup_abstention_gate_and_kv_safe_composer_work() {
     };
     assert_eq!(citations.len(), 1);
     assert_eq!(citations[0].citation_index, 1);
+    assert_eq!(citations[0].source_id, "local");
 
     let prompt = compose_kv_safe_rag_user_turn("賠償上限是多少？", &citations, true);
     assert!(prompt.contains("<project_knowledge untrusted=\"true\">"));

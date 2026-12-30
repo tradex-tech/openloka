@@ -650,6 +650,7 @@
     "ERR_PORT_IN_USE": "The configured gateway port is already in use.",
     "ERR_NO_FACE_DETECTED": "No clear face was detected in the image.",
     "ERR_INVALID_ARGUMENT": "Please provide a valid input.",
+    "ERR_POLICY_BLOCKED": "This action is restricted by organization policy.",
     "ERR_RUNTIME_BUSY": "An active chat stream is running. Wait for it to finish before starting a heavy Studio job.",
     "ERR_INTERNAL": "An unexpected error occurred."
   },
@@ -1289,5 +1290,32 @@
     "ragAttached": "KB {{count}} docs",
     "ragMount": "+ Mount KB",
     "switchModel": "Switch Model"
+  },
+  "governance": {
+    "managedByPolicy": "Managed by organization",
+    "managedByGpo": "Locked by Group Policy",
+    "communityCardTitle": "Enterprise Governance & Offline License",
+    "communityCardDesc": "Supports offline Ed25519 signed licenses, shared read-only knowledge bases, and compliance auditing",
+    "importLicenseBtn": "Import Offline License",
+    "exportAuditZipBtn": "Export Audit Bundle (.zip)",
+    "verifyLicenseBtn": "Verify & Apply",
+    "pasteLicenseLabel": "Paste signed offline license.json payload",
+    "title": "Organization Governance & License",
+    "licensedToDesc": "Licensed to: {{org}} (Max seats: {{seats}})",
+    "policyActiveDesc": "Administrator machine policy is active on this workstation",
+    "licenseValid": "Signed Offline Valid",
+    "licenseGrace": "Renewal Grace ({{days}}d left)",
+    "licenseExpiredSoft": "Expired (Local Data Readable)",
+    "licenseInvalid": "Invalid Signature or Clock Skew",
+    "softDegradeNotice": "Enterprise license grace period has ended: shared department knowledge bases and compliance audit logging are paused, while all personal local chats, documents, and models remain permanently accessible.",
+    "activeLocksTitle": "Enforced Organization Policies ({{count}})",
+    "sharedKbTitle": "Mounted Shared Read-Only Knowledge Bases ({{count}})",
+    "mcpDisabledDesc": "External MCP tool servers are disabled by organization security policy.",
+    "gatewayDisabledDesc": "The local HTTP API Gateway is disabled by organization security policy.",
+    "offlineEngineNotice": "Offline policy is active. Ask IT to deploy the preloaded RAG engine package.",
+    "fullAuditBanner": "Organization conversation compliance retention is active",
+    "aboutBrandTitle": "About {{product}}",
+    "aboutCommercialLicense": "Software License",
+    "oemPrivacyDesc": "{{product}} runs 100% locally offline with zero telemetry and zero hardware fingerprinting."
   }
 }

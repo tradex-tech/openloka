@@ -4,8 +4,13 @@ import { Network, Save } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
+import { PolicyManagedBadge } from "@/core/components/PolicyManagedBadge";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type { GatewayStatus } from "@/core/types/ipc";
+import {
+  findPolicyLock,
+  useRuntimeContextStore,
+} from "@/features/settings/useRuntimeContextStore";
 import { CopyConfigCard } from "./CopyConfigCard";
 import { buildGatewaySnippets } from "./snippets";
 
@@ -25,6 +30,12 @@ export function ApiGatewayPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const gatewayPolicy = useRuntimeContextStore(
+    (s) => s.context.effectivePolicy.gatewayPolicy,
+  );
+  const lockedKeys = useRuntimeContextStore((s) => s.context.lockedKeys);
+  const gwLock = findPolicyLock(lockedKeys, "gatewayPolicy");
+  const gwDisabled = gatewayPolicy === "disabled";
 
   useEffect(() => {
     let active = true;
@@ -90,11 +101,14 @@ export function ApiGatewayPage() {
       <Card className="space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+            <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight">
               <Network className="h-4 w-4 text-[var(--accent)]" />
-              {t("gateway.title")}
+              <span>{t("gateway.title")}</span>
+              {gwLock && <PolicyManagedBadge source={gwLock.source} />}
             </h2>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">{t("gateway.subtitle")}</p>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {gwDisabled ? t("governance.gatewayDisabledDesc") : t("gateway.subtitle")}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-1 font-mono text-xs tabular-nums text-[var(--text-secondary)]">

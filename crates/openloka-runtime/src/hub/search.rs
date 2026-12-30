@@ -508,8 +508,12 @@ pub async fn search_remote_models(
     hw: &HardwareSnapshot,
     opts: &SearchOptions,
 ) -> Result<Vec<RemoteModelResult>, AppError> {
+    crate::extensions::ensure_outbound_network_allowed("hub_search")?;
+    let ua = crate::paths::AppPaths::global()
+        .brand()
+        .http_user_agent(env!("CARGO_PKG_VERSION"));
     let client = reqwest::Client::builder()
-        .user_agent("OpenLoka/0.1")
+        .user_agent(ua)
         .pool_max_idle_per_host(6)
         .build()
         .map_err(|e| AppError::Network(e.to_string()))?;

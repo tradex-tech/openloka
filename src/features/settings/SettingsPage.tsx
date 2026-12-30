@@ -1,17 +1,20 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ExternalLink, FolderOpen, KeyRound, Save, ShieldCheck } from "lucide-react";
+import { FolderOpen, KeyRound, Save } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
-import { OpenLokaLogo } from "@/core/components/OpenLokaLogo";
-import { APP_VERSION } from "@/core/version";
+import { PolicyManagedBadge } from "@/core/components/PolicyManagedBadge";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { tauriClient } from "@/core/ipc/tauriClient";
-import type { DualBrainConfig, DualBrainMode, MirrorId, ModelRecord } from "@/core/types/ipc";
+import type { MirrorId } from "@/core/types/ipc";
 import { McpSettingsCard } from "@/features/mcp/McpSettingsCard";
+import { DualBrainSettingsCard } from "@/features/settings/DualBrainSettingsCard";
+import { EnterpriseGovernanceCard } from "@/features/settings/EnterpriseGovernanceCard";
 import { SecuritySettingsCard } from "@/features/settings/SecuritySettingsCard";
+import { SettingsAboutCard } from "@/features/settings/SettingsAboutCard";
+import { findPolicyLock, useRuntimeContextStore } from "@/features/settings/useRuntimeContextStore";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { useAppStore, type LanguageSetting, type ThemeMode } from "./useAppStore";
 
@@ -46,28 +49,21 @@ export function SettingsPage() {
   const [savedStudioDir, setSavedStudioDir] = useState(false);
   const [tokenDraft, setTokenDraft] = useState("");
   const [savedToken, setSavedToken] = useState(false);
-
-  const [dualBrain, setDualBrain] = useState<DualBrainConfig>({
-    enabled: false,
-    fastModelId: null,
-    deepModelId: null,
-    routingMode: "auto",
-  });
-  const [localModels, setLocalModels] = useState<ModelRecord[]>([]);
-  const [savedDualBrain, setSavedDualBrain] = useState(false);
   const [startupPrewarm, setStartupPrewarm] = useState(false);
+  const lockedKeys = useRuntimeContextStore((s) => s.context.lockedKeys);
+  const allowRemoteDownloads = useRuntimeContextStore(
+    (s) => s.context.effectivePolicy.allowRemoteDownloads,
+  );
+  const remoteDownloadLock = findPolicyLock(lockedKeys, "allowRemoteDownloads");
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    void Promise.all([
-      tauriClient.getDualBrainConfig().catch(() => null),
-      tauriClient.listModels().catch(() => [] as ModelRecord[]),
-      tauriClient.getAllSettings().catch(() => ({}) as Record<string, unknown>),
-    ]).then(([cfg, mods, allSettings]) => {
-      if (cfg) setDualBrain(cfg);
-      setLocalModels(mods);
-      setStartupPrewarm(allSettings.startup_prewarm_last_model === true);
-    });
+    void tauriClient
+      .getAllSettings()
+      .catch(() => ({}) as Record<string, unknown>)
+      .then((allSettings) => {
+        setStartupPrewarm(allSettings.startup_prewarm_last_model === true);
+      });
   }, []);
 
   useEffect(() => {
@@ -164,12 +160,18 @@ export function SettingsPage() {
         <div className="space-y-1.5">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 text-xs">
-              <span className="block font-medium text-[var(--text-secondary)]">
-                {t("settings.defaultMirror")}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  {t("settings.defaultMirror")}
+                </span>
+                {remoteDownloadLock && (
+                  <PolicyManagedBadge source={remoteDownloadLock.source} />
+                )}
+              </div>
               <SelectPopover
                 variant="field"
                 value={defaultMirror}
+                disabled={!allowRemoteDownloads}
                 ariaLabel={t("settings.defaultMirror")}
                 onChange={(val) => void setDefaultMirror(val as MirrorId)}
                 options={[
@@ -363,96 +365,13 @@ export function SettingsPage() {
         </div>
       </Card>
 
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold">{t("settings.dualBrainTitle")}</h3>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">{t("settings.dualBrainDesc")}</p>
-          </div>
-          <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
-            <input
-              type="checkbox"
-              checked={dualBrain.enabled}
-              onChange={(e) => setDualBrain((prev) => ({ ...prev, enabled: e.target.checked }))}
-              className="accent-[var(--accent)]"
-            />
-            <span>{dualBrain.enabled ? t("common.active") : t("planner.speculativeOff")}</span>
-          </label>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-3 text-xs">
-          <div className="space-y-1">
-            <span className="block text-[var(--text-muted)]">{t("settings.dualBrainFast")}</span>
-            <SelectPopover
-              variant="field"
-              value={dualBrain.fastModelId ?? ""}
-              ariaLabel={t("settings.dualBrainFast")}
-              onChange={(val) =>
-                setDualBrain((prev) => ({ ...prev, fastModelId: val || null }))
-              }
-              options={[
-                { value: "", label: t("settings.dualBrainAutoPick") },
-                ...localModels.map((m) => ({ value: m.id, label: m.displayName })),
-              ]}
-            />
-          </div>
-          <div className="space-y-1">
-            <span className="block text-[var(--text-muted)]">{t("settings.dualBrainDeep")}</span>
-            <SelectPopover
-              variant="field"
-              value={dualBrain.deepModelId ?? ""}
-              ariaLabel={t("settings.dualBrainDeep")}
-              onChange={(val) =>
-                setDualBrain((prev) => ({ ...prev, deepModelId: val || null }))
-              }
-              options={[
-                { value: "", label: t("settings.dualBrainAutoPick") },
-                ...localModels.map((m) => ({ value: m.id, label: m.displayName })),
-              ]}
-            />
-          </div>
-          <div className="space-y-1">
-            <span className="block text-[var(--text-muted)]">{t("settings.dualBrainMode")}</span>
-            <SelectPopover
-              variant="field"
-              value={dualBrain.routingMode}
-              ariaLabel={t("settings.dualBrainMode")}
-              onChange={(val) =>
-                setDualBrain((prev) => ({ ...prev, routingMode: val as DualBrainMode }))
-              }
-              options={[
-                { value: "auto", label: t("chat.brainAuto") },
-                { value: "manual", label: t("chat.brainManual") },
-              ]}
-            />
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              if (!isTauriRuntime()) {
-                setSavedDualBrain(true);
-                window.setTimeout(() => setSavedDualBrain(false), 1500);
-                return;
-              }
-              void tauriClient.setDualBrainConfig(dualBrain).then(() => {
-                setSavedDualBrain(true);
-                window.setTimeout(() => setSavedDualBrain(false), 1500);
-              });
-            }}
-          >
-            <Save className="h-3.5 w-3.5" />
-            {savedDualBrain ? t("common.saved") : t("common.save")}
-          </Button>
-        </div>
-      </Card>
+      <DualBrainSettingsCard />
 
       <McpSettingsCard />
 
       <SecuritySettingsCard />
+
+      <EnterpriseGovernanceCard />
 
       <Card className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -465,89 +384,7 @@ export function SettingsPage() {
         </Button>
       </Card>
 
-      <Card className="flex items-start gap-3 border-emerald-500/25 bg-emerald-500/6">
-        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent-emerald)]" />
-        <div>
-          <h3 className="text-sm font-semibold">{t("settings.privacyTitle")}</h3>
-          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{t("settings.privacyDesc")}</p>
-        </div>
-      </Card>
-
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <OpenLokaLogo className="h-10 w-10 shrink-0" />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                  {t("settings.aboutTitle")}
-                </h3>
-                <Badge className="font-mono">v{APP_VERSION}</Badge>
-                <Badge>Apache-2.0</Badge>
-              </div>
-              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                {t("settings.aboutPublisher")}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <dl className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/45 text-xs">
-          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <dt className="text-[var(--text-muted)]">{t("settings.aboutWebsite")}</dt>
-            <dd>
-              <a
-                href="https://www.tradex-tech.com/"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
-              >
-                https://www.tradex-tech.com/
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <dt className="text-[var(--text-muted)]">{t("settings.aboutGithub")}</dt>
-            <dd>
-              <a
-                href="https://github.com/tradex-tech/openloka"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
-              >
-                github.com/tradex-tech/openloka
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <dt className="text-[var(--text-muted)]">{t("settings.aboutEmail")}</dt>
-            <dd>
-              <a
-                href="mailto:service@tradex-tech.com"
-                className="font-mono font-medium text-[var(--accent)] hover:underline"
-              >
-                service@tradex-tech.com
-              </a>
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <dt className="text-[var(--text-muted)]">{t("settings.aboutPhone")}</dt>
-            <dd className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
-              +886-2-7742-0441 (02-7742-0441)
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <dt className="text-[var(--text-muted)]">{t("settings.aboutLicense")}</dt>
-            <dd className="font-medium text-[var(--text-primary)]">Apache License 2.0</dd>
-          </div>
-        </dl>
-
-        <p className="text-[11px] text-[var(--text-muted)]">
-          Copyright © 2026 Tradex CO., LTD. All rights reserved.
-        </p>
-      </Card>
+      <SettingsAboutCard />
     </div>
   );
 }

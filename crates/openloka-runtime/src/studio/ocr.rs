@@ -34,6 +34,9 @@ const OCR_MIN_CONFIDENCE: f32 = 0.35;
 
 /// Resolves the directory containing OCR ONNX weights and dictionary.
 pub fn resolve_ocr_dir(onnx_dir: &Path) -> std::path::PathBuf {
+    if onnx_dir == crate::fabric::resolve_onnx_dir() {
+        return crate::paths::AppPaths::global().resolve_overlay_subdir("engines/onnx/ocr");
+    }
     onnx_dir.join("ocr")
 }
 

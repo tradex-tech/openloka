@@ -16,5 +16,8 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Internal planning docs (not published)
+# Internal planning docs & private commercial modules (NEVER published to public repo)
 /docs/
+/enterprise/
+/oem-dist/
+/brands/private-*/

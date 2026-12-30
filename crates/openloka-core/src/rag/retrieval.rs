@@ -28,6 +28,8 @@ pub const BALANCED_MIN_INJECT_THRESHOLD: f32 = 0.15;
 
 #[derive(Debug, Clone)]
 pub struct RerankedChildCandidate {
+    pub source_id: String,
+    pub source_label: Option<String>,
     pub child_id: String,
     pub parent_block_id: String,
     pub document_id: String,
@@ -178,7 +180,7 @@ pub fn select_grounded_parent_blocks(
         BALANCED_MIN_INJECT_THRESHOLD
     };
 
-    let mut seen_parents = Vec::<String>::new();
+    let mut seen_parents = Vec::<(String, String)>::new();
     let mut citations = Vec::<RagCitation>::new();
     let mut used_tokens = 0u32;
 
@@ -186,7 +188,8 @@ pub fn select_grounded_parent_blocks(
         if cand.rerank_score < min_keep {
             break;
         }
-        if seen_parents.contains(&cand.parent_block_id) {
+        let parent_key = (cand.source_id.clone(), cand.parent_block_id.clone());
+        if seen_parents.contains(&parent_key) {
             continue;
         }
         let block_tokens = cand
@@ -195,11 +198,13 @@ pub fn select_grounded_parent_blocks(
         if !citations.is_empty() && used_tokens.saturating_add(block_tokens) > token_budget {
             continue;
         }
-        seen_parents.push(cand.parent_block_id.clone());
+        seen_parents.push(parent_key);
         used_tokens = used_tokens.saturating_add(block_tokens);
         let citation_index = (citations.len() + 1) as u32;
         citations.push(RagCitation {
             citation_index,
+            source_id: cand.source_id,
+            source_label: cand.source_label,
             parent_block_id: cand.parent_block_id,
             document_id: cand.document_id,
             file_name: cand.file_name,

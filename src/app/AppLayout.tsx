@@ -12,11 +12,15 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { OpenLokaLogo } from "@/core/components/OpenLokaLogo";
+import { BrandLogo } from "@/core/components/BrandLogo";
 import { APP_VERSION } from "@/core/version";
 import { OomFallbackToast } from "@/features/runtime/OomFallbackToast";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
 import { useAppStore } from "@/features/settings/useAppStore";
+import {
+  isNavTabHidden,
+  useRuntimeContextStore,
+} from "@/features/settings/useRuntimeContextStore";
 import { ComputeLanesControl } from "./ComputeLanesControl";
 import { PRIMARY_NAV_ITEMS, type NavId } from "./navRegistry";
 
@@ -45,7 +49,20 @@ export function AppLayout({
   const runtimeStatus = useRuntimeStore((s) => s.status);
   const studioStatus = useRuntimeStore((s) => s.studioStatus);
   const refreshStudioStatus = useRuntimeStore((s) => s.refreshStudioStatus);
+  const brand = useRuntimeContextStore((s) => s.context.brand);
+  const entitlements = useRuntimeContextStore((s) => s.context.entitlements);
+  const effectivePolicy = useRuntimeContextStore((s) => s.context.effectivePolicy);
   const [isMaximized, setIsMaximized] = useState(false);
+
+  const visibleNavItems = PRIMARY_NAV_ITEMS.filter(
+    ({ id }) => !isNavTabHidden(effectivePolicy, id),
+  );
+  const editionBadge =
+    entitlements.edition === "enterprise"
+      ? "Enterprise"
+      : entitlements.edition === "oem"
+        ? null
+        : null;
 
   useEffect(() => {
     if (!studioStatus.active || !isTauri()) return undefined;
@@ -158,23 +175,28 @@ export function AppLayout({
             onClick={() => onSelectNav("chat")}
             className="flex items-center gap-2 text-left cursor-pointer"
           >
-            <OpenLokaLogo className="h-6 w-6 shrink-0" />
+            <BrandLogo className="h-6 w-6 shrink-0" />
             <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-              {t("app.name")}
+              {brand.productName}
             </span>
             <span className="hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--text-muted)] xl:inline-flex">
               v{APP_VERSION}
             </span>
+            {editionBadge && (
+              <span className="hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[var(--text-secondary)] xl:inline-flex">
+                {editionBadge}
+              </span>
+            )}
           </button>
         </div>
 
         {/* Center: Recessed Pill Tabs (surrounded by drag region) */}
         <div data-tauri-drag-region className="flex flex-1 items-center justify-center px-2">
           <nav
-            aria-label={t("app.name")}
+            aria-label={brand.productName}
             className="flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5"
           >
-            {PRIMARY_NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
+            {visibleNavItems.map(({ id, labelKey, icon: Icon }) => {
               const active = activeNav === id;
               return (
                 <button

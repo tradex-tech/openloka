@@ -8,11 +8,20 @@ pub const SD_SERVER_PORT: u16 = 11437;
 
 /// Builds the CLI args for launching `sd-server` with a pinned model and warm caches.
 pub fn build_sd_server_args(inv: &SdCppInvocation, idle_ttl_secs: Option<u64>) -> Vec<String> {
+    build_sd_server_args_with_port(inv, idle_ttl_secs, SD_SERVER_PORT)
+}
+
+/// Builds the CLI args for launching `sd-server` on an explicit loopback `port`.
+pub fn build_sd_server_args_with_port(
+    inv: &SdCppInvocation,
+    idle_ttl_secs: Option<u64>,
+    port: u16,
+) -> Vec<String> {
     let mut args = vec![
         "--listen-ip".to_string(),
         "127.0.0.1".to_string(),
         "--listen-port".to_string(),
-        SD_SERVER_PORT.to_string(),
+        port.to_string(),
         "--mmap".to_string(),
         "--conv-direct".to_string(),
         "auto".to_string(),

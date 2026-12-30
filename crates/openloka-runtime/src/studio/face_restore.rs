@@ -33,6 +33,10 @@ const MAX_FACES_PER_IMAGE: usize = 12;
 
 /// Resolves the directory containing YuNet and GFPGAN v1.4 ONNX models.
 pub fn resolve_face_restore_dir(onnx_dir: &Path) -> PathBuf {
+    if onnx_dir == crate::fabric::resolve_onnx_dir() {
+        return crate::paths::AppPaths::global()
+            .resolve_overlay_subdir("engines/onnx/face_restore");
+    }
     onnx_dir.join("face_restore")
 }
 

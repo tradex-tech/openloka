@@ -74,6 +74,9 @@ pub enum AppError {
     #[error("Invalid argument: {0}")]
     InvalidArgument(String),
 
+    #[error("Action blocked by organization policy: {0}")]
+    PolicyBlocked(String),
+
     #[error("Runtime busy: {0}")]
     RuntimeBusy(String),
 
@@ -104,6 +107,7 @@ impl AppError {
             AppError::PortInUse(_) => "ERR_PORT_IN_USE",
             AppError::NoFaceDetected(_) => "ERR_NO_FACE_DETECTED",
             AppError::InvalidArgument(_) => "ERR_INVALID_ARGUMENT",
+            AppError::PolicyBlocked(_) => "ERR_POLICY_BLOCKED",
             AppError::RuntimeBusy(_) => "ERR_RUNTIME_BUSY",
             AppError::Internal(_) => "ERR_INTERNAL",
         }
@@ -129,6 +133,7 @@ impl AppError {
             | AppError::Unauthorized(d)
             | AppError::NoFaceDetected(d)
             | AppError::InvalidArgument(d)
+            | AppError::PolicyBlocked(d)
             | AppError::RuntimeBusy(d)
             | AppError::Internal(d) => Some(d.clone()),
             AppError::GgufUnsupportedVersion(v) => Some(format!("version={v}")),

@@ -10,19 +10,13 @@ use openloka_core::{
     RankedVideoItem, RankingsDatasetRaw, RankingsSnapshot, RemoteModelResult, StudioModelRecord,
 };
 
-use crate::store::resolve_managed_models_dir;
-
 const BUNDLED_RANKINGS_JSON: &str = include_str!("../../../../data/rankings.json");
 const REMOTE_RANKINGS_URL: &str =
     "https://raw.githubusercontent.com/tradex-tech/openloka/main/data/rankings.json";
 const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn resolve_cache_path() -> PathBuf {
-    let base = resolve_managed_models_dir()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("rankings_cache.json")
+    crate::paths::AppPaths::global().rankings_cache_path()
 }
 
 fn parse_dataset(json_str: &str) -> Result<RankingsDatasetRaw, AppError> {
@@ -44,9 +38,15 @@ fn is_cache_fresh(path: &PathBuf) -> bool {
 }
 
 async fn fetch_remote_dataset() -> Option<String> {
+    if !crate::extensions::is_outbound_network_allowed() {
+        return None;
+    }
+    let ua = crate::paths::AppPaths::global()
+        .brand()
+        .http_user_agent(env!("CARGO_PKG_VERSION"));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
-        .user_agent("OpenLoka/0.2.2")
+        .user_agent(ua)
         .build()
         .ok()?;
     let resp = client.get(REMOTE_RANKINGS_URL).send().await.ok()?;

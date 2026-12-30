@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -7,8 +7,8 @@ use openloka_core::planner::moe_tier::check_commit_preflight_block;
 use openloka_core::planner::{compute_launch_plan, DEFAULT_INTERNAL_PORT, GIB};
 use openloka_core::profiles::match_model_profile;
 use openloka_core::{
-    AppError, EngineRecord, HardwareSnapshot, MemoryTierMode, ModelRecord, PlanOverrides,
-    RuntimeStateKind, RuntimeStatus,
+    AppError, AuditEvent, AuditEventKind, EngineRecord, HardwareSnapshot, MemoryTierMode,
+    ModelRecord, ModelSourceType, PlanOverrides, PolicyAction, RuntimeStateKind, RuntimeStatus,
 };
 use serde_json::json;
 use tokio::sync::{Mutex, MutexGuard};
@@ -21,7 +21,9 @@ use crate::engine::lifecycle::{auto_pair_sibling_mmproj, save_hibernate_slot_htt
 use crate::engine::llamacpp::start_with_oom_fallback;
 use crate::engine::{ActiveProcessSlot, EngineRegistry};
 use crate::events::EventSink;
+use crate::extensions::PolicyEngine;
 use crate::fabric::{GpuLeaseGuard, ResourceGovernor, WorkloadKind};
+use crate::hardware::current_timestamp_ms;
 
 /// Coordinates model lifecycle, active process state, activity tracking, auto-wake, and idle auto-unload.
 /// Heavy GPU mutual exclusion is coordinated exclusively via `ResourceGovernor`.
@@ -30,13 +32,15 @@ pub struct RuntimeController {
     registry: Arc<EngineRegistry>,
     process_slot: ActiveProcessSlot,
     status: Arc<Mutex<RuntimeStatus>>,
-    internal_port: u16,
+    preferred_internal_port: u16,
+    internal_port: Arc<AtomicU16>,
     last_activity: Arc<Mutex<Instant>>,
     idle_threshold: Arc<Mutex<Duration>>,
     last_launched_model_id: Arc<Mutex<Option<String>>>,
     last_overrides: Arc<Mutex<Option<PlanOverrides>>>,
     start_mutex: Arc<Mutex<()>>,
     governor: ResourceGovernor,
+    policy: PolicyEngine,
     in_flight: Arc<AtomicUsize>,
     upstream_override: Arc<Mutex<Option<String>>>,
 }
@@ -47,13 +51,15 @@ impl RuntimeController {
             registry: Arc::new(EngineRegistry::with_defaults()),
             process_slot,
             status: Arc::new(Mutex::new(idle_status())),
-            internal_port: DEFAULT_INTERNAL_PORT,
+            preferred_internal_port: DEFAULT_INTERNAL_PORT,
+            internal_port: Arc::new(AtomicU16::new(DEFAULT_INTERNAL_PORT)),
             last_activity: Arc::new(Mutex::new(Instant::now())),
             idle_threshold: Arc::new(Mutex::new(Duration::from_secs(10 * 60))),
             last_launched_model_id: Arc::new(Mutex::new(None)),
             last_overrides: Arc::new(Mutex::new(None)),
             start_mutex: Arc::new(Mutex::new(())),
             governor: ResourceGovernor::new(),
+            policy: PolicyEngine::community(),
             in_flight: Arc::new(AtomicUsize::new(0)),
             upstream_override: Arc::new(Mutex::new(None)),
         }
@@ -64,12 +70,17 @@ impl RuntimeController {
         self
     }
 
+    pub fn with_policy(mut self, policy: PolicyEngine) -> Self {
+        self.policy = policy;
+        self
+    }
+
     pub fn governor(&self) -> &ResourceGovernor {
         &self.governor
     }
 
     pub fn internal_port(&self) -> u16 {
-        self.internal_port
+        self.internal_port.load(Ordering::SeqCst)
     }
 
     pub(crate) async fn lock_start_mutex(&self) -> MutexGuard<'_, ()> {
@@ -146,7 +157,7 @@ impl RuntimeController {
             return Some(ov);
         }
         if self.is_running().await {
-            Some(format!("http://127.0.0.1:{}", self.internal_port))
+            Some(format!("http://127.0.0.1:{}", self.internal_port()))
         } else {
             None
         }
@@ -253,6 +264,19 @@ impl RuntimeController {
         overrides: Option<&PlanOverrides>,
         sink: Arc<dyn EventSink>,
     ) -> Result<RuntimeStatus, AppError> {
+        let is_trusted_dir = model.source_type == ModelSourceType::Downloaded
+            || crate::paths::AppPaths::global()
+                .preloaded_seed_dir()
+                .is_some_and(|seed| Path::new(&model.path).starts_with(seed));
+        self.policy.enforce(
+            None,
+            &PolicyAction::LoadLocalModel {
+                is_trusted_dir,
+                sha256_verified: model.sha256_verified,
+            },
+            "allowUnverifiedLocalModels",
+        )?;
+
         let meta = match &model.metadata {
             Some(m) => m.clone(),
             None => openloka_core::gguf::parse_gguf_file(Path::new(&model.path))?,
@@ -288,7 +312,7 @@ impl RuntimeController {
             &plan,
             &model.path,
             "127.0.0.1",
-            self.internal_port,
+            self.internal_port(),
         );
         if plan.memory_tier_mode == Some(MemoryTierMode::NvmeStretchMoE) {
             let warmed =
@@ -307,6 +331,19 @@ impl RuntimeController {
         self.governor
             .evict_other_gpu_holders(WorkloadKind::Llm, Arc::clone(&sink))
             .await;
+
+        // Release our own previous llama-server child first so normal single-instance model
+        // switches reuse `11436`, while concurrent side-by-side instances dynamically fall back.
+        self.process_slot.stop_if_running().await;
+        let bind_port =
+            crate::fabric::resolve_available_loopback_port(self.preferred_internal_port);
+        self.internal_port.store(bind_port, Ordering::SeqCst);
+        plan.cli_args = openloka_core::planner::build_llama_cli_args(
+            &plan,
+            &model.path,
+            "127.0.0.1",
+            bind_port,
+        );
 
         let effective_hw = if hw.commit_available_bytes.is_some_and(|a| a < 8 * GIB) {
             crate::hardware::create_hardware_probe()
@@ -370,7 +407,7 @@ impl RuntimeController {
             &meta,
             &plan,
             "127.0.0.1",
-            self.internal_port,
+            bind_port,
             Arc::clone(&sink),
         )
         .await;
@@ -383,6 +420,25 @@ impl RuntimeController {
                 self.process_slot.set(proc).await;
                 self.governor.mark_gpu_holder(Some(WorkloadKind::Llm)).await;
                 self.touch_activity().await;
+                self.policy.record_audit(
+                    None,
+                    AuditEvent {
+                        timestamp_ms: current_timestamp_ms(),
+                        kind: AuditEventKind::ModelStarted,
+                        actor_hash: None,
+                        model_id: Some(model.id.clone()),
+                        model_sha256: None,
+                        knowledge_sources: Vec::new(),
+                        document_names: Vec::new(),
+                        prompt_tokens: None,
+                        completion_tokens: None,
+                        duration_ms: None,
+                        policy_key: None,
+                        detail: Some(model.display_name.clone()),
+                        prompt_content: None,
+                        response_content: None,
+                    },
+                );
                 let mut st = self.status.lock().await;
                 st.state = RuntimeStateKind::Running;
                 st.supports_vision = final_plan.mmproj_path.is_some();

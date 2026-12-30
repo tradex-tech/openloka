@@ -4,7 +4,12 @@ import { Plug, Plus, Trash2, Unplug, Wrench } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
+import { PolicyManagedBadge } from "@/core/components/PolicyManagedBadge";
 import type { McpServerConfig } from "@/core/types/ipc";
+import {
+  findPolicyLock,
+  useRuntimeContextStore,
+} from "@/features/settings/useRuntimeContextStore";
 import { useMcpStore } from "./useMcpStore";
 
 function splitArgs(raw: string): string[] {
@@ -36,6 +41,10 @@ export function McpSettingsCard() {
   const [command, setCommand] = useState("");
   const [argsDraft, setArgsDraft] = useState("");
   const [autoApprove, setAutoApprove] = useState(false);
+  const mcpPolicy = useRuntimeContextStore((s) => s.context.effectivePolicy.mcpPolicy);
+  const lockedKeys = useRuntimeContextStore((s) => s.context.lockedKeys);
+  const mcpLock = findPolicyLock(lockedKeys, "mcpPolicy");
+  const mcpDisabled = mcpPolicy === "disabled";
 
   useEffect(() => {
     void loadAll();
@@ -70,13 +79,16 @@ export function McpSettingsCard() {
     <Card className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Wrench className="h-4 w-4 shrink-0 text-[var(--accent)]" />
             <h3 className="text-sm font-semibold">{t("settings.mcpTitle")}</h3>
+            {mcpLock && <PolicyManagedBadge source={mcpLock.source} />}
           </div>
-          <p className="mt-0.5 text-xs text-[var(--text-muted)]">{t("settings.mcpDesc")}</p>
+          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+            {mcpDisabled ? t("governance.mcpDisabledDesc") : t("settings.mcpDesc")}
+          </p>
         </div>
-        <Button size="sm" onClick={() => setShowForm((v) => !v)}>
+        <Button size="sm" disabled={mcpDisabled} onClick={() => setShowForm((v) => !v)}>
           <Plus className="h-3.5 w-3.5" />
           {t("settings.mcpAddServer")}
         </Button>

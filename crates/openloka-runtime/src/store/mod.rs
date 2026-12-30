@@ -70,48 +70,29 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
     ),
 ];
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\openloka.db` on Windows.
+/// Resolves `%LOCALAPPDATA%\<DataDirName>\openloka.db` on Windows.
 pub fn resolve_db_path() -> PathBuf {
-    resolve_app_data_dir().join("openloka.db")
+    crate::paths::AppPaths::global().db_path()
 }
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\models` on Windows.
+/// Resolves `%LOCALAPPDATA%\<DataDirName>\models` on Windows.
 pub fn resolve_managed_models_dir() -> PathBuf {
-    resolve_app_data_dir().join("models")
+    crate::paths::AppPaths::global().writable_managed_models_dir()
 }
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\studio` on Windows.
+/// Resolves `%LOCALAPPDATA%\<DataDirName>\studio` on Windows.
 pub fn resolve_default_studio_root() -> PathBuf {
-    resolve_app_data_dir().join("studio")
+    crate::paths::AppPaths::global().studio_root_dir()
 }
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\cache\slots` for `llama-server --slot-save-path`.
+/// Resolves `%LOCALAPPDATA%\<DataDirName>\cache\slots` for `llama-server --slot-save-path`.
 pub fn resolve_slot_cache_dir() -> PathBuf {
-    resolve_app_data_dir().join("cache").join("slots")
+    crate::paths::AppPaths::global().slot_cache_dir()
 }
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\cache\compiled` for persistent GPU shader/graph caches.
+/// Resolves `%LOCALAPPDATA%\<DataDirName>\cache\compiled` for persistent GPU shader/graph caches.
 pub fn resolve_compiled_cache_dir() -> PathBuf {
-    resolve_app_data_dir().join("cache").join("compiled")
-}
-
-fn resolve_app_data_dir() -> PathBuf {
-    #[cfg(windows)]
-    {
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            return PathBuf::from(local_app_data).join("OpenLoka");
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-            return PathBuf::from(xdg).join("openloka");
-        }
-        if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home).join(".local").join("share").join("openloka");
-        }
-    }
-    std::env::temp_dir().join("openloka")
+    crate::paths::AppPaths::global().compiled_cache_dir()
 }
 
 /// Thread-safe SQLite store (WAL mode, foreign keys ON, numbered migrations).
@@ -227,12 +208,15 @@ impl Store {
         let managed_dir = resolve_managed_models_dir().to_string_lossy().into_owned();
         let studio_root = resolve_default_studio_root().to_string_lossy().into_owned();
         let now = current_timestamp_ms();
+        let default_gw_port = crate::paths::AppPaths::global()
+            .brand()
+            .default_gateway_port;
         let defaults = [
             ("language", json!("system")),
             ("theme", json!("system")),
             ("default_mirror", json!("huggingface")),
             ("download_concurrency", json!(8)),
-            ("gateway_port", json!(11435)),
+            ("gateway_port", json!(default_gw_port)),
             ("gateway_api_key", json!(null)),
             ("gateway_auto_load", json!(true)),
             ("idle_unload_minutes", json!(10)),

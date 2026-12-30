@@ -30,8 +30,13 @@ pub async fn ensure_onnx_model(
     job_id: &str,
     sink: &Arc<dyn EventSink>,
 ) -> Result<PathBuf, AppError> {
-    fs::create_dir_all(onnx_dir)?;
-    let target = onnx_dir.join(local_filename);
+    let existing = onnx_dir.join(local_filename);
+    if existing.exists() {
+        return Ok(existing);
+    }
+    let writable_dir = crate::paths::AppPaths::global().redirect_to_writable_if_seed(onnx_dir);
+    fs::create_dir_all(&writable_dir)?;
+    let target = writable_dir.join(local_filename);
     if target.exists() {
         return Ok(target);
     }
@@ -56,9 +61,10 @@ pub async fn ensure_direct_file(
     if dest.exists() {
         return Ok(dest.to_path_buf());
     }
-    if let Some(parent) = dest.parent() {
+    let writable_dest = crate::paths::AppPaths::global().redirect_to_writable_if_seed(dest);
+    if let Some(parent) = writable_dest.parent() {
         fs::create_dir_all(parent)?;
     }
-    download_stream_to_file(url, dest, None, job_id, "downloading_model", sink).await?;
-    Ok(dest.to_path_buf())
+    download_stream_to_file(url, &writable_dest, None, job_id, "downloading_model", sink).await?;
+    Ok(writable_dest)
 }

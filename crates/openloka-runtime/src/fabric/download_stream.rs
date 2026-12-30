@@ -134,6 +134,7 @@ where
         .and_then(|s| s.to_str())
         .unwrap_or("model")
         .to_string();
+    crate::extensions::ensure_outbound_network_allowed(&file_name)?;
 
     let client = build_accelerated_client()?;
     let on_progress_shared = Arc::new(std::sync::Mutex::new(on_progress));

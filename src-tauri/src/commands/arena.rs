@@ -67,5 +67,7 @@ pub async fn arena_build_scorecard(
     run_id: String,
     state: State<'_, AppState>,
 ) -> Result<ArenaScorecardBundle, AppError> {
-    state.arena.build_scorecard(&state.store, &run_id)
+    state
+        .arena
+        .build_scorecard_branded(&state.store, &run_id, &state.brand)
 }

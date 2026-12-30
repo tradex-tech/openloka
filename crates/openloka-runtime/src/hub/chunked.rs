@@ -71,8 +71,11 @@ pub enum ChunkedOutcome {
 /// Builds a keep-alive HTTP client optimized for multi-connection CDN downloads.
 /// Uses `read_timeout` instead of a total-request timeout so multi-GB downloads never abort prematurely.
 pub fn build_accelerated_client() -> Result<reqwest::Client, AppError> {
+    let ua = crate::paths::AppPaths::global()
+        .brand()
+        .http_user_agent(env!("CARGO_PKG_VERSION"));
     reqwest::Client::builder()
-        .user_agent("OpenLoka/0.2")
+        .user_agent(ua)
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(Duration::from_secs(60))
         .pool_max_idle_per_host(16)
@@ -109,6 +112,7 @@ pub async fn probe_remote_file(
     url: &str,
     bearer_token: Option<&str>,
 ) -> Result<ProbeResult, AppError> {
+    crate::extensions::ensure_outbound_network_allowed(url)?;
     let mut req = client.get(url).header(RANGE, "bytes=0-0");
     if let Some(tok) = bearer_token.map(str::trim).filter(|s| !s.is_empty()) {
         req = req.bearer_auth(tok);

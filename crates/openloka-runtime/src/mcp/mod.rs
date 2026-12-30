@@ -5,14 +5,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use openloka_core::{
-    AppError, McpServerConfig, McpServerStatus, McpToolApprovalRequest, McpToolCallRecord,
-    McpToolInfo,
+    AppError, AuditEvent, AuditEventKind, McpPolicyMode, McpServerConfig, McpServerStatus,
+    McpToolApprovalRequest, McpToolCallRecord, McpToolInfo, PolicyAction,
 };
 use serde_json::Value;
 use tokio::sync::{oneshot, Mutex};
 use uuid::Uuid;
 
 use crate::events::EventSink;
+use crate::extensions::PolicyEngine;
+use crate::hardware::current_timestamp_ms;
 use crate::mcp::client::McpStdioClient;
 use crate::store::Store;
 
@@ -24,6 +26,7 @@ pub struct McpManager {
     clients: Arc<Mutex<HashMap<String, Arc<McpStdioClient>>>>,
     last_errors: Arc<Mutex<HashMap<String, String>>>,
     pending_approvals: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
+    policy: PolicyEngine,
 }
 
 impl McpManager {
@@ -31,7 +34,19 @@ impl McpManager {
         Self::default()
     }
 
+    pub fn with_policy(mut self, policy: PolicyEngine) -> Self {
+        self.policy = policy;
+        self
+    }
+
     pub async fn connect_server(&self, config: &McpServerConfig) -> Result<McpServerStatus, AppError> {
+        self.policy.enforce(
+            None,
+            &PolicyAction::ConnectMcpServer {
+                command: config.command.clone(),
+            },
+            "mcpPolicy",
+        )?;
         self.disconnect_server(&config.id).await;
         match McpStdioClient::connect(config).await {
             Ok(client) => {
@@ -104,6 +119,9 @@ impl McpManager {
     }
 
     pub async fn list_all_tools(&self) -> Vec<McpToolInfo> {
+        if self.policy.resolve(None).0.mcp_policy == McpPolicyMode::Disabled {
+            return Vec::new();
+        }
         let clients: Vec<Arc<McpStdioClient>> = self.clients.lock().await.values().cloned().collect();
         let mut all = Vec::new();
         for client in clients {
@@ -159,6 +177,37 @@ impl McpManager {
         force_explicit: bool,
         sink: &Arc<dyn EventSink>,
     ) -> Result<(Arc<McpStdioClient>, McpToolInfo, bool), McpToolCallRecord> {
+        let (eff_policy, _) = self.policy.resolve(None);
+        if eff_policy.mcp_policy == McpPolicyMode::Disabled {
+            self.policy.record_audit(
+                None,
+                AuditEvent {
+                    timestamp_ms: current_timestamp_ms(),
+                    kind: AuditEventKind::PolicyBlocked,
+                    actor_hash: None,
+                    model_id: None,
+                    model_sha256: None,
+                    knowledge_sources: Vec::new(),
+                    document_names: Vec::new(),
+                    prompt_tokens: None,
+                    completion_tokens: None,
+                    duration_ms: None,
+                    policy_key: Some("mcpPolicy".to_string()),
+                    detail: Some(format!("Blocked MCP tool call: {qualified_name}")),
+                    prompt_content: None,
+                    response_content: None,
+                },
+            );
+            return Err(McpToolCallRecord {
+                server_name: "policy".to_string(),
+                tool_name: qualified_name.to_string(),
+                arguments_json: arguments_json.to_string(),
+                result_text: "External MCP tools are disabled by organization policy.".to_string(),
+                is_error: true,
+                approved: false,
+            });
+        }
+
         let Some((client, tool)) = self.find_tool_by_qualified(qualified_name).await else {
             return Err(McpToolCallRecord {
                 server_name: "unknown".to_string(),
@@ -170,7 +219,10 @@ impl McpManager {
             });
         };
 
-        let approved = if client.auto_approve() && !force_explicit {
+        let effective_force_explicit =
+            force_explicit || eff_policy.mcp_policy == McpPolicyMode::ForceManualApproval;
+
+        let approved = if client.auto_approve() && !effective_force_explicit {
             true
         } else {
             let approval_id = Uuid::new_v4().to_string();

@@ -173,9 +173,9 @@ OpenLoka follows a strict unidirectional **3-Crate Cargo Workspace** paired with
 ```text
 openloka/
 ├── crates/
-│   ├── openloka-core/      # Pure domain logic: GGUF parser, Auto-Tiering & UMA Direct planner, 3-Tier Project RAG (rag/), LLM & Studio accelerator catalogs, LMArena & Scorecard DTOs, TS bindings (ts-rs)
-│   └── openloka-runtime/   # Hardware probing (DXGI/PDH/P-Core), 3-lane ResourceGovernor & CpuPcore ONNX pool (fabric/), pure-Rust document parsers & hybrid Cross-Encoder reranker (rag/), 4 MiB chunked downloader, Local Studio (sd-server, ONNX, Real-ESRGAN), Axum Gateway, SQLite WAL
-├── src-tauri/              # Thin Tauri v2 shell: IPC commands, System Tray, single-instance guard, Job Object lifecycle
+│   ├── openloka-core/      # Pure domain logic: GGUF parser, Auto-Tiering & UMA Direct planner, 3-Tier Project RAG (rag/), enterprise governance contracts (commercial/), accelerator & scorecard DTOs, TS bindings (ts-rs)
+│   └── openloka-runtime/   # Hardware probing (DXGI/PDH/P-Core), 3-lane ResourceGovernor, 2-layer zero-copy AppPaths, pluggable extension seams (extensions/), multi-source hybrid reranker & .loka-kb packager (rag/), Local Studio, Axum Gateway, SQLite WAL
+├── src-tauri/              # Thin Tauri v2 shell (run_with_context_and_extensions): IPC commands, System Tray, single-instance guard, Job Object lifecycle
 └── src/                    # Feature-Sliced React 19 + TypeScript (strict) + Tailwind v4 + Zustand + i18next (modular core/ipc/, features/chat/rag/ & features/studio/, zh-TW / zh-CN / en-US)
 ```
 
@@ -191,7 +191,7 @@ openloka/
 | **v0.4.0 – v0.4.3** *(Released)* | **Foundation vNext**, **Model Trust & Security Shield** (secure-by-default 5-layer defense), **4-Step Lightning LoRA 1-Click Accelerator Packs** (up to `6.72x` faster), **Serial Multi-Model Benchmark Arena & Zero-PII Anonymous Hardware Scorecard** (960px SVG / 2x PNG / Markdown / JSON), and **real-hardware verified `Wan 2.2 A14B` UMA disk streaming + dual-expert 4-step LoRA + RIFE ONNX `.mp4`** |
 | **v0.5.0** *(Released)* | **Commercial 3-Tier Zero-VRAM Offline Project Knowledge Base RAG** (100% `Apache-2.0` `Granite-97M-R2 + mMARCO-mMiniLMv2` `CpuPcore` `< 150 ms` hybrid rerank, PDF tables + scanned PDF offline OCR, Excel `calamine` header preservation, Word `.docx`, 4-step Agentic KB verification tools, Strict Grounding abstention, clickable parent-block previews, Gateway `POST /v1/embeddings`), **UMA Full-GPU Direct Breakthrough** (`--load-mode none --moe-cache-fit`, `5.9x` prefill & `+63%` decode on `Gemma-4-26B`), **`sd.cpp` `TaylorSeer` (`30.85 dB`) + sub-second hot cancel**, **4 SHA-256 LLM Speculative Drafter Packs + 5s Empirical Speedup Gate**, and unified 3-lane `ResourceGovernor` architecture |
 | **v0.5.1** *(Released)* | **Precision Desktop Instrument Upgrade**: Topbar 48px **3-Lane Compute Readout & Popover** (live `GPU / P-Core / NVMe` telemetry, `rag_query`/`rag_ingest` latency in `ms`, KV prefix pool stats & inline release), left-aligned **Hardware-Aware Chat Workbench Sheet** (1-click model launch, 0-model 3-step checklist, compact running strip, zero AI-slop empty states), and responsive `1200px` titlebar spacing |
-| **v0.6.0** *(Planned)* | Formal macOS (Apple Silicon Metal / MLX) and Linux installer builds, plus async cross-layer prefetching research for ultra-large (`> Physical RAM`) sparse MoE |
+| **v0.6.0** *(Architecture Ready)* | **Open-Core Pluggable Governance & Multi-Source `.loka-kb` Foundation**: 2-layer zero-copy `AppPaths`, low-level `OutboundNetworkGate` air-gapped enforcement, backend `PolicyEngine` (MCP process gating & Gateway CSRF hardening), multi-source 3-tier RAG & portable `.loka-kb` packs; followed by macOS (Apple Silicon Metal / MLX) and Linux installer builds |
 
 ---
 
@@ -202,9 +202,20 @@ openloka/
 
 ---
 
-## Commercial & Enterprise Support
+## Editions: Community / Enterprise / OEM White-Label
 
-OpenLoka is maintained by **Tradex CO., LTD. (躍創科技股份有限公司)**. For enterprise editions, private deployment, team governance, custom integrations, or commercial licensing inquiries:
+OpenLoka follows an **Open-Core** model developed and maintained by **Tradex CO., LTD. (躍創科技股份有限公司)**:
+
+| Capability & Licensing | **Community Edition** *(This Repo)* | **Enterprise Edition** *(Commercial)* | **OEM / AI PC White-Label** *(Commercial)* |
+| :--- | :--- | :--- | :--- |
+| **Local LLM Runtime, Local Studio 2.0, Personal 3-Tier RAG & Local API Gateway** | Included (100% free, zero telemetry) | Included | Included (modular tab customization) |
+| **Offline Ed25519 Licensing & Air-Gapped Zero-Packet Policy Lockdown** | — | Offline Ed25519 license + Windows `HKLM` GPO / Intune MDM signed policy enforcement | Factory offline policy presets supported |
+| **Department Shared Read-Only `.loka-kb` Mounts & NAS/SMB Local SSD Caching** | Personal `.loka-kb` export included | Signed NAS/SMB auto-mounts, local SSD staging & cross-source hybrid reranking | Preloaded product / vertical `.loka-kb` packs |
+| **Tamper-Evident SHA-256 Hash-Chained Compliance Audit Logs & `.zip` Export** | — | `MetadataOnly` (zero plaintext) / `FullContent` rotating hash chain & verifier CLI | Optional |
+| **Multi-User `ProgramData` Zero-Copy Seed Preloading & Full White-Label Rights** | Derivative redistributions must retain [NOTICE](NOTICE) attribution and may not use OpenLoka trademarks | Internal enterprise branding options | Custom brand identity, icons, Bundle ID, ports & commercial waiver of `NOTICE` UI attribution |
+| **License** | **[Apache License 2.0](LICENSE)** | **Tradex Commercial Enterprise License** | **Tradex Commercial OEM License** |
+
+For **OpenLoka Enterprise** POCs and subscriptions, or **OpenLoka OEM** hardware / system-integrator white-label partnerships, contact us directly:
 
 - **Website**: https://www.tradex-tech.com/
 - **Email**: [service@tradex-tech.com](mailto:service@tradex-tech.com)
@@ -214,5 +225,6 @@ OpenLoka is maintained by **Tradex CO., LTD. (躍創科技股份有限公司)**.
 
 ## License & Trademarks
 
-- Source code is licensed under the **[Apache License 2.0](LICENSE)**. See [NOTICE](NOTICE) for copyright attribution.
-- The **OpenLoka** and **Tradex** names, logos, and brand marks are trademarks of **Tradex CO., LTD. (躍創科技股份有限公司)** and are not granted under the Apache-2.0 license.
+- **Community Open-Source License**: The **OpenLoka Community Edition** source code in this public repository is licensed under the **[Apache License 2.0](LICENSE)**. See **[NOTICE](NOTICE)** for copyright and mandatory Section 4(d) attribution requirements on derivative distributions.
+- **Commercial Proprietary Editions**: **OpenLoka Enterprise Edition** and **OpenLoka OEM / White-Label Edition** modules, offline signing toolchains, and white-label redistribution rights without Apache-2.0 Section 4(d) `NOTICE` UI attribution are proprietary commercial offerings of **Tradex CO., LTD.** and are not granted under Apache-2.0.
+- **Trademarks**: The **OpenLoka**, **Tradex**, and **躍創科技** names, logos, icons, and brand marks are trademarks of **Tradex CO., LTD. (躍創科技股份有限公司)** and may not be used to endorse, promote, or distribute modified or commercial products without prior written permission.

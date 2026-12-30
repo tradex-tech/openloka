@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use openloka_core::{
-    AppError, MirrorId, RagDocumentRecord, RagEngineStatus, RagProjectSummary,
+    AppError, KbManifest, MirrorId, RagDocumentRecord, RagEngineStatus, RagProjectSummary,
 };
 use tauri::{AppHandle, State};
 
@@ -43,6 +43,13 @@ pub async fn rag_set_strict_grounding(
     strict: bool,
     state: State<'_, AppState>,
 ) -> Result<RagProjectSummary, AppError> {
+    if !strict {
+        state.policy.enforce(
+            Some(&state.store),
+            &openloka_core::PolicyAction::DisableRagStrictGrounding,
+            "forceRagStrictGrounding",
+        )?;
+    }
     state
         .store
         .set_project_strict_grounding(&project_id, strict)?;
@@ -104,4 +111,28 @@ pub async fn rag_clear_project(
 ) -> Result<RagProjectSummary, AppError> {
     state.store.clear_project_rag(&project_id)?;
     state.rag.project_summary(&state.store, &project_id)
+}
+
+#[tauri::command]
+pub async fn rag_export_loka_kb(
+    project_id: String,
+    kb_id: String,
+    title: String,
+    version: String,
+    dest_path: String,
+    state: State<'_, AppState>,
+) -> Result<KbManifest, AppError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || {
+        openloka_runtime::rag::export_project_to_loka_kb(
+            &store,
+            &project_id,
+            &kb_id,
+            &title,
+            &version,
+            std::path::Path::new(&dest_path),
+        )
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("Export worker join error: {e}")))?
 }

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use openloka_core::AppError;
 use zip::ZipArchive;
 
-use crate::engine::manager::resolve_engines_dir;
 use crate::events::EventSink;
+use crate::paths::AppPaths;
 
 pub use crate::fabric::download_stream::{
     download_stream_to_file, download_stream_to_file_accelerated,
@@ -21,9 +21,9 @@ const DIRECTML_NUGET_URL: &str =
 const ORT_CPU_WIN_URL: &str =
     "https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-win-x64-1.24.4.zip";
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\engines\onnx`.
+/// Resolves the ONNX Runtime directory (`engines/onnx`, checking writable user dir then preloaded seed).
 pub fn resolve_onnx_dir() -> PathBuf {
-    resolve_engines_dir().join("onnx")
+    AppPaths::global().resolve_overlay_dir_for_file("engines/onnx", onnx_dylib_filename())
 }
 
 pub fn onnx_dylib_filename() -> &'static str {
@@ -47,6 +47,12 @@ pub async fn ensure_onnx_dylib(
     job_id: &str,
     sink: &Arc<dyn EventSink>,
 ) -> Result<PathBuf, AppError> {
+    let existing = onnx_dir.join(onnx_dylib_filename());
+    if existing.exists() {
+        return Ok(existing);
+    }
+    let writable_dir = AppPaths::global().redirect_to_writable_if_seed(onnx_dir);
+    let onnx_dir = writable_dir.as_path();
     fs::create_dir_all(onnx_dir)?;
     let dylib_path = onnx_dir.join(onnx_dylib_filename());
     if dylib_path.exists() {

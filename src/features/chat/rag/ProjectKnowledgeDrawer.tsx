@@ -13,10 +13,15 @@ import {
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { formatBytes } from "@/core/components/format";
+import { PolicyManagedBadge } from "@/core/components/PolicyManagedBadge";
 import { ProgressBar } from "@/core/components/ProgressBar";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { SlideOverDrawer } from "@/core/components/SlideOverDrawer";
 import type { Conversation, Project, RagRouteTier } from "@/core/types/ipc";
+import {
+  findPolicyLock,
+  useRuntimeContextStore,
+} from "@/features/settings/useRuntimeContextStore";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { RagDocumentsSection } from "./RagDocumentsSection";
 import { useProjectRagStore } from "./useProjectRagStore";
@@ -116,6 +121,13 @@ export function ProjectKnowledgeDrawer({
   const projectId = activeProject?.id ?? "";
   const summary = projectId ? summariesByProject[projectId] : undefined;
   const documents = projectId ? (documentsByProject[projectId] ?? []) : [];
+  const effectivePolicy = useRuntimeContextStore((s) => s.context.effectivePolicy);
+  const lockedKeys = useRuntimeContextStore((s) => s.context.lockedKeys);
+  const knowledgeSources = useRuntimeContextStore((s) => s.context.knowledgeSources);
+  const sharedSources = knowledgeSources.filter((s) => s.kind !== "local_project");
+  const strictLock = findPolicyLock(lockedKeys, "forceRagStrictGrounding");
+  const strictEnforced = effectivePolicy.forceRagStrictGrounding;
+  const effectiveStrict = strictEnforced || Boolean(summary?.strictGrounding);
 
   const renderTierLabel = (tier?: RagRouteTier) => {
     switch (tier) {
@@ -299,15 +311,40 @@ export function ProjectKnowledgeDrawer({
                     </div>
                     <ProgressBar value={engineProgress?.percent ?? 5} max={100} />
                   </div>
-                ) : (
+                ) : effectivePolicy.allowRemoteDownloads ? (
                   <Button size="sm" variant="primary" onClick={() => void installEngine()}>
                     <Download className="h-3.5 w-3.5" />
                     {t("chat.rag.installEngineBtn")}
                   </Button>
+                ) : (
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {t("governance.offlineEngineNotice")}
+                  </div>
                 )}
               </div>
             )}
           </div>
+
+          {sharedSources.length > 0 && (
+            <div className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 p-3">
+              <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+                {t("governance.sharedKbTitle", { count: sharedSources.length })}
+              </div>
+              {sharedSources.map((kb) => (
+                <div
+                  key={kb.sourceId}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                >
+                  <span className="truncate font-medium text-[var(--text-primary)]">
+                    {kb.label}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
+                    {kb.docCount} docs
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5">
@@ -338,9 +375,10 @@ export function ProjectKnowledgeDrawer({
 
           <div className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5">
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
                 <span>{t("chat.rag.strictTitle")}</span>
+                {strictLock && <PolicyManagedBadge source={strictLock.source} />}
               </div>
               <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
                 {t("chat.rag.strictDesc")}
@@ -349,17 +387,19 @@ export function ProjectKnowledgeDrawer({
             <button
               type="button"
               role="switch"
-              aria-checked={Boolean(summary?.strictGrounding)}
-              onClick={() =>
-                void toggleStrictGrounding(projectId, !summary?.strictGrounding)
-              }
-              className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition cursor-pointer ${
-                summary?.strictGrounding ? "bg-emerald-500" : "bg-[var(--bg-well)]"
-              }`}
+              disabled={strictEnforced}
+              aria-checked={effectiveStrict}
+              onClick={() => {
+                if (strictEnforced) return;
+                void toggleStrictGrounding(projectId, !summary?.strictGrounding);
+              }}
+              className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${
+                strictEnforced ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+              } ${effectiveStrict ? "bg-emerald-500" : "bg-[var(--bg-well)]"}`}
             >
               <span
                 className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition ${
-                  summary?.strictGrounding ? "translate-x-4.5" : "translate-x-1"
+                  effectiveStrict ? "translate-x-4.5" : "translate-x-1"
                 }`}
               />
             </button>

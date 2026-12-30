@@ -57,26 +57,46 @@ pub(crate) async fn list_models_handler(
         }
     }
 
+    let ns = &state.policy.brand().virtual_model_namespace;
     if !data.is_empty() {
-        for alias in [VIRTUAL_MODEL_AUTO, VIRTUAL_MODEL_FAST, VIRTUAL_MODEL_DEEP] {
-            if !data.iter().any(|item| item["id"].as_str() == Some(alias)) {
+        let aliases = [
+            format!("{ns}/auto"),
+            format!("{ns}/fast"),
+            format!("{ns}/deep"),
+        ];
+        for alias in &aliases {
+            if !data.iter().any(|item| item["id"].as_str() == Some(alias.as_str())) {
                 data.push(json!({
                     "id": alias,
                     "object": "model",
                     "created": 0,
-                    "owned_by": "openloka-router",
+                    "owned_by": format!("{ns}-router"),
                     "loaded": true,
                 }));
+            }
+        }
+        if ns != "openloka" {
+            for compat in [VIRTUAL_MODEL_AUTO, VIRTUAL_MODEL_FAST, VIRTUAL_MODEL_DEEP] {
+                if !data.iter().any(|item| item["id"].as_str() == Some(compat)) {
+                    data.push(json!({
+                        "id": compat,
+                        "object": "model",
+                        "created": 0,
+                        "owned_by": "openloka-router",
+                        "loaded": true,
+                    }));
+                }
             }
         }
     }
 
     let rag_status = state.rag.engine_status();
+    let embed_id = format!("{ns}/embed");
     data.push(json!({
-        "id": "openloka/embed",
+        "id": embed_id,
         "object": "model",
         "created": 0,
-        "owned_by": "openloka-aux-onnx",
+        "owned_by": format!("{ns}-aux-onnx"),
         "loaded": rag_status.installed,
     }));
 
@@ -109,8 +129,10 @@ pub(crate) async fn embeddings_handler(
     }
 
     let requested_model = body.get("model").and_then(|v| v.as_str()).unwrap_or("");
-    let is_aux_embed_alias =
-        requested_model == "openloka/embed" || requested_model == "openloom/embed";
+    let brand_embed = format!("{}/embed", state.policy.brand().virtual_model_namespace);
+    let is_aux_embed_alias = requested_model == "openloka/embed"
+        || requested_model == "openloom/embed"
+        || requested_model.eq_ignore_ascii_case(&brand_embed);
     let active_name = state.runtime.active_model_name().await;
     let is_explicit_local_gguf = !requested_model.is_empty()
         && !is_aux_embed_alias
@@ -160,8 +182,12 @@ async fn handle_aux_onnx_embeddings(state: &GatewayAppState, body: &Value) -> Re
             .install_engine(mirror, hf_token.as_deref(), Arc::clone(&state.sink))
             .await
         {
+            let status = match &err {
+                openloka_core::AppError::PolicyBlocked(_) => StatusCode::FORBIDDEN,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            };
             return (
-                StatusCode::SERVICE_UNAVAILABLE,
+                status,
                 Json(json!({ "error": { "code": err.code(), "message": err.to_string() } })),
             )
                 .into_response();

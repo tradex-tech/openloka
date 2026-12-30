@@ -440,14 +440,22 @@ fn backend_label(b: BackendKind) -> &'static str {
 
 /// Renders a clean GitHub-Flavored Markdown scorecard (zero emojis, zero PII).
 pub fn render_scorecard_markdown(card: &AnonymousHardwareScorecard) -> String {
+    render_scorecard_markdown_branded(card, &crate::commercial::BrandManifest::openloka_default())
+}
+
+/// Brand-aware Markdown scorecard renderer (hides OpenLoka branding on OEM white-label builds).
+pub fn render_scorecard_markdown_branded(
+    card: &AnonymousHardwareScorecard,
+    brand: &crate::commercial::BrandManifest,
+) -> String {
     let mut out = String::new();
     let hw = &card.hardware;
-    let _ = writeln!(out, "## OpenLoka Anonymous Hardware Scorecard");
+    let _ = writeln!(out, "## {} Anonymous Hardware Scorecard", brand.product_name);
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "- **Date**: {} | **OpenLoka**: `v{}` | **Schema**: `{}`",
-        card.generated_date, card.openloka_version, card.schema_version
+        "- **Date**: {} | **{}**: `v{}` | **Schema**: `{}`",
+        card.generated_date, brand.product_name, card.openloka_version, card.schema_version
     );
     let _ = writeln!(
         out,
@@ -536,6 +544,14 @@ fn truncate_chars(s: &str, max: usize) -> String {
 
 /// Renders a crisp self-contained dark Bento SVG scorecard (960px wide, zero emojis, zero PII).
 pub fn render_scorecard_svg(card: &AnonymousHardwareScorecard) -> String {
+    render_scorecard_svg_branded(card, &crate::commercial::BrandManifest::openloka_default())
+}
+
+/// Brand-aware SVG scorecard renderer (hides GitHub footer link when `!brand.show_community_links`).
+pub fn render_scorecard_svg_branded(
+    card: &AnonymousHardwareScorecard,
+    brand: &crate::commercial::BrandManifest,
+) -> String {
     let width = 960u32;
     let inner_w = width - 72;
     let row_h = 62u32;
@@ -580,7 +596,8 @@ pub fn render_scorecard_svg(card: &AnonymousHardwareScorecard) -> String {
     );
     let _ = writeln!(
         svg,
-        r##"  <text x="36" y="46" fill="#f8fafc" font-family="Inter,Segoe UI,system-ui,sans-serif" font-size="22" font-weight="700">OpenLoka Hardware Scorecard</text>"##
+        r##"  <text x="36" y="46" fill="#f8fafc" font-family="Inter,Segoe UI,system-ui,sans-serif" font-size="22" font-weight="700">{} Hardware Scorecard</text>"##,
+        xml_escape(&brand.product_name)
     );
     let _ = writeln!(
         svg,
@@ -711,19 +728,40 @@ pub fn render_scorecard_svg(card: &AnonymousHardwareScorecard) -> String {
         svg,
         r##"  <text x="36" y="{footer_y}" fill="#64748b" font-family="Inter,Segoe UI,system-ui,sans-serif" font-size="11">100% Local · Zero Telemetry · Zero PII (no prompts, outputs, paths, or host identifiers)</text>"##
     );
-    let _ = writeln!(
-        svg,
-        r##"  <text x="{}" y="{footer_y}" text-anchor="end" fill="#64748b" font-family="ui-monospace,Consolas,monospace" font-size="11">github.com/tradex-tech/openloka</text>"##,
-        width - 36
-    );
+    if brand.show_community_links {
+        let footer_url = brand
+            .repository_url
+            .as_deref()
+            .unwrap_or("github.com/tradex-tech/openloka")
+            .trim_start_matches("https://")
+            .trim_start_matches("http://");
+        let _ = writeln!(
+            svg,
+            r##"  <text x="{}" y="{footer_y}" text-anchor="end" fill="#64748b" font-family="ui-monospace,Consolas,monospace" font-size="11">{}</text>"##,
+            width - 36,
+            xml_escape(footer_url)
+        );
+    }
     let _ = writeln!(svg, "</svg>");
     svg
 }
 
 pub fn build_scorecard_bundle(run: &ArenaRun, generated_date: &str) -> ArenaScorecardBundle {
+    build_scorecard_bundle_branded(
+        run,
+        generated_date,
+        &crate::commercial::BrandManifest::openloka_default(),
+    )
+}
+
+pub fn build_scorecard_bundle_branded(
+    run: &ArenaRun,
+    generated_date: &str,
+    brand: &crate::commercial::BrandManifest,
+) -> ArenaScorecardBundle {
     let scorecard = build_anonymous_scorecard(run, generated_date);
-    let markdown = render_scorecard_markdown(&scorecard);
-    let svg = render_scorecard_svg(&scorecard);
+    let markdown = render_scorecard_markdown_branded(&scorecard, brand);
+    let svg = render_scorecard_svg_branded(&scorecard, brand);
     ArenaScorecardBundle {
         scorecard,
         markdown,
@@ -970,6 +1008,18 @@ mod tests {
         assert!(svg.trim_end().ends_with("</svg>"));
         assert!(svg.contains("Arc &lt;140T&gt; &amp; &quot;Pro&quot;"));
         assert!(svg.contains("Model &lt;A&amp;B&gt; &quot;Q4&quot;"));
+
+        let mut oem = crate::commercial::BrandManifest::openloka_default();
+        oem.brand_id = "partner-ai".to_string();
+        oem.product_name = "Partner AI Studio".to_string();
+        oem.show_community_links = false;
+        let oem = oem.normalized();
+        let branded = build_scorecard_bundle_branded(&run, "2026-12-28", &oem);
+        assert!(branded.markdown.contains("Partner AI Studio"));
+        assert!(!branded.markdown.contains("OpenLoka"));
+        assert!(branded.svg.contains("Partner AI Studio Hardware Scorecard"));
+        assert!(!branded.svg.contains("OpenLoka"));
+        assert!(!branded.svg.contains("github.com/tradex-tech/openloka"));
     }
 
     #[test]

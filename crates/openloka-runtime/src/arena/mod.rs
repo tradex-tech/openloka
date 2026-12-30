@@ -3,7 +3,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use openloka_core::arena::{
-    build_anonymous_hardware_spec, build_scorecard_bundle, sanitize_model_display_name,
+    build_anonymous_hardware_spec, sanitize_model_display_name,
     validate_arena_request,
 };
 use openloka_core::profiles::resolve_thinking_directive;
@@ -208,8 +208,21 @@ impl ArenaService {
         store: &Store,
         run_id: &str,
     ) -> Result<ArenaScorecardBundle, AppError> {
+        self.build_scorecard_branded(store, run_id, crate::paths::AppPaths::global().brand())
+    }
+
+    pub fn build_scorecard_branded(
+        &self,
+        store: &Store,
+        run_id: &str,
+        brand: &openloka_core::BrandManifest,
+    ) -> Result<ArenaScorecardBundle, AppError> {
         let run = store.get_arena_run(run_id)?;
-        Ok(build_scorecard_bundle(&run, &utc_date_iso()))
+        Ok(openloka_core::build_scorecard_bundle_branded(
+            &run,
+            &utc_date_iso(),
+            brand,
+        ))
     }
 
     async fn execute_serial(

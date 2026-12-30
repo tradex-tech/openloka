@@ -29,7 +29,16 @@ fn resolve_legacy_and_current_dirs() -> Option<(PathBuf, PathBuf)> {
 /// Invoked once at desktop startup (`src-tauri` `run()`, strictly before `init_logging()`)
 /// to migrate an existing `%LOCALAPPDATA%\OpenLoom` installation into `%LOCALAPPDATA%\OpenLoka`
 /// in `O(1)` time without re-downloading models, engines, or losing chat/studio history.
+///
+/// Automatically skipped whenever `BrandManifest.enable_legacy_openloom_migration == false`
+/// (all OEM / white-label builds), preventing OEM installers from touching personal OpenLoom data.
 pub fn migrate_legacy_openloom_data_on_startup() {
+    if !crate::paths::AppPaths::global()
+        .brand()
+        .enable_legacy_openloom_migration
+    {
+        return;
+    }
     let Some((legacy_dir, new_dir)) = resolve_legacy_and_current_dirs() else {
         return;
     };

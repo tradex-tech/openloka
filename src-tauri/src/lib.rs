@@ -4,12 +4,14 @@ mod event_sink;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use openloka_core::{BrandManifest, GatewayPolicyMode};
 use openloka_runtime::engine::manager::EngineManager;
 use openloka_runtime::hub::downloader::DownloadManager;
 use openloka_runtime::store::resolve_db_path;
 use openloka_runtime::{
-    init_logging, ActiveProcessSlot, ArenaService, ChatService, GatewayServer, McpManager,
-    RagService, ResourceGovernor, RuntimeController, Store, StudioService, WorkloadKind,
+    init_logging, ActiveProcessSlot, AppPaths, ArenaService, ChatService, GatewayServer,
+    KnowledgeSourceRegistry, LocalStoreKnowledgeSource, McpManager, PolicyEngine, RagService,
+    ResourceGovernor, RuntimeController, RuntimeExtensions, Store, StudioService, WorkloadKind,
 };
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -21,6 +23,9 @@ use crate::event_sink::TauriEventSink;
 struct LogGuardState(#[allow(dead_code)] Mutex<Option<Box<dyn std::any::Any + Send>>>);
 
 pub struct AppState {
+    pub brand: BrandManifest,
+    pub policy: PolicyEngine,
+    pub kb_registry: Arc<KnowledgeSourceRegistry>,
     pub store: Store,
     pub engine_manager: EngineManager,
     pub downloader: DownloadManager,
@@ -36,10 +41,31 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    run_with_context_and_extensions(
+        tauri::generate_context!(),
+        RuntimeExtensions::from_env_or_community(),
+    );
+}
+
+/// Primary extensible Tauri entrypoint accepting the caller binary crate's `tauri::Context`
+/// (so Enterprise & OEM builds own their own `tauri.conf.json`, ACL `capabilities/`, and Windows `.rc` icons)
+/// alongside pluggable `RuntimeExtensions`.
+pub fn run_with_context_and_extensions(
+    tauri_context: tauri::Context<tauri::Wry>,
+    extensions: RuntimeExtensions,
+) {
+    let brand = extensions.brand.normalized();
+    AppPaths::init_from_brand(&brand);
     openloka_runtime::store::migrate_legacy_openloom_data_on_startup();
     let log_guard: Option<Box<dyn std::any::Any + Send>> = match init_logging() {
         Ok((dir, guard)) => {
-            info!(log_dir = %dir.display(), version = env!("CARGO_PKG_VERSION"), "OpenLoka started");
+            info!(
+                brand_id = %brand.brand_id,
+                product = %brand.product_name,
+                log_dir = %dir.display(),
+                version = env!("CARGO_PKG_VERSION"),
+                "Desktop runtime started"
+            );
             Some(Box::new(guard))
         }
         Err(err) => {
@@ -50,6 +76,18 @@ pub fn run() {
 
     let db_path = resolve_db_path();
     let store = Store::open(&db_path).expect("failed to initialize SQLite store");
+    let policy = PolicyEngine::new(
+        brand.clone(),
+        extensions.license_provider,
+        extensions.policy_source,
+        extensions.audit_sink,
+    );
+    let boot_policy = policy.sync_process_network_gate(Some(&store));
+    let kb_registry = Arc::new(KnowledgeSourceRegistry::new(
+        Arc::new(LocalStoreKnowledgeSource::new(store.clone())),
+        extensions.extra_knowledge_sources,
+    ));
+    openloka_runtime::provision_preloaded_seed_assets(&store, &kb_registry);
     let engine_manager = EngineManager::new();
     if let Ok(disk_engines) = engine_manager.list_engines() {
         for rec in &disk_engines {
@@ -60,13 +98,18 @@ pub fn run() {
     let active_process = ActiveProcessSlot::new();
     let exit_slot = active_process.clone();
     let governor = ResourceGovernor::new();
-    let rag = RagService::new(governor.clone());
-    let runtime = RuntimeController::new(active_process).with_governor(governor.clone());
-    let gateway = GatewayServer::new(store.clone(), runtime.clone()).with_rag(rag.clone());
+    let rag = RagService::new(governor.clone())
+        .with_extensions(policy.clone(), Arc::clone(&kb_registry));
+    let runtime = RuntimeController::new(active_process)
+        .with_governor(governor.clone())
+        .with_policy(policy.clone());
+    let gateway = GatewayServer::new(store.clone(), runtime.clone())
+        .with_rag(rag.clone())
+        .with_policy(policy.clone());
     let chat = ChatService::new();
     let arena = ArenaService::new();
     let studio = StudioService::new();
-    let mcp = Arc::new(McpManager::new());
+    let mcp = Arc::new(McpManager::new().with_policy(policy.clone()));
     let mcp_exit = Arc::clone(&mcp);
     let downloader = DownloadManager::new();
 
@@ -79,8 +122,13 @@ pub fn run() {
     let governor_setup = governor.clone();
     let governor_tray = governor.clone();
     let store_close = store.clone();
+    let brand_setup = brand.clone();
+    let boot_gateway_policy = boot_policy.gateway_policy;
 
     let app_state = AppState {
+        brand,
+        policy,
+        kb_registry,
         store,
         engine_manager,
         downloader,
@@ -120,20 +168,27 @@ pub fn run() {
             }
         })
         .setup(move |app| {
-            // System Tray setup
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.set_title(&brand_setup.product_name);
+            }
+            // System Tray setup (brand-aware labels & tray ID)
+            let show_label = format!("Show {}", brand_setup.product_name);
+            let quit_label = format!("Quit {}", brand_setup.product_name);
+            let tray_tooltip = format!("{} — Local AI Runtime", brand_setup.product_name);
+            let tray_id = format!("{}-tray", brand_setup.brand_id);
             if let (Ok(open_item), Ok(unload_item), Ok(quit_item)) = (
-                MenuItemBuilder::with_id("open", "Show OpenLoka").build(app),
+                MenuItemBuilder::with_id("open", &show_label).build(app),
                 MenuItemBuilder::with_id("unload", "Unload Model").build(app),
-                MenuItemBuilder::with_id("quit", "Quit OpenLoka").build(app),
+                MenuItemBuilder::with_id("quit", &quit_label).build(app),
             ) {
                 if let Ok(menu) = MenuBuilder::new(app)
                     .items(&[&open_item, &unload_item, &quit_item])
                     .build()
                 {
                     let gov_menu = governor_tray.clone();
-                    let mut builder = TrayIconBuilder::with_id("openloka-tray")
+                    let mut builder = TrayIconBuilder::with_id(tray_id)
                         .menu(&menu)
-                        .tooltip("OpenLoka — Local AI Runtime")
+                        .tooltip(&tray_tooltip)
                         .on_menu_event(move |app, event| match event.id().as_ref() {
                             "open" => {
                                 if let Some(w) = app.get_webview_window("main") {
@@ -184,7 +239,7 @@ pub fn run() {
             }
             let (port, api_key, idle_mins) = store_setup
                 .get_gateway_config()
-                .unwrap_or((11435, None, 10));
+                .unwrap_or((brand_setup.default_gateway_port, None, 10));
             let auto_load = store_setup.get_gateway_auto_load();
             let studio_gov = studio_setup.clone();
             let runtime_gov = runtime_setup.clone();
@@ -278,12 +333,16 @@ pub fn run() {
                     dl_setup.discover_resumable_tasks(&dir).await;
                 }
                 let sink_prewarm = sink.clone();
-                match gateway_setup
-                    .start_with_options(port, api_key, idle_mins, auto_load, sink)
-                    .await
-                {
-                    Ok(st) => info!(url = %st.base_url, auto_load, "Local API gateway started"),
-                    Err(err) => error!(error = %err, "Failed starting local API gateway"),
+                if boot_gateway_policy == GatewayPolicyMode::Disabled {
+                    info!("Local API gateway disabled by organization policy");
+                } else {
+                    match gateway_setup
+                        .start_with_options(port, api_key, idle_mins, auto_load, sink)
+                        .await
+                    {
+                        Ok(st) => info!(url = %st.base_url, auto_load, "Local API gateway started"),
+                        Err(err) => error!(error = %err, "Failed starting local API gateway"),
+                    }
                 }
 
                 let startup_prewarm = store_setup
@@ -370,7 +429,10 @@ pub fn run() {
             // Gateway
             commands::gateway::get_gateway_status,
             commands::gateway::update_gateway_config,
-            // Settings
+            // Settings & Commercial Governance Context
+            commands::settings::get_runtime_context,
+            commands::settings::activate_license,
+            commands::settings::export_compliance_audit_bundle,
             commands::settings::get_all_settings,
             commands::settings::set_setting,
             commands::settings::open_logs_dir,
@@ -462,9 +524,10 @@ pub fn run() {
             commands::rag::rag_ingest_bytes,
             commands::rag::rag_delete_document,
             commands::rag::rag_clear_project,
+            commands::rag::rag_export_loka_kb,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building OpenLoka desktop application");
+        .build(tauri_context)
+        .expect("error while building desktop application");
 
     app.run(move |_app_handle, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {

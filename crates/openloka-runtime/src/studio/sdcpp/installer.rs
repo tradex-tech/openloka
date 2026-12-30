@@ -11,7 +11,6 @@ use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 use zip::ZipArchive;
 
-use crate::engine::manager::resolve_engines_dir;
 use crate::events::EventSink;
 use crate::fabric::onnx_installer::download_stream_to_file;
 
@@ -43,9 +42,9 @@ struct GithubAsset {
     digest: Option<String>,
 }
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\engines\sd.cpp`.
+/// Resolves `engines/sd.cpp` (checking writable user dir then preloaded seed).
 pub fn resolve_sdcpp_dir() -> PathBuf {
-    resolve_engines_dir().join("sd.cpp")
+    crate::paths::AppPaths::global().resolve_overlay_subdir("engines/sd.cpp")
 }
 
 /// Recursively locates `sd-cli.exe` / `sd-cli` (falling back to `sd.exe` / `sd`).
@@ -163,6 +162,8 @@ pub fn import_sdcpp_zip(
     backend: BackendKind,
     version: &str,
 ) -> Result<StudioEngineStatus, AppError> {
+    let writable_dir = crate::paths::AppPaths::global().redirect_to_writable_if_seed(install_dir);
+    let install_dir = writable_dir.as_path();
     fs::create_dir_all(install_dir)?;
     let file = File::open(zip_path)?;
     let mut archive = ZipArchive::new(file)
@@ -219,9 +220,15 @@ pub async fn install_sdcpp_release(
     job_id: &str,
     sink: &Arc<dyn EventSink>,
 ) -> Result<StudioEngineStatus, AppError> {
+    crate::extensions::ensure_outbound_network_allowed("sd.cpp release")?;
+    let writable_dir = crate::paths::AppPaths::global().redirect_to_writable_if_seed(install_dir);
+    let install_dir = writable_dir.as_path();
+    let ua = crate::paths::AppPaths::global()
+        .brand()
+        .http_user_agent(env!("CARGO_PKG_VERSION"));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
-        .user_agent("OpenLoka/0.2")
+        .user_agent(ua)
         .build()
         .map_err(|e| AppError::Network(e.to_string()))?;
 

@@ -13,6 +13,8 @@ export function applyChatRagPreview(state: string): boolean {
   const citations: RagCitation[] = [
     {
       citationIndex: 1,
+      sourceId: "local",
+      sourceLabel: null,
       parentBlockId: "par-contract-7-3",
       documentId: "doc-contract-2026",
       fileName: "2026_Enterprise_MSA_v4.pdf",
@@ -26,6 +28,8 @@ export function applyChatRagPreview(state: string): boolean {
     },
     {
       citationIndex: 2,
+      sourceId: "local",
+      sourceLabel: null,
       parentBlockId: "par-q4-sheet",
       documentId: "doc-fin-q4",
       fileName: "Q4_Financial_Audit_2026.xlsx",
@@ -39,6 +43,8 @@ export function applyChatRagPreview(state: string): boolean {
     },
     {
       citationIndex: 3,
+      sourceId: "local",
+      sourceLabel: null,
       parentBlockId: "par-uma-rs",
       documentId: "doc-planner-rs",
       fileName: "placement.rs",

@@ -1,5 +1,6 @@
 pub mod chunker;
 pub mod fts;
+pub mod manifest;
 pub mod retrieval;
 pub mod types;
 
@@ -8,6 +9,10 @@ pub use chunker::{
 };
 pub use fts::{
     build_contextual_prefix, build_fts5_match_expr, estimate_text_tokens, tokenize_for_fts5,
+};
+pub use manifest::{
+    validate_kb_manifest_compatibility, KbManifest, CURRENT_KB_SCHEMA_VERSION,
+    LOCKED_EMBEDDING_MODEL_ID,
 };
 pub use retrieval::{
     compose_kv_safe_rag_user_turn, compose_tier1_full_context_turn, compute_rag_token_budget,
@@ -18,9 +23,9 @@ pub use retrieval::{
     TIER1_FULL_CONTEXT_MAX_TOKENS,
 };
 pub use types::{
-    builtin_rag_engine_manifest, RagCitation, RagDocumentKind, RagDocumentRecord,
-    RagDocumentStatus, RagEngineFileSpec, RagEngineManifest, RagEngineStatus, RagProjectSummary,
-    RagRouteTier, RAG_EMBEDDING_DIM,
+    builtin_rag_engine_manifest, default_local_rag_source_id, RagCitation, RagDocumentKind,
+    RagDocumentRecord, RagDocumentStatus, RagEngineFileSpec, RagEngineManifest, RagEngineStatus,
+    RagProjectSummary, RagRouteTier, RAG_EMBEDDING_DIM,
 };
 
 #[cfg(test)]

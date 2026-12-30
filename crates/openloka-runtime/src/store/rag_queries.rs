@@ -114,6 +114,8 @@ impl Store {
                     .query_row([cid], |r| {
                         let kind_str: String = r.get(4)?;
                         Ok(RerankedChildCandidate {
+                            source_id: crate::extensions::LOCAL_KNOWLEDGE_SOURCE_ID.to_string(),
+                            source_label: None,
                             child_id: r.get(0)?,
                             parent_block_id: r.get(1)?,
                             document_id: r.get(2)?,
@@ -159,6 +161,8 @@ impl Store {
                     let excerpt: String = content.chars().take(180).collect();
                     Ok(RagCitation {
                         citation_index: 0,
+                        source_id: crate::extensions::LOCAL_KNOWLEDGE_SOURCE_ID.to_string(),
+                        source_label: None,
                         parent_block_id: r.get(0)?,
                         document_id: r.get(1)?,
                         file_name: r.get(2)?,

@@ -6,22 +6,27 @@ pub const VIRTUAL_MODEL_AUTO: &str = "openloka/auto";
 pub const VIRTUAL_MODEL_FAST: &str = "openloka/fast";
 pub const VIRTUAL_MODEL_DEEP: &str = "openloka/deep";
 
-const LEGACY_MODEL_AUTO: &str = "openloom/auto";
-const LEGACY_MODEL_FAST: &str = "openloom/fast";
-const LEGACY_MODEL_DEEP: &str = "openloom/deep";
-
 /// Returns `true` when `model_name` is one of OpenLoka's virtual Dual-Brain aliases
-/// (including backwards-compatible legacy `openloom/*` aliases).
+/// (including custom OEM `<brand_namespace>/{auto,fast,deep}` and legacy `openloom/*` aliases).
 pub fn is_dual_brain_alias(model_name: &str) -> bool {
-    matches!(
-        model_name.trim().to_ascii_lowercase().as_str(),
-        VIRTUAL_MODEL_AUTO
-            | VIRTUAL_MODEL_FAST
-            | VIRTUAL_MODEL_DEEP
-            | LEGACY_MODEL_AUTO
-            | LEGACY_MODEL_FAST
-            | LEGACY_MODEL_DEEP
-    )
+    classify_dual_brain_alias_suffix(model_name).is_some()
+}
+
+fn classify_dual_brain_alias_suffix(model_name: &str) -> Option<&'static str> {
+    let lower = model_name.trim().to_ascii_lowercase();
+    let (ns, suffix) = lower.split_once('/')?;
+    let brand_ns = &crate::paths::AppPaths::global()
+        .brand()
+        .virtual_model_namespace;
+    if ns != "openloka" && ns != "openloom" && ns != brand_ns {
+        return None;
+    }
+    match suffix {
+        "auto" => Some("auto"),
+        "fast" => Some("fast"),
+        "deep" => Some("deep"),
+        _ => None,
+    }
 }
 
 /// Resolves a virtual Dual-Brain alias (`openloka/auto`, `openloka/fast`, `openloka/deep`)
@@ -35,9 +40,7 @@ pub fn resolve_dual_brain_target(
     has_tools: bool,
 ) -> Option<(String, BrainRole)> {
     let raw = requested_model?.trim().to_ascii_lowercase();
-    if !is_dual_brain_alias(&raw) {
-        return None;
-    }
+    let alias_kind = classify_dual_brain_alias_suffix(&raw)?;
 
     let cfg = store.get_dual_brain_config();
     let models = store.list_models().ok()?;
@@ -45,9 +48,9 @@ pub fn resolve_dual_brain_target(
         return None;
     }
 
-    let role = match raw.as_str() {
-        VIRTUAL_MODEL_FAST | LEGACY_MODEL_FAST => BrainRole::Fast,
-        VIRTUAL_MODEL_DEEP | LEGACY_MODEL_DEEP => BrainRole::Deep,
+    let role = match alias_kind {
+        "fast" => BrainRole::Fast,
+        "deep" => BrainRole::Deep,
         _ => match cfg.routing_mode {
             DualBrainMode::Auto => {
                 HeuristicRoutingPolicy.classify_prompt_complexity(prompt_hint, history_len, has_tools)

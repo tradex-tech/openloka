@@ -3,6 +3,7 @@ pub mod download_stream;
 pub mod governor;
 pub mod job;
 pub mod kv_pool;
+pub mod net;
 pub mod onnx_installer;
 pub mod onnx_pool;
 pub mod perf;
@@ -11,6 +12,7 @@ pub use artifact_cache::{source_fingerprint, DerivedArtifactCache};
 pub use governor::{ComputeLane, GpuLeaseGuard, ResourceGovernor, WorkloadKind};
 pub use job::{JobContext, ScopedTempDir};
 pub use kv_pool::{compute_prefix_hash, slot_filename_for, KvCachePool, DEFAULT_KV_POOL_MAX_BYTES};
+pub use net::resolve_available_loopback_port;
 pub use onnx_installer::{ensure_onnx_dylib, onnx_dylib_filename, resolve_onnx_dir};
 pub use onnx_pool::{
     acquire_cached_session, acquire_onnx_session, cached_onnx_session_count, create_cpu_session,

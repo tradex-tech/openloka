@@ -91,8 +91,18 @@ pub async fn preflight_remote_gguf_from_url_with_token(
     bearer_token: Option<&str>,
 ) -> PreFlightResult {
     let l1 = estimate_remote_fit(hw, filename, total_size_bytes);
+    if !crate::extensions::is_outbound_network_allowed() {
+        return fallback_result(
+            l1,
+            0,
+            "Outbound network disabled by organization policy; using local L1 estimate".to_string(),
+        );
+    }
+    let ua = crate::paths::AppPaths::global()
+        .brand()
+        .http_user_agent(env!("CARGO_PKG_VERSION"));
     let client = match reqwest::Client::builder()
-        .user_agent("OpenLoka/0.1")
+        .user_agent(ua)
         .build()
     {
         Ok(c) => c,

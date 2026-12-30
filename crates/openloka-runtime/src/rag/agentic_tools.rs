@@ -113,7 +113,7 @@ pub async fn execute_builtin_kb_tool(
     let parsed: Value = serde_json::from_str(args_json).unwrap_or_else(|_| json!({}));
 
     let res: Result<String, String> = match tool_name {
-        KB_TOOL_LIST_DOCUMENTS => exec_list_documents(store, project_id),
+        KB_TOOL_LIST_DOCUMENTS => exec_list_documents(rag, store, project_id),
         KB_TOOL_SEARCH => {
             let q = parsed
                 .get("query")
@@ -195,7 +195,7 @@ pub async fn execute_builtin_kb_tool(
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            exec_read_section(store, project_id, fname, loc, accumulated_citations)
+            exec_read_section(rag, store, project_id, fname, loc, accumulated_citations)
         }
         other => Err(format!("Unknown knowledge base tool '{other}'")),
     };
@@ -220,32 +220,46 @@ pub async fn execute_builtin_kb_tool(
     }
 }
 
-fn exec_list_documents(store: &Store, project_id: &str) -> Result<String, String> {
-    let docs = store
-        .list_rag_documents(project_id)
-        .map_err(|e| e.to_string())?;
-    let ready: Vec<_> = docs
-        .into_iter()
-        .filter(|d| d.status == RagDocumentStatus::Ready)
-        .collect();
-    if ready.is_empty() {
+fn exec_list_documents(
+    rag: &RagService,
+    store: &Store,
+    project_id: &str,
+) -> Result<String, String> {
+    let sources = rag.active_sources(store);
+    let pid_opt = (!project_id.trim().is_empty()).then_some(project_id);
+    let mut entries = Vec::new();
+    for src in sources {
+        let label = src.source_label().to_string();
+        let sid = src.source_id().to_string();
+        let docs = src
+            .list_documents(pid_opt)
+            .map_err(|e| e.to_string())?;
+        for d in docs
+            .into_iter()
+            .filter(|d| d.status == RagDocumentStatus::Ready)
+        {
+            entries.push(format!(
+                "- {} [source={} ({}), kind={}, blocks={}, est_tokens={}]",
+                d.file_name,
+                sid,
+                label,
+                d.doc_kind.as_str(),
+                d.parent_count,
+                d.estimated_tokens
+            ));
+        }
+    }
+    if entries.is_empty() {
         return Ok("No indexed documents in this project.".to_string());
     }
-    let mut lines = Vec::with_capacity(ready.len() + 1);
-    lines.push(format!("Indexed Project Documents ({}):", ready.len()));
-    for d in ready {
-        lines.push(format!(
-            "- {} (kind={}, blocks={}, est_tokens={})",
-            d.file_name,
-            d.doc_kind.as_str(),
-            d.parent_count,
-            d.estimated_tokens
-        ));
-    }
+    let mut lines = Vec::with_capacity(entries.len() + 1);
+    lines.push(format!("Indexed Knowledge Base Documents ({}):", entries.len()));
+    lines.extend(entries);
     Ok(lines.join("\n"))
 }
 
 fn exec_read_section(
+    rag: &RagService,
     store: &Store,
     project_id: &str,
     file_name: &str,
@@ -255,9 +269,17 @@ fn exec_read_section(
     if file_name.is_empty() {
         return Err("Missing required parameter 'file_name'".to_string());
     }
-    let all = store
-        .load_all_project_parents(project_id)
-        .map_err(|e| e.to_string())?;
+    let pid_opt = (!project_id.trim().is_empty()).then_some(project_id);
+    let mut all = Vec::new();
+    for src in rag.active_sources(store) {
+        let sid = src.source_id().to_string();
+        let label = src.is_shared().then(|| src.source_label().to_string());
+        for mut c in src.load_all_parents(pid_opt).map_err(|e| e.to_string())? {
+            c.source_id = sid.clone();
+            c.source_label = label.clone();
+            all.push(c);
+        }
+    }
     let fname_lower = file_name.to_ascii_lowercase();
     let loc_lower = locator.map(|s| s.to_ascii_lowercase());
 
@@ -304,7 +326,7 @@ fn merge_and_format_citations(
     for mut c in fresh {
         let idx = if let Some(existing) = accumulated
             .iter()
-            .find(|e| e.parent_block_id == c.parent_block_id)
+            .find(|e| e.source_id == c.source_id && e.parent_block_id == c.parent_block_id)
         {
             existing.citation_index
         } else {

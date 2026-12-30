@@ -25,6 +25,14 @@ pub fn classify_oom(stderr_tail: &str) -> bool {
 /// - Level 1 -> Level 2: context 4096, KV `q4_0`; MoE `cpu_moe_all = true`; Dense `gpu_layers /= 2`
 /// - Level 2 -> `None`
 pub fn downgrade_plan(plan: &LaunchPlan, meta: &GgufMetadata) -> Option<LaunchPlan> {
+    downgrade_plan_with_port(plan, meta, 11436)
+}
+
+pub fn downgrade_plan_with_port(
+    plan: &LaunchPlan,
+    meta: &GgufMetadata,
+    bind_port: u16,
+) -> Option<LaunchPlan> {
     let mut next = plan.clone();
     next.moe_cache_fit = false;
 
@@ -97,6 +105,6 @@ pub fn downgrade_plan(plan: &LaunchPlan, meta: &GgufMetadata) -> Option<LaunchPl
         next.estimated_ram_bytes = meta.total_file_bytes.saturating_sub(gpu_weight);
     }
 
-    next.cli_args = build_llama_cli_args(&next, &meta.file_path, "127.0.0.1", 11436);
+    next.cli_args = build_llama_cli_args(&next, &meta.file_path, "127.0.0.1", bind_port);
     Some(next)
 }

@@ -22,30 +22,10 @@ use crate::hardware::current_timestamp_ms;
 const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
 const MANIFEST_FILENAME: &str = "engines.json";
 
-/// Resolves the default engine installation directory (`%LOCALAPPDATA%\OpenLoka\engines`).
+/// Resolves the default engine installation directory (`%LOCALAPPDATA%\<DataDirName>\engines`,
+/// falling back to `preloaded_seed_dir\engines` when pre-provisioned).
 pub fn resolve_engines_dir() -> PathBuf {
-    #[cfg(windows)]
-    {
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            return PathBuf::from(local_app_data)
-                .join("OpenLoka")
-                .join("engines");
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-            return PathBuf::from(xdg).join("openloka").join("engines");
-        }
-        if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("openloka")
-                .join("engines");
-        }
-    }
-    std::env::temp_dir().join("openloka").join("engines")
+    crate::paths::AppPaths::global().resolve_overlay_subdir("engines")
 }
 
 #[derive(Debug, Deserialize)]
@@ -197,8 +177,12 @@ impl EngineManager {
     }
 
     pub async fn fetch_llama_cpp_releases(&self) -> Result<Vec<EngineReleaseInfo>, AppError> {
+        crate::extensions::ensure_outbound_network_allowed("llama.cpp releases")?;
+        let ua = crate::paths::AppPaths::global()
+            .brand()
+            .http_user_agent(env!("CARGO_PKG_VERSION"));
         let client = reqwest::Client::builder()
-            .user_agent("OpenLoka/0.1")
+            .user_agent(ua)
             .build()
             .map_err(|e| AppError::Network(e.to_string()))?;
         let resp = client
@@ -224,13 +208,19 @@ impl EngineManager {
         release: &EngineReleaseInfo,
         sink: Arc<dyn EventSink>,
     ) -> Result<EngineRecord, AppError> {
-        fs::create_dir_all(&self.root_dir)?;
+        crate::extensions::ensure_outbound_network_allowed(&release.asset_name)?;
+        let writable_root =
+            crate::paths::AppPaths::global().redirect_to_writable_if_seed(&self.root_dir);
+        fs::create_dir_all(&writable_root)?;
         let safe_dir_name = sanitize_dir_name(&release.release_id);
-        let install_dir = self.root_dir.join(&safe_dir_name);
-        let temp_zip = self.root_dir.join(format!("{safe_dir_name}.zip.part"));
+        let install_dir = writable_root.join(&safe_dir_name);
+        let temp_zip = writable_root.join(format!("{safe_dir_name}.zip.part"));
 
+        let ua = crate::paths::AppPaths::global()
+            .brand()
+            .http_user_agent(env!("CARGO_PKG_VERSION"));
         let client = reqwest::Client::builder()
-            .user_agent("OpenLoka/0.1")
+            .user_agent(ua)
             .build()
             .map_err(|e| AppError::Network(e.to_string()))?;
         let resp = client

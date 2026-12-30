@@ -18,9 +18,10 @@ use crate::studio::onnx_runtime::{
 pub const RIFE_HF_REPO: &str = "square-zero-labs/rife-onnx";
 pub const RIFE_MODEL_FILENAME: &str = "rife422lite_fp32.onnx";
 
-/// Resolves `%LOCALAPPDATA%\OpenLoka\engines\onnx\rife`.
+/// Resolves `engines/onnx/rife` (checking writable user dir then preloaded seed).
 pub fn resolve_rife_dir() -> PathBuf {
-    resolve_onnx_dir().join("rife")
+    crate::paths::AppPaths::global()
+        .resolve_overlay_dir_for_file("engines/onnx/rife", RIFE_MODEL_FILENAME)
 }
 
 /// Ensures the 18.65 MB zero-Python RIFE ONNX model is present locally.

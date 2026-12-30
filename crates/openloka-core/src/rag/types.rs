@@ -250,12 +250,20 @@ pub struct RagProjectSummary {
     pub engine_installed: bool,
 }
 
+pub fn default_local_rag_source_id() -> String {
+    "local".to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
 #[serde(rename_all = "camelCase")]
 pub struct RagCitation {
     pub citation_index: u32,
+    #[serde(default = "default_local_rag_source_id")]
+    pub source_id: String,
+    #[serde(default)]
+    pub source_label: Option<String>,
     pub parent_block_id: String,
     pub document_id: String,
     pub file_name: String,

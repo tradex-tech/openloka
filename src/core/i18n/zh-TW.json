@@ -650,6 +650,7 @@
     "ERR_PORT_IN_USE": "指定的網關連接埠已被佔用。",
     "ERR_NO_FACE_DETECTED": "影像中未偵測到清晰人臉，請確認五官完整可見。",
     "ERR_INVALID_ARGUMENT": "請輸入有效的參數內容。",
+    "ERR_POLICY_BLOCKED": "此操作已被組織管理原則限制。",
     "ERR_RUNTIME_BUSY": "目前仍有對話串流進行中，請待完成後再執行重度創作工坊任務。",
     "ERR_INTERNAL": "發生未預期的錯誤。"
   },
@@ -1289,5 +1290,32 @@
     "ragAttached": "知識庫 {{count}} 份",
     "ragMount": "+ 掛載知識庫",
     "switchModel": "切換模型"
+  },
+  "governance": {
+    "managedByPolicy": "由組織原則管理",
+    "managedByGpo": "由系統群組原則鎖定",
+    "communityCardTitle": "企業治理與離線授權",
+    "communityCardDesc": "支援匯入離線數位簽章授權、部門共享唯讀知識庫與合規稽核",
+    "importLicenseBtn": "匯入離線授權",
+    "exportAuditZipBtn": "匯出合規稽核包 (.zip)",
+    "verifyLicenseBtn": "驗證並套用",
+    "pasteLicenseLabel": "貼上離線簽章 license.json 內容",
+    "title": "組織治理與授權狀態",
+    "licensedToDesc": "授權對象：{{org}}（席次上限：{{seats}}）",
+    "policyActiveDesc": "此裝置已套用系統管理員部署之本機治理原則",
+    "licenseValid": "離線簽章有效",
+    "licenseGrace": "續約寬限期（剩餘 {{days}} 天）",
+    "licenseExpiredSoft": "授權已到期（本機資料保持可讀）",
+    "licenseInvalid": "簽章或系統時鐘異常",
+    "softDegradeNotice": "企業授權已過寬限期：部門共享知識庫與合規稽核已暫停，但您本機的所有歷史對話、個人知識庫與模型永久保持完整可用。",
+    "activeLocksTitle": "已生效的強制管控項目（{{count}} 項）",
+    "sharedKbTitle": "已掛載共享唯讀知識庫（{{count}} 套）",
+    "mcpDisabledDesc": "外部 MCP 工具伺服器已被組織安全原則停用。",
+    "gatewayDisabledDesc": "本機 HTTP API 閘道已被組織安全原則停用。",
+    "offlineEngineNotice": "組織已啟用離線管控原則，請由 IT 部署預載檢索套件。",
+    "fullAuditBanner": "組織已啟用對話內容合規稽核留存",
+    "aboutBrandTitle": "關於 {{product}}",
+    "aboutCommercialLicense": "軟體授權",
+    "oemPrivacyDesc": "{{product}} 100% 本機離線執行，零遙測、零硬體指紋上報，所有運算與資料皆留存於本機。"
   }
 }

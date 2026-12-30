@@ -14,6 +14,7 @@ import type {
   MemoryReading,
   MemoryUsageReport,
   PlanOverrides,
+  RuntimeContextSnapshot,
 } from "@/core/types/ipc";
 import { callIpc } from "./invoke";
 
@@ -93,7 +94,20 @@ export const systemClient = {
     return callIpc<GatewayStatus>("update_gateway_config", params);
   },
 
-  // Settings
+  // Settings & Commercial Runtime Context
+  getRuntimeContext(projectId?: string | null): Promise<RuntimeContextSnapshot> {
+    return callIpc<RuntimeContextSnapshot>("get_runtime_context", {
+      projectId: projectId ?? null,
+    });
+  },
+  activateLicense(licensePayload?: string | null): Promise<RuntimeContextSnapshot> {
+    return callIpc<RuntimeContextSnapshot>("activate_license", {
+      licensePayload: licensePayload ?? null,
+    });
+  },
+  exportComplianceAuditBundle(destPath: string): Promise<string> {
+    return callIpc<string>("export_compliance_audit_bundle", { destPath });
+  },
   getAllSettings(): Promise<Record<string, unknown>> {
     return callIpc<Record<string, unknown>>("get_all_settings");
   },

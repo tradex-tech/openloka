@@ -5,6 +5,7 @@ import { tauriClient } from "@/core/ipc/tauriClient";
 import type { ChatImageAttachment } from "@/core/types/ipc";
 import { useMcpStore } from "@/features/mcp/useMcpStore";
 import { useRuntimeStore } from "@/features/runtime/useRuntimeStore";
+import { useRuntimeContextStore } from "@/features/settings/useRuntimeContextStore";
 import {
   ChatComposer,
   fileToChatImageAttachment,
@@ -37,6 +38,9 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
   const stickToBottomRef = useRef(true);
 
   const mcpTools = useMcpStore((s) => s.tools);
+  const auditFullContent = useRuntimeContextStore(
+    (s) => s.context.effectivePolicy.auditDetailLevel === "full_content",
+  );
   const pendingApprovals = useMcpStore((s) => s.pendingApprovals);
   const loadMcpAll = useMcpStore((s) => s.loadAll);
   const resolveApproval = useMcpStore((s) => s.resolveApproval);
@@ -351,6 +355,14 @@ export function ChatPage({ sidebarOpen, onNavigate, onOpenLauncher }: ChatPagePr
             <ArrowDown className="h-3.5 w-3.5" />
             <span>{t("chat.jumpToBottom")}</span>
           </button>
+        )}
+
+        {auditFullContent && (
+          <div className="mx-auto flex w-full max-w-3xl items-center justify-center gap-2 px-4 pb-1 text-[11px] text-[var(--text-muted)]">
+            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)]/70 px-2.5 py-0.5">
+              {t("governance.fullAuditBanner")}
+            </span>
+          </div>
         )}
 
         <ChatComposer
