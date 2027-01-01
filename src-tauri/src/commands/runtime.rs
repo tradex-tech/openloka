@@ -11,7 +11,8 @@ use openloka_core::{
 };
 use openloka_runtime::create_hardware_probe;
 use openloka_runtime::engine::controller::{
-    apply_saved_calibration, ensure_fresh_model_metadata, resolve_auto_overrides_with_hw_fp,
+    apply_saved_calibration, auto_pair_sibling_engram, auto_pair_sibling_mmproj,
+    ensure_fresh_model_metadata, resolve_auto_overrides_with_hw_fp,
 };
 use openloka_runtime::engine::llm_accelerators::{
     install_llm_accelerator_pack, list_llm_accelerator_packs, list_speculative_gate_verdicts,
@@ -198,6 +199,8 @@ pub async fn compute_launch_plan(
         Some(&hw_fp),
     );
     let mut plan = core_compute_plan(&hw, &meta, effective_ov.as_ref());
+    auto_pair_sibling_mmproj(&model, &hw, &mut plan);
+    auto_pair_sibling_engram(&model, &meta, &hw, &mut plan);
     apply_saved_calibration(&state.store, &mut plan, &meta, effective_ov.as_ref());
     let slot_dir = resolve_slot_cache_dir();
     plan.slot_save_path = Some(slot_dir.to_string_lossy().to_string());

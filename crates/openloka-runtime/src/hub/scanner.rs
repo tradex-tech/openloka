@@ -43,7 +43,15 @@ pub fn scan_custom_directory(
         if !file_name.to_ascii_lowercase().ends_with(".gguf") {
             continue;
         }
-        if is_non_first_shard(file_name) || openloka_core::vision::is_mmproj_filename(file_name) {
+        let path_rel = path
+            .strip_prefix(root)
+            .unwrap_or(path)
+            .to_string_lossy();
+        if is_non_first_shard(file_name)
+            || openloka_core::vision::is_mmproj_filename(file_name)
+            || openloka_core::engram::is_engram_filename(&path_rel)
+            || crate::hub::search::contains_auxiliary_token(&path_rel)
+        {
             skipped += 1;
             continue;
         }
@@ -302,20 +310,22 @@ mod tests {
 
         // 1. Custom directory with single + 2-shard GGUF
         let custom = base.join("custom");
-        fs::create_dir_all(&custom).unwrap();
+        fs::create_dir_all(custom.join("engram")).unwrap();
         let single = custom.join("Qwen3-8B-Q4_K_M.gguf");
         let s1 = custom.join("Big-00001-of-00002.gguf");
         let s2 = custom.join("Big-00002-of-00002.gguf");
+        let engram_aux = custom.join("engram/Big-engram-Q2_K.gguf");
         fs::write(&single, synthetic_gguf_bytes("Qwen3-8B")).unwrap();
         fs::write(&s1, synthetic_gguf_bytes("Big-Model")).unwrap();
         fs::write(&s2, synthetic_gguf_bytes("Big-Model")).unwrap();
+        fs::write(&engram_aux, synthetic_gguf_bytes("Big-Engram")).unwrap();
         let s1_orig = fs::read(&s1).unwrap();
 
         let (c_models, c_skip, c_errs) =
             scan_custom_directory(&custom, Some("dir-1"), ModelSourceType::Custom);
         assert!(c_errs.is_empty());
-        assert_eq!(c_models.len(), 2); // single + shard 1 (shard 2 skipped)
-        assert_eq!(c_skip, 1);
+        assert_eq!(c_models.len(), 2); // single + shard 1 (shard 2 & engram table skipped)
+        assert_eq!(c_skip, 2);
         assert_eq!(fs::read(&s1).unwrap(), s1_orig); // strictly read-only
 
         // 2. Ollama layout (1 valid GGUF blob + 1 non-GGUF blob ignored)

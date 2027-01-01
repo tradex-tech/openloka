@@ -45,6 +45,8 @@ pub struct PlanOverrides {
     pub ctx_checkpoints: Option<u32>,
     #[serde(default)]
     pub cache_ram_mib: Option<i32>,
+    #[serde(default)]
+    pub ple_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,6 +130,8 @@ pub struct LaunchPlan {
     pub ctx_checkpoints: Option<u32>,
     #[serde(default)]
     pub cache_ram_mib: Option<i32>,
+    #[serde(default)]
+    pub ple_path: Option<String>,
     pub cli_args: Vec<String>,
 }
 

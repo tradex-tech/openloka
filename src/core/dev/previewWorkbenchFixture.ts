@@ -292,6 +292,7 @@ export function applyChatWorkbenchPreview(state: string): boolean {
         noWarmup: false,
         ctxCheckpoints: 4,
         cacheRamMib: 512,
+        plePath: null,
         cliArgs: [],
       },
       lastError: null,

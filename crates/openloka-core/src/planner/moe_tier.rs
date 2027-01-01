@@ -326,6 +326,7 @@ mod tests {
             no_warmup: true,
             ctx_checkpoints: Some(2),
             cache_ram_mib: Some(0),
+            ple_path: None,
             cli_args: Vec::new(),
         };
 

@@ -123,7 +123,7 @@ pub(crate) async fn verify_commit_preflight(
 }
 
 /// Auto-pairs a sibling `mmproj*.gguf` vision projector when launching a multimodal GGUF.
-pub(crate) fn auto_pair_sibling_mmproj(
+pub fn auto_pair_sibling_mmproj(
     model: &ModelRecord,
     hw: &HardwareSnapshot,
     plan: &mut LaunchPlan,
@@ -163,6 +163,125 @@ pub(crate) fn auto_pair_sibling_mmproj(
         mmproj = ?plan.mmproj_path,
         image_max_tokens = ?plan.image_max_tokens,
         "Auto-paired multimodal projector (mmproj)"
+    );
+}
+
+/// Auto-pairs a standalone Engram lookup-table GGUF (`--ple`) from `./`, `./engram/`, or `../engram/`
+/// when a sharded model is missing its table shard, when a backbone GGUF has no embedded lookup table
+/// alongside a matching family Engram file, or when a lighter Engram table saves >= 512 MiB on <= 32 GB laptops.
+pub fn auto_pair_sibling_engram(
+    model: &ModelRecord,
+    meta: &GgufMetadata,
+    hw: &HardwareSnapshot,
+    plan: &mut LaunchPlan,
+) {
+    if plan.ple_path.is_some() {
+        return;
+    }
+    let model_path = Path::new(&model.path);
+    let Some(parent_dir) = model_path.parent() else {
+        return;
+    };
+
+    let shard_files = crate::hub::downloader::expand_shard_filenames(&model.path);
+    let has_missing_shard = shard_files
+        .iter()
+        .skip(1)
+        .any(|sf| !Path::new(sf).exists());
+
+    // Only scan for Engram companions if the model either uses per-layer lookup tables,
+    // is missing a shard, or an `engram` directory / sibling exists nearby.
+    let mut search_dirs = vec![parent_dir.to_path_buf(), parent_dir.join("engram")];
+    if let Some(grandparent) = parent_dir.parent() {
+        search_dirs.push(grandparent.join("engram"));
+    }
+
+    let mut candidates = Vec::new();
+    for dir in search_dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            let p_str = p.to_string_lossy().into_owned();
+            let Some(precision) = openloka_core::engram::extract_engram_precision(&p_str) else {
+                continue;
+            };
+            let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if !candidates.iter().any(|c: &openloka_core::EngramCandidate| c.path == p_str) {
+                candidates.push(openloka_core::EngramCandidate {
+                    path: p_str,
+                    precision,
+                    size_bytes,
+                });
+            }
+        }
+    }
+    if candidates.is_empty() {
+        return;
+    }
+
+    // Require explicit evidence that this model actually uses Engram tables if `per_layer_embd_bytes == 0`
+    // and no shard is missing: only attach to `per_layer_embd_bytes == 0` when `has_missing_shard`
+    // or when the model architecture is a hybrid/Engram family with an exact family-token match.
+    let model_fname = model_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&model.path);
+    let Some(best) = openloka_core::engram::match_best_engram_candidate(
+        model_fname,
+        &candidates,
+        hw.total_ram_bytes,
+        hw.free_ram_bytes,
+    ) else {
+        return;
+    };
+
+    if meta.per_layer_embd_bytes == 0 && !has_missing_shard && meta.shard_count <= 1 {
+        // Avoid attaching an Engram table to an unrelated single-file model that never needed one
+        // unless its architecture explicitly supports per-layer lookup tables (e.g. qwen4*/gemma*).
+        let arch = meta.architecture.to_ascii_lowercase();
+        if !arch.starts_with("qwen4") && !arch.contains("engram") {
+            return;
+        }
+    }
+
+    if !openloka_core::engram::should_attach_engram_table(
+        has_missing_shard,
+        meta.per_layer_embd_bytes,
+        &best,
+        hw.total_ram_bytes,
+    ) {
+        return;
+    }
+
+    plan.ple_path = Some(best.path);
+    if plan.lazy_mode.is_none() {
+        plan.lazy_mode = Some("on".to_string());
+    }
+    if plan
+        .lazy_mode
+        .as_deref()
+        .is_some_and(|m| !m.eq_ignore_ascii_case("off") && !m.eq_ignore_ascii_case("none"))
+    {
+        plan.load_mode = Some("mmap".to_string());
+        if !plan
+            .tensor_overrides
+            .iter()
+            .any(|o| o.contains("per_layer_token_embd"))
+        {
+            plan.tensor_overrides
+                .push("per_layer_token_embd=CPU".to_string());
+        }
+    }
+    tracing::info!(
+        model = %model.display_name,
+        ple = ?plan.ple_path,
+        precision = %best.precision,
+        "Auto-paired standalone Engram lookup table (--ple)"
     );
 }
 

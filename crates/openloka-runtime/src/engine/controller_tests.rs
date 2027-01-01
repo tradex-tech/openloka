@@ -96,6 +96,129 @@ fn detect_non_standalone_model_blocks_drafters_and_mtp_heads() {
     );
 }
 
+#[test]
+fn auto_pair_sibling_engram_attaches_ple_and_lazy_offload_when_table_shard_missing() {
+    use crate::engine::controller::auto_pair_sibling_engram;
+    use openloka_core::planner::{build_llama_cli_args, compute_launch_plan, GIB};
+    use openloka_core::{
+        BackendKind, GgufMetadata, HardwareSnapshot, ModelRecord, ModelSourceType,
+        QuantQualityTier,
+    };
+
+    let tmp = std::env::temp_dir().join(format!(
+        "openloka_ple_pair_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let quant_dir = tmp.join("UD-Q3_K_XL");
+    let engram_dir = tmp.join("engram");
+    std::fs::create_dir_all(&quant_dir).unwrap();
+    std::fs::create_dir_all(&engram_dir).unwrap();
+
+    // Only shard 1 exists on disk; shard 2 is absent because user downloaded compact Q2_K Engram table.
+    let shard1 = quant_dir.join("Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf");
+    let ple_q2 = engram_dir.join("Qwen4-35B-A3B-engram-Q2_K.gguf");
+    std::fs::write(&shard1, b"stub-shard-1").unwrap();
+    std::fs::write(&ple_q2, b"stub-engram-q2").unwrap();
+
+    let meta = GgufMetadata {
+        file_path: shard1.to_string_lossy().into_owned(),
+        general_name: Some("Qwen4-35B-A3B".to_string()),
+        architecture: "qwen4exp".to_string(),
+        file_type: Some(15),
+        quant_label: "UD-Q3_K_XL".to_string(),
+        quant_quality_tier: QuantQualityTier::DynamicImatrix,
+        gguf_version: 3,
+        tensor_count: 911,
+        metadata_kv_count: 68,
+        block_count: 40,
+        context_length: 262144,
+        embedding_length: 2048,
+        head_count: Some(16),
+        head_count_kv: Some(2),
+        key_length: Some(256),
+        value_length: Some(256),
+        expert_count: Some(256),
+        expert_used_count: Some(8),
+        is_moe: true,
+        total_file_bytes: 18 * GIB,
+        shard_count: 2,
+        non_expert_bytes: 2 * GIB,
+        expert_bytes_total: 16 * GIB,
+        embedding_and_output_bytes: 800_000_000,
+        per_layer_expert_bytes: (16 * GIB) / 40,
+        per_layer_total_bytes: (17 * GIB) / 40,
+        tokenizer_model: None,
+        vocab_size: Some(248320),
+        metadata_schema_version: openloka_core::GGUF_METADATA_SCHEMA_VERSION,
+        per_layer_embd_bytes: 0,
+        kv_attention_layers: Some(10),
+        sliding_window: None,
+        nextn_predict_layers: None,
+        general_type: Some("model".to_string()),
+        sampling_defaults: None,
+    };
+    let model = ModelRecord {
+        id: "ple-test".to_string(),
+        display_name: "Qwen4-35B-A3B".to_string(),
+        path: shard1.to_string_lossy().into_owned(),
+        source_type: ModelSourceType::Custom,
+        directory_id: None,
+        architecture: Some("qwen4exp".to_string()),
+        quant_label: Some("UD-Q3_K_XL".to_string()),
+        quant_quality_tier: QuantQualityTier::DynamicImatrix,
+        file_size_bytes: 18 * GIB,
+        shard_count: 2,
+        is_moe: true,
+        block_count: Some(40),
+        expert_count: Some(256),
+        max_context_len: Some(262144),
+        metadata: Some(meta.clone()),
+        last_used_at: None,
+        created_at: 0,
+        trust_tier: None,
+        sha256_verified: false,
+        template_audit_status: None,
+        force_safe_template: false,
+        traits: Vec::new(),
+    };
+    let hw = HardwareSnapshot {
+        os: "Windows 11".to_string(),
+        arch: "x86_64".to_string(),
+        cpu_brand: "Test CPU".to_string(),
+        physical_cores: 8,
+        p_core_count: 4,
+        logical_cores: 16,
+        total_ram_bytes: 24 * GIB,
+        free_ram_bytes: 16 * GIB,
+        gpus: Vec::new(),
+        selected_gpu_index: None,
+        available_backends: vec![BackendKind::Cpu],
+        recommended_backend: BackendKind::Cpu,
+        captured_at_ms: 0,
+        commit_total_bytes: None,
+        commit_available_bytes: None,
+    };
+
+    let mut plan = compute_launch_plan(&hw, &meta, None);
+    auto_pair_sibling_engram(&model, &meta, &hw, &mut plan);
+    plan.cli_args = build_llama_cli_args(&plan, &model.path, "127.0.0.1", 11436);
+
+    let expected_ple = ple_q2.to_string_lossy().into_owned();
+    assert_eq!(plan.ple_path.as_deref(), Some(expected_ple.as_str()));
+    assert_eq!(plan.lazy_mode.as_deref(), Some("on"));
+    assert_eq!(plan.load_mode.as_deref(), Some("mmap"));
+    assert!(plan
+        .tensor_overrides
+        .iter()
+        .any(|o| o == "per_layer_token_embd=CPU"));
+    assert!(plan
+        .cli_args
+        .windows(2)
+        .any(|w| w[0] == "--ple" && w[1] == expected_ple));
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[tokio::test]
 #[ignore = "Real-hardware UMA Full-GPU Direct Gemma-4-26B-A4B benchmark via RuntimeController"]
 async fn real_uma_gemma4_26b_direct_launch_and_throughput_verify() {

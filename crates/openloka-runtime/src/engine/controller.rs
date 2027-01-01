@@ -16,12 +16,12 @@ pub use crate::engine::controller_guards::{InFlightGuard, StudioHeavySlotGuard};
 use crate::engine::controller_guards::{build_model_started_audit, emit_status, idle_status};
 use crate::engine::ioring_moe::is_ioring_sidecar_binary;
 pub use crate::engine::lifecycle::{
-    apply_saved_calibration, detect_non_standalone_model, ensure_fresh_model_metadata,
-    resolve_auto_overrides, resolve_auto_overrides_for_hw, resolve_auto_overrides_with_hw_fp,
+    apply_saved_calibration, auto_pair_sibling_engram, auto_pair_sibling_mmproj,
+    detect_non_standalone_model, ensure_fresh_model_metadata, resolve_auto_overrides,
+    resolve_auto_overrides_for_hw, resolve_auto_overrides_with_hw_fp,
 };
 use crate::engine::lifecycle::{
-    auto_pair_sibling_mmproj, is_non_standalone_general_type, select_llama_binary_for_launch,
-    verify_commit_preflight,
+    is_non_standalone_general_type, select_llama_binary_for_launch, verify_commit_preflight,
 };
 use crate::engine::llamacpp::start_with_oom_fallback;
 use crate::engine::{ActiveProcessSlot, EngineRegistry};
@@ -233,6 +233,7 @@ impl RuntimeController {
         }
         let mut plan = compute_launch_plan(hw, &meta, overrides);
         auto_pair_sibling_mmproj(model, hw, &mut plan);
+        auto_pair_sibling_engram(model, &meta, hw, &mut plan);
 
         let slot_dir = crate::store::resolve_slot_cache_dir();
         if std::fs::create_dir_all(&slot_dir).is_ok() {

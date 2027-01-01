@@ -97,6 +97,15 @@ pub fn build_llama_cli_args(
         args.push("--lazy-mode".to_string());
         args.push(lzm.to_string());
     }
+    if let Some(ple) = plan
+        .ple_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--ple".to_string());
+        args.push(ple.to_string());
+    }
     if let Some(mmproj) = plan
         .mmproj_path
         .as_deref()

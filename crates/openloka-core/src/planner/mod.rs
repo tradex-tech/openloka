@@ -100,16 +100,21 @@ pub fn compute_launch_plan(
     } else {
         0
     });
+    let ple_path = overrides
+        .and_then(|o| o.ple_path.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let prelim_need = meta.total_file_bytes.saturating_add(COMPUTE_BUFFER_OVERHEAD);
     let auto_lazy_per_layer_embd =
-        meta.per_layer_embd_bytes > 0 && prelim_need > effective_gpu_ceiling;
+        ple_path.is_some() || (meta.per_layer_embd_bytes > 0 && prelim_need > effective_gpu_ceiling);
     let lazy_mode = overrides
         .and_then(|o| o.lazy_mode.as_deref())
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or_else(|| auto_lazy_per_layer_embd.then(|| "on".to_string()));
-    let lazy_embd_offloaded = meta.per_layer_embd_bytes > 0
+    let lazy_embd_offloaded = (meta.per_layer_embd_bytes > 0 || ple_path.is_some())
         && lazy_mode
             .as_deref()
             .is_some_and(|m| !m.eq_ignore_ascii_case("off") && !m.eq_ignore_ascii_case("none"));
@@ -392,6 +397,7 @@ pub fn compute_launch_plan(
         no_warmup: memory_tier_mode == crate::MemoryTierMode::NvmeStretchMoE,
         ctx_checkpoints,
         cache_ram_mib,
+        ple_path,
         cli_args: Vec::new(),
     };
     plan.cli_args = build_llama_cli_args(&plan, &meta.file_path, "127.0.0.1", DEFAULT_INTERNAL_PORT);

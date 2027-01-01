@@ -24,6 +24,7 @@ pub struct LlamaCliCapabilities {
     pub no_warmup: bool,
     pub ctx_checkpoints: bool,
     pub cache_ram: bool,
+    pub ple: bool,
 }
 
 impl LlamaCliCapabilities {
@@ -47,6 +48,7 @@ impl LlamaCliCapabilities {
             no_warmup: true,
             ctx_checkpoints: true,
             cache_ram: true,
+            ple: true,
         }
     }
 }
@@ -110,6 +112,7 @@ pub fn parse_llama_help_capabilities(help: &str) -> LlamaCliCapabilities {
         no_warmup: lower.contains("--no-warmup"),
         ctx_checkpoints: lower.contains("--ctx-checkpoints"),
         cache_ram: lower.contains("--cache-ram"),
+        ple: lower.contains("--ple") || lower.contains("--shard"),
     }
 }
 
@@ -186,6 +189,10 @@ pub fn apply_llama_capabilities(
     if !caps.cache_ram && plan.cache_ram_mib.is_some() {
         plan.cache_ram_mib = None;
         gated.push("--cache-ram");
+    }
+    if !caps.ple && plan.ple_path.is_some() {
+        plan.ple_path = None;
+        gated.push("--ple");
     }
     if !caps.speculative && plan.draft_model_path.is_some() {
         plan.draft_model_path = None;
@@ -305,6 +312,7 @@ mod tests {
             --no-warmup
             -ctxcp, --ctx-checkpoints N
             -cram, --cache-ram MIB
+            --ple, --shard FNAME
         ";
         assert_eq!(parse_llama_help_capabilities(help), LlamaCliCapabilities::all_enabled());
     }
@@ -326,6 +334,7 @@ mod tests {
         assert!(!caps.no_warmup);
         assert!(!caps.ctx_checkpoints);
         assert!(!caps.cache_ram);
+        assert!(!caps.ple);
     }
 
     #[test]
@@ -354,6 +363,7 @@ mod tests {
         plan.no_warmup = true;
         plan.ctx_checkpoints = Some(4);
         plan.cache_ram_mib = Some(512);
+        plan.ple_path = Some("engram.gguf".to_string());
         plan.tensor_overrides = vec!["blk\\.0\\.ffn=CPU".to_string()];
         plan.moe_cache_mib = Some(512);
         plan.draft_model_path = Some("draft.gguf".to_string());
@@ -372,12 +382,14 @@ mod tests {
         assert!(gated.contains(&"--no-warmup"));
         assert!(gated.contains(&"--ctx-checkpoints"));
         assert!(gated.contains(&"--cache-ram"));
+        assert!(gated.contains(&"--ple"));
         assert!(gated.contains(&"--spec-type"));
         assert_eq!(plan.cache_reuse, 0);
         assert!(!plan.swa_full);
         assert!(!plan.no_warmup);
         assert!(plan.ctx_checkpoints.is_none());
         assert!(plan.cache_ram_mib.is_none());
+        assert!(plan.ple_path.is_none());
         assert!(plan.lazy_mode.is_none());
         assert!(plan.mmproj_path.is_none());
         assert!(plan.image_max_tokens.is_none());
