@@ -3,4 +3,4 @@ import type { MirrorId } from "./MirrorId";
 import type { StudioHardwareFit } from "./StudioHardwareFit";
 import type { StudioModelRole } from "./StudioModelRole";
 
-export type StudioRemoteModelResult = { repoId: string, filename: string, sizeBytes: bigint, quantLabel: string | null, downloads: bigint, mirror: MirrorId, family: string, role: StudioModelRole, fit: StudioHardwareFit, isBestForHardware: boolean, autoPairMode: string, missingCompanionBytes: bigint, companionCount: number, };
+export type StudioRemoteModelResult = { repoId: string, filename: string, sizeBytes: bigint, quantLabel: string | null, downloads: bigint, mirror: MirrorId, family: string, role: StudioModelRole, fit: StudioHardwareFit, isBestForHardware: boolean, autoPairMode: string, missingCompanionBytes: bigint, companionCount: number, repoUpdatedAtMs: number | null, updatedAtMs: number | null, updateSummary: string | null, isLatestUpdate: boolean, };

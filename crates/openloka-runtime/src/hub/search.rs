@@ -4,11 +4,15 @@ use futures_util::stream::{self, StreamExt};
 use openloka_core::fit::{estimate_remote_fit, pick_best_quant_for_repo};
 use openloka_core::quant::extract_quant_label;
 use openloka_core::{
-    AppError, ExperienceRating, HardwareSnapshot, MirrorId, QuantQualityTier, RemoteModelResult,
+    compute_latest_batch_flags, normalize_commit_summary, normalize_unix_timestamp_ms,
+    parse_iso8601_to_unix_ms, AppError, ExperienceRating, HardwareSnapshot, MirrorId,
+    QuantQualityTier, RemoteModelResult, RemoteSortBy,
 };
 use serde::Deserialize;
 
 use crate::hub::{encode_path_segment, mirror_base_url, parse_shard_info};
+
+const MAX_REPO_TREE_PAGES: usize = 5;
 
 #[derive(Debug, Clone)]
 pub struct SearchOptions {
@@ -17,23 +21,53 @@ pub struct SearchOptions {
     pub limit: usize,
     pub only_fitting: bool,
     pub hide_degraded: bool,
+    pub sort_by: RemoteSortBy,
     pub hf_token: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchedRepo {
+    pub repo_id: String,
+    pub downloads: u64,
+    pub updated_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RawRepoFile {
     pub filename: String,
     pub size_bytes: u64,
+    pub updated_at_ms: Option<i64>,
+    pub update_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedRepoFile {
+    pub filename: String,
+    pub size_bytes: u64,
+    pub shard_count: u32,
+    pub updated_at_ms: Option<i64>,
+    pub update_summary: Option<String>,
 }
 
 /// Builds the search API URL for the selected mirror.
 /// NEVER includes any hardware specs in outbound requests.
-pub fn build_search_url(mirror: MirrorId, query: &str, limit: usize) -> String {
+pub fn build_search_url(
+    mirror: MirrorId,
+    query: &str,
+    limit: usize,
+    sort_by: RemoteSortBy,
+) -> String {
     let q = encode_path_segment(query.trim());
     let base = mirror_base_url(mirror);
     match mirror {
         MirrorId::HuggingFace | MirrorId::HfMirror => {
-            format!("{base}/api/models?search={q}&filter=gguf&sort=downloads&direction=-1&limit={limit}")
+            let sort_param = match sort_by {
+                RemoteSortBy::Recent => "lastModified",
+                RemoteSortBy::BestFit | RemoteSortBy::Downloads => "downloads",
+            };
+            format!(
+                "{base}/api/models?search={q}&filter=gguf&sort={sort_param}&direction=-1&limit={limit}&full=true"
+            )
         }
         MirrorId::ModelScope => format!("{base}/api/v1/dolphin/models"),
     }
@@ -41,11 +75,19 @@ pub fn build_search_url(mirror: MirrorId, query: &str, limit: usize) -> String {
 
 /// Builds the JSON request body for ModelScope's Dolphin search endpoint (`PUT /api/v1/dolphin/models`).
 /// NEVER includes any hardware specs.
-pub fn build_modelscope_search_body(query: &str, limit: usize) -> serde_json::Value {
+pub fn build_modelscope_search_body(
+    query: &str,
+    limit: usize,
+    sort_by: RemoteSortBy,
+) -> serde_json::Value {
+    let ms_sort = match sort_by {
+        RemoteSortBy::Recent => "GmtModified",
+        RemoteSortBy::BestFit | RemoteSortBy::Downloads => "Default",
+    };
     serde_json::json!({
         "PageSize": limit,
         "PageNumber": 1,
-        "SortBy": "Default",
+        "SortBy": ms_sort,
         "Target": "",
         "Criterion": [{
             "category": "libraries",
@@ -56,17 +98,125 @@ pub fn build_modelscope_search_body(query: &str, limit: usize) -> serde_json::Va
     })
 }
 
-/// Builds the per-repo file listing API URL for the selected mirror.
+/// Builds the per-repo file listing API URL for the selected mirror, requesting per-file
+/// commit metadata (`expand=true`) where supported.
 pub fn build_repo_files_url(mirror: MirrorId, repo_id: &str) -> String {
     let base = mirror_base_url(mirror);
     match mirror {
         MirrorId::HuggingFace | MirrorId::HfMirror => {
-            format!("{base}/api/models/{repo_id}/tree/main?recursive=true")
+            format!("{base}/api/models/{repo_id}/tree/main?recursive=true&expand=true&limit=100")
         }
         MirrorId::ModelScope => {
             format!("{base}/api/v1/models/{repo_id}/repo/files?Revision=master&Recursive=True")
         }
     }
+}
+
+fn build_repo_files_unexpanded_url(mirror: MirrorId, repo_id: &str) -> String {
+    let base = mirror_base_url(mirror);
+    format!("{base}/api/models/{repo_id}/tree/main?recursive=true")
+}
+
+/// Extracts and mirror-normalizes a `rel="next"` pagination URL from an HTTP `Link` header.
+/// Guarantees the returned URL stays pinned to `mirror_base_url(mirror)` (rewriting upstream
+/// `https://huggingface.co` links when browsing through `hf-mirror.com`).
+pub fn extract_next_page_url(link_header: &str, mirror: MirrorId) -> Option<String> {
+    let expected_base = mirror_base_url(mirror);
+    for part in link_header.split(',') {
+        let segments: Vec<&str> = part.split(';').map(str::trim).collect();
+        let is_next = segments
+            .iter()
+            .skip(1)
+            .any(|s| s.eq_ignore_ascii_case("rel=\"next\"") || s.eq_ignore_ascii_case("rel=next"));
+        if !is_next {
+            continue;
+        }
+        let raw_url = segments
+            .first()?
+            .strip_prefix('<')?
+            .strip_suffix('>')?
+            .trim();
+        let normalized = if mirror == MirrorId::HfMirror {
+            if let Some(rest) = raw_url.strip_prefix("https://huggingface.co") {
+                format!("{expected_base}{rest}")
+            } else {
+                raw_url.to_string()
+            }
+        } else {
+            raw_url.to_string()
+        };
+        if normalized.starts_with(expected_base) {
+            return Some(normalized);
+        }
+    }
+    None
+}
+
+/// Fetches all tree listing pages (up to [`MAX_REPO_TREE_PAGES`]) for a repository,
+/// gracefully falling back to unexpanded `/tree/main?recursive=true` if a mirror proxy
+/// rejects `expand=true` with HTTP 400.
+pub async fn fetch_repo_files_pages(
+    client: &reqwest::Client,
+    mirror: MirrorId,
+    repo_id: &str,
+    token: Option<&str>,
+) -> Result<Vec<String>, AppError> {
+    let mut pages = Vec::new();
+    let mut next_url = Some(build_repo_files_url(mirror, repo_id));
+    let mut page_idx = 0usize;
+
+    while let Some(url) = next_url.take() {
+        if page_idx >= MAX_REPO_TREE_PAGES {
+            break;
+        }
+        let mut req = client.get(&url);
+        if let Some(tok) = token {
+            req = req.bearer_auth(tok);
+        }
+        let mut resp = req
+            .send()
+            .await
+            .map_err(|e| AppError::Network(format!("Repo files request failed: {e}")))?;
+
+        if page_idx == 0
+            && resp.status() == reqwest::StatusCode::BAD_REQUEST
+            && matches!(mirror, MirrorId::HuggingFace | MirrorId::HfMirror)
+        {
+            let fallback_url = build_repo_files_unexpanded_url(mirror, repo_id);
+            let mut fb_req = client.get(&fallback_url);
+            if let Some(tok) = token {
+                fb_req = fb_req.bearer_auth(tok);
+            }
+            resp = fb_req
+                .send()
+                .await
+                .map_err(|e| AppError::Network(format!("Repo files fallback failed: {e}")))?;
+        }
+
+        if !resp.status().is_success() {
+            return Err(AppError::Network(format!(
+                "Repo files returned HTTP {}",
+                resp.status()
+            )));
+        }
+
+        if matches!(mirror, MirrorId::HuggingFace | MirrorId::HfMirror) {
+            next_url = resp
+                .headers()
+                .get(reqwest::header::LINK)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|h| extract_next_page_url(h, mirror));
+        }
+
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| AppError::Network(e.to_string()))?;
+        pages.push(body);
+        page_idx += 1;
+    }
+
+    Ok(pages)
 }
 
 fn contains_token_any(text: &str, tokens: &[&str]) -> bool {
@@ -193,12 +343,24 @@ struct HfModelEntry {
     id: String,
     #[serde(default)]
     downloads: u64,
+    #[serde(rename = "lastModified", default)]
+    last_modified: Option<String>,
+    #[serde(rename = "createdAt", default)]
+    created_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct HfLfsInfo {
     #[serde(default)]
     oid: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct HfLastCommit {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    date: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -210,6 +372,8 @@ struct HfTreeEntry {
     size: u64,
     #[serde(default)]
     lfs: Option<HfLfsInfo>,
+    #[serde(rename = "lastCommit", default)]
+    last_commit: Option<HfLastCommit>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -240,6 +404,10 @@ struct ModelScopeModel {
     name: String,
     #[serde(rename = "Downloads", default)]
     downloads: u64,
+    #[serde(rename = "LastUpdatedTime", default)]
+    last_updated_time: Option<i64>,
+    #[serde(rename = "CreatedTime", default)]
+    created_time: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -262,15 +430,36 @@ struct ModelScopeFile {
     size: u64,
     #[serde(rename = "Type", default)]
     kind: String,
+    #[serde(rename = "CommittedDate", default)]
+    committed_date: Option<i64>,
+    #[serde(rename = "CommitMessage", default)]
+    commit_message: Option<String>,
 }
 
-/// Parses search results JSON for any supported mirror into `(repo_id, downloads)`.
-pub fn parse_search_repos_json(mirror: MirrorId, json_str: &str) -> Result<Vec<(String, u64)>, AppError> {
+/// Parses search results JSON for any supported mirror into [`SearchedRepo`] entries.
+pub fn parse_search_repos_json(
+    mirror: MirrorId,
+    json_str: &str,
+) -> Result<Vec<SearchedRepo>, AppError> {
     match mirror {
         MirrorId::HuggingFace | MirrorId::HfMirror => {
             let entries: Vec<HfModelEntry> = serde_json::from_str(json_str)
                 .map_err(|e| AppError::Network(format!("Failed parsing HF search JSON: {e}")))?;
-            Ok(entries.into_iter().map(|e| (e.id, e.downloads)).collect())
+            Ok(entries
+                .into_iter()
+                .map(|e| {
+                    let updated_at_ms = e
+                        .last_modified
+                        .as_deref()
+                        .and_then(parse_iso8601_to_unix_ms)
+                        .or_else(|| e.created_at.as_deref().and_then(parse_iso8601_to_unix_ms));
+                    SearchedRepo {
+                        repo_id: e.id,
+                        downloads: e.downloads,
+                        updated_at_ms,
+                    }
+                })
+                .collect())
         }
         MirrorId::ModelScope => {
             let resp: ModelScopeSearchResp = serde_json::from_str(json_str).map_err(|e| {
@@ -283,24 +472,52 @@ pub fn parse_search_repos_json(mirror: MirrorId, json_str: &str) -> Result<Vec<(
             Ok(models
                 .into_iter()
                 .filter(|m| !m.path.is_empty() && !m.name.is_empty())
-                .map(|m| (format!("{}/{}", m.path, m.name), m.downloads))
+                .map(|m| {
+                    let updated_at_ms = m
+                        .last_updated_time
+                        .and_then(normalize_unix_timestamp_ms)
+                        .or_else(|| m.created_time.and_then(normalize_unix_timestamp_ms));
+                    SearchedRepo {
+                        repo_id: format!("{}/{}", m.path, m.name),
+                        downloads: m.downloads,
+                        updated_at_ms,
+                    }
+                })
                 .collect())
         }
     }
 }
 
-/// Parses repo file list JSON into `.gguf` raw file entries.
-pub fn parse_repo_files_json(mirror: MirrorId, json_str: &str) -> Result<Vec<RawRepoFile>, AppError> {
+/// Parses all non-directory files from a single repo tree page JSON, normalizing timestamps
+/// and release/commit summaries across HuggingFace, `hf-mirror`, and ModelScope.
+pub fn parse_all_repo_files_json(
+    mirror: MirrorId,
+    json_str: &str,
+) -> Result<Vec<RawRepoFile>, AppError> {
     match mirror {
         MirrorId::HuggingFace | MirrorId::HfMirror => {
             let entries: Vec<HfTreeEntry> = serde_json::from_str(json_str)
                 .map_err(|e| AppError::Network(format!("Failed parsing HF tree JSON: {e}")))?;
             Ok(entries
                 .into_iter()
-                .filter(|e| e.kind == "file" && is_selectable_gguf(&e.path))
-                .map(|e| RawRepoFile {
-                    filename: e.path,
-                    size_bytes: e.size,
+                .filter(|e| e.kind == "file")
+                .map(|e| {
+                    let updated_at_ms = e
+                        .last_commit
+                        .as_ref()
+                        .and_then(|c| c.date.as_deref())
+                        .and_then(parse_iso8601_to_unix_ms);
+                    let update_summary = e
+                        .last_commit
+                        .as_ref()
+                        .and_then(|c| c.title.as_deref())
+                        .and_then(normalize_commit_summary);
+                    RawRepoFile {
+                        filename: e.path,
+                        size_bytes: e.size,
+                        updated_at_ms,
+                        update_summary,
+                    }
                 })
                 .collect())
         }
@@ -311,22 +528,42 @@ pub fn parse_repo_files_json(mirror: MirrorId, json_str: &str) -> Result<Vec<Raw
             let files = resp.data.map(|d| d.files).unwrap_or_default();
             Ok(files
                 .into_iter()
-                .filter(|f| f.kind != "tree" && is_selectable_gguf(&f.path))
+                .filter(|f| f.kind != "tree")
                 .map(|f| RawRepoFile {
                     filename: f.path,
                     size_bytes: f.size,
+                    updated_at_ms: f.committed_date.and_then(normalize_unix_timestamp_ms),
+                    update_summary: f.commit_message.as_deref().and_then(normalize_commit_summary),
                 })
                 .collect())
         }
     }
 }
 
+/// Parses repo file list JSON into selectable standalone LLM `.gguf` raw file entries.
+pub fn parse_repo_files_json(mirror: MirrorId, json_str: &str) -> Result<Vec<RawRepoFile>, AppError> {
+    Ok(parse_all_repo_files_json(mirror, json_str)?
+        .into_iter()
+        .filter(|f| is_selectable_gguf(&f.filename))
+        .collect())
+}
+
 const MIN_STANDALONE_LLM_GGUF_BYTES: u64 = 50 * 1024 * 1024; // 50 MiB
 
-/// Groups multi-shard GGUF files (`*-00001-of-0000N.gguf`) by prefix, summing byte sizes.
+struct ShardGroupAcc {
+    first_name: Option<String>,
+    total_bytes: u64,
+    shard_count: u32,
+    found_count: u32,
+    updated_at_ms: Option<i64>,
+    update_summary: Option<String>,
+}
+
+/// Groups multi-shard GGUF files (`*-00001-of-0000N.gguf`) by prefix, summing byte sizes
+/// and propagating the latest commit timestamp/summary across shards.
 /// Drops incomplete shard sets where fewer than `N` shards are present.
-pub fn group_sharded_files(files: Vec<RawRepoFile>) -> Vec<(String, u64, u32)> {
-    let mut grouped: BTreeMap<String, (Option<String>, u64, u32, u32)> = BTreeMap::new();
+pub fn group_sharded_files(files: Vec<RawRepoFile>) -> Vec<GroupedRepoFile> {
+    let mut grouped: BTreeMap<String, ShardGroupAcc> = BTreeMap::new();
     let mut singles = Vec::new();
 
     for f in files {
@@ -336,22 +573,60 @@ pub fn group_sharded_files(files: Vec<RawRepoFile>) -> Vec<(String, u64, u32)> {
         if let Some((prefix, idx, total)) = parse_shard_info(&f.filename) {
             let entry = grouped
                 .entry(prefix.to_string())
-                .or_insert_with(|| (None, 0, total, 0));
-            entry.1 = entry.1.saturating_add(f.size_bytes);
-            entry.2 = entry.2.max(total);
-            entry.3 = entry.3.saturating_add(1);
-            if idx == 1 || entry.0.is_none() {
-                entry.0 = Some(f.filename);
+                .or_insert_with(|| ShardGroupAcc {
+                    first_name: None,
+                    total_bytes: 0,
+                    shard_count: total,
+                    found_count: 0,
+                    updated_at_ms: None,
+                    update_summary: None,
+                });
+            entry.total_bytes = entry.total_bytes.saturating_add(f.size_bytes);
+            entry.shard_count = entry.shard_count.max(total);
+            entry.found_count = entry.found_count.saturating_add(1);
+            if idx == 1 || entry.first_name.is_none() {
+                entry.first_name = Some(f.filename);
+            }
+            match (entry.updated_at_ms, f.updated_at_ms) {
+                (None, Some(ts)) => {
+                    entry.updated_at_ms = Some(ts);
+                    if f.update_summary.is_some() {
+                        entry.update_summary = f.update_summary;
+                    }
+                }
+                (Some(cur), Some(ts)) if ts > cur => {
+                    entry.updated_at_ms = Some(ts);
+                    if f.update_summary.is_some() {
+                        entry.update_summary = f.update_summary;
+                    }
+                }
+                _ => {
+                    if entry.update_summary.is_none() && f.update_summary.is_some() {
+                        entry.update_summary = f.update_summary;
+                    }
+                }
             }
         } else {
-            singles.push((f.filename, f.size_bytes, 1));
+            singles.push(GroupedRepoFile {
+                filename: f.filename,
+                size_bytes: f.size_bytes,
+                shard_count: 1,
+                updated_at_ms: f.updated_at_ms,
+                update_summary: f.update_summary,
+            });
         }
     }
 
-    for (_, (first_name, total_bytes, shard_count, found_count)) in grouped {
-        if found_count >= shard_count {
-            if let Some(name) = first_name {
-                singles.push((name, total_bytes, shard_count));
+    for (_, acc) in grouped {
+        if acc.found_count >= acc.shard_count {
+            if let Some(name) = acc.first_name {
+                singles.push(GroupedRepoFile {
+                    filename: name,
+                    size_bytes: acc.total_bytes,
+                    shard_count: acc.shard_count,
+                    updated_at_ms: acc.updated_at_ms,
+                    update_summary: acc.update_summary,
+                });
             }
         }
     }
@@ -428,7 +703,8 @@ pub fn build_scored_repo_results(
     )
 }
 
-/// Security-aware variant attaching official Git LFS SHA-256 and `SecurityAuditReport`.
+/// Security-aware variant attaching official Git LFS SHA-256, `SecurityAuditReport`,
+/// and repository/variant freshness metadata.
 #[allow(clippy::too_many_arguments)]
 pub fn build_scored_repo_results_with_security(
     hw: &HardwareSnapshot,
@@ -442,18 +718,62 @@ pub fn build_scored_repo_results_with_security(
     sha256_map: &std::collections::HashMap<String, String>,
     store: Option<&crate::store::Store>,
 ) -> Vec<RemoteModelResult> {
-    let grouped = group_sharded_files(raw_files);
+    build_scored_repo_results_full(
+        hw,
+        mirror,
+        repo_id,
+        downloads,
+        None,
+        raw_files,
+        only_fitting,
+        hide_degraded,
+        repo_file_risk,
+        sha256_map,
+        store,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_scored_repo_results_full(
+    hw: &HardwareSnapshot,
+    mirror: MirrorId,
+    repo_id: &str,
+    downloads: u64,
+    repo_updated_at_ms: Option<i64>,
+    raw_files: Vec<RawRepoFile>,
+    only_fitting: bool,
+    hide_degraded: bool,
+    repo_file_risk: openloka_core::security::RepoFileRisk,
+    sha256_map: &std::collections::HashMap<String, String>,
+    store: Option<&crate::store::Store>,
+) -> Vec<RemoteModelResult> {
+    let grouped: Vec<GroupedRepoFile> = group_sharded_files(raw_files)
+        .into_iter()
+        .filter(|g| {
+            g.size_bytes >= MIN_STANDALONE_LLM_GGUF_BYTES
+                && !is_likely_diffusion_model(repo_id, &g.filename)
+        })
+        .collect();
+
+    let max_variant_ts = grouped.iter().filter_map(|g| g.updated_at_ms).max();
+    let effective_repo_ts = match (repo_updated_at_ms, max_variant_ts) {
+        (Some(r), Some(v)) => Some(r.max(v)),
+        (Some(r), None) => Some(r),
+        (None, Some(v)) => Some(v),
+        (None, None) => None,
+    };
+
+    let variant_timestamps: Vec<Option<i64>> = grouped.iter().map(|g| g.updated_at_ms).collect();
+    let latest_flags = compute_latest_batch_flags(&variant_timestamps);
+
     let mut items: Vec<RemoteModelResult> = grouped
         .into_iter()
-        .filter(|(filename, size_bytes, _)| {
-            *size_bytes >= MIN_STANDALONE_LLM_GGUF_BYTES
-                && !is_likely_diffusion_model(repo_id, filename)
-        })
-        .map(|(filename, size_bytes, shard_count)| {
-            let fit = estimate_remote_fit(hw, &filename, size_bytes);
-            let quant_label = extract_quant_label(&filename, None);
-            let expected_sha256 = (shard_count <= 1)
-                .then(|| sha256_map.get(&filename).cloned())
+        .zip(latest_flags)
+        .map(|(g, is_latest_update)| {
+            let fit = estimate_remote_fit(hw, &g.filename, g.size_bytes);
+            let quant_label = extract_quant_label(&g.filename, None);
+            let expected_sha256 = (g.shard_count <= 1)
+                .then(|| sha256_map.get(&g.filename).cloned())
                 .flatten();
             let security = crate::hub::security::SecurityGate::evaluate_remote(
                 store,
@@ -462,12 +782,12 @@ pub fn build_scored_repo_results_with_security(
                 repo_file_risk,
                 expected_sha256.clone(),
             );
-            let traits = openloka_core::detect_model_traits(&[repo_id, &filename]);
+            let traits = openloka_core::detect_model_traits(&[repo_id, &g.filename]);
             RemoteModelResult {
                 repo_id: repo_id.to_string(),
-                filename,
-                size_bytes,
-                shard_count,
+                filename: g.filename,
+                size_bytes: g.size_bytes,
+                shard_count: g.shard_count,
                 quant_label,
                 quant_quality_tier: fit.quant_tier,
                 downloads,
@@ -477,6 +797,10 @@ pub fn build_scored_repo_results_with_security(
                 expected_sha256,
                 security: Some(security),
                 traits,
+                repo_updated_at_ms: effective_repo_ts,
+                updated_at_ms: g.updated_at_ms,
+                update_summary: g.update_summary,
+                is_latest_update,
             }
         })
         .collect();
@@ -502,6 +826,8 @@ pub fn build_scored_repo_results_with_security(
         b.is_best_for_hardware
             .cmp(&a.is_best_for_hardware)
             .then_with(|| b.fit.fit_score.cmp(&a.fit.fit_score))
+            .then_with(|| b.is_latest_update.cmp(&a.is_latest_update))
+            .then_with(|| b.updated_at_ms.unwrap_or(0).cmp(&a.updated_at_ms.unwrap_or(0)))
             .then_with(|| a.size_bytes.cmp(&b.size_bytes))
     });
     items
@@ -541,11 +867,11 @@ pub async fn search_remote_models_with_store(
         .filter(|_| matches!(opts.mirror, MirrorId::HuggingFace | MirrorId::HfMirror));
 
     let limit = opts.limit.clamp(1, 20);
-    let search_url = build_search_url(opts.mirror, &opts.query, limit);
+    let search_url = build_search_url(opts.mirror, &opts.query, limit, opts.sort_by);
     let search_req = if opts.mirror == MirrorId::ModelScope {
         client
             .put(&search_url)
-            .json(&build_modelscope_search_body(&opts.query, limit))
+            .json(&build_modelscope_search_body(&opts.query, limit, opts.sort_by))
     } else {
         let mut req = client.get(&search_url);
         if let Some(tok) = token {
@@ -567,45 +893,51 @@ pub async fn search_remote_models_with_store(
     let mirror = opts.mirror;
     let only_fitting = opts.only_fitting;
     let hide_degraded = opts.hide_degraded;
+    let sort_by = opts.sort_by;
     let token_owned = token.map(str::to_string);
     let store_owned = store.cloned();
 
     let per_repo: Vec<Vec<RemoteModelResult>> = stream::iter(
         repos
             .into_iter()
-            .filter(|(repo_id, _)| {
-                !is_likely_diffusion_model(repo_id, "") && !is_auxiliary_drafter_repo(repo_id)
+            .filter(|r| {
+                !is_likely_diffusion_model(&r.repo_id, "") && !is_auxiliary_drafter_repo(&r.repo_id)
             })
             .take(limit),
     )
-        .map(|(repo_id, downloads)| {
+        .map(|repo| {
             let client = client.clone();
             let token_owned = token_owned.clone();
             let store_owned = store_owned.clone();
             async move {
-                let files_url = build_repo_files_url(mirror, &repo_id);
-                let mut req = client.get(&files_url);
-                if let Some(ref tok) = token_owned {
-                    req = req.bearer_auth(tok);
+                let Ok(pages) = fetch_repo_files_pages(
+                    &client,
+                    mirror,
+                    &repo.repo_id,
+                    token_owned.as_deref(),
+                )
+                .await
+                else {
+                    return Vec::new();
+                };
+                let mut raw_files = Vec::new();
+                let mut repo_file_risk = openloka_core::security::RepoFileRisk::Clean;
+                let mut sha_map = std::collections::HashMap::new();
+                for page_body in &pages {
+                    let Ok(page_files) = parse_repo_files_json(mirror, page_body) else {
+                        return Vec::new();
+                    };
+                    raw_files.extend(page_files);
+                    let (page_risk, page_shas) = parse_repo_security_metadata(mirror, page_body);
+                    repo_file_risk = repo_file_risk.merge(page_risk);
+                    sha_map.extend(page_shas);
                 }
-                let Ok(resp) = req.send().await else {
-                    return Vec::new();
-                };
-                if !resp.status().is_success() {
-                    return Vec::new();
-                }
-                let Ok(files_body) = resp.text().await else {
-                    return Vec::new();
-                };
-                let Ok(raw_files) = parse_repo_files_json(mirror, &files_body) else {
-                    return Vec::new();
-                };
-                let (repo_file_risk, sha_map) = parse_repo_security_metadata(mirror, &files_body);
-                build_scored_repo_results_with_security(
+                build_scored_repo_results_full(
                     hw,
                     mirror,
-                    &repo_id,
-                    downloads,
+                    &repo.repo_id,
+                    repo.downloads,
+                    repo.updated_at_ms,
                     raw_files,
                     only_fitting,
                     hide_degraded,
@@ -621,11 +953,29 @@ pub async fn search_remote_models_with_store(
 
     let mut results: Vec<RemoteModelResult> = per_repo.into_iter().flatten().collect();
 
-    results.sort_by(|a, b| {
-        b.is_best_for_hardware
+    results.sort_by(|a, b| match sort_by {
+        RemoteSortBy::Recent => b
+            .repo_updated_at_ms
+            .unwrap_or(0)
+            .cmp(&a.repo_updated_at_ms.unwrap_or(0))
+            .then_with(|| b.is_best_for_hardware.cmp(&a.is_best_for_hardware))
+            .then_with(|| b.fit.fit_score.cmp(&a.fit.fit_score))
+            .then_with(|| b.downloads.cmp(&a.downloads)),
+        RemoteSortBy::Downloads => b
+            .downloads
+            .cmp(&a.downloads)
+            .then_with(|| b.is_best_for_hardware.cmp(&a.is_best_for_hardware))
+            .then_with(|| b.fit.fit_score.cmp(&a.fit.fit_score)),
+        RemoteSortBy::BestFit => b
+            .is_best_for_hardware
             .cmp(&a.is_best_for_hardware)
             .then_with(|| b.fit.fit_score.cmp(&a.fit.fit_score))
             .then_with(|| b.downloads.cmp(&a.downloads))
+            .then_with(|| {
+                b.repo_updated_at_ms
+                    .unwrap_or(0)
+                    .cmp(&a.repo_updated_at_ms.unwrap_or(0))
+            }),
     });
     Ok(results)
 }
@@ -667,15 +1017,22 @@ mod tests {
 
     #[test]
     fn builds_clean_urls_for_all_three_mirrors_without_hw_info() {
-        let hf = build_search_url(MirrorId::HuggingFace, "qwen 3", 10);
-        let hfm = build_search_url(MirrorId::HfMirror, "qwen 3", 10);
-        let ms = build_search_url(MirrorId::ModelScope, "qwen 3", 10);
+        let hf = build_search_url(MirrorId::HuggingFace, "qwen 3", 10, RemoteSortBy::BestFit);
+        let hf_recent =
+            build_search_url(MirrorId::HuggingFace, "qwen 4", 10, RemoteSortBy::Recent);
+        let hfm = build_search_url(MirrorId::HfMirror, "qwen 3", 10, RemoteSortBy::Downloads);
+        let ms = build_search_url(MirrorId::ModelScope, "qwen 3", 10, RemoteSortBy::BestFit);
 
         assert!(hf.starts_with("https://huggingface.co/api/models?"));
+        assert!(hf.contains("sort=downloads") && hf.contains("full=true"));
+        assert!(hf_recent.contains("sort=lastModified") && hf_recent.contains("full=true"));
         assert!(hfm.starts_with("https://hf-mirror.com/api/models?"));
         assert_eq!(ms, "https://modelscope.cn/api/v1/dolphin/models");
-        let ms_body = build_modelscope_search_body("qwen 3", 10).to_string();
-        for payload in [&hf, &hfm, &ms, &ms_body] {
+        let ms_body = build_modelscope_search_body("qwen 3", 10, RemoteSortBy::BestFit).to_string();
+        let ms_recent_body =
+            build_modelscope_search_body("qwen 4", 10, RemoteSortBy::Recent).to_string();
+        assert!(ms_recent_body.contains("\"SortBy\":\"GmtModified\""));
+        for payload in [&hf, &hf_recent, &hfm, &ms, &ms_body, &ms_recent_body] {
             assert!(!payload.contains("vram"));
             assert!(!payload.contains("ram"));
             assert!(!payload.contains("gpu"));
@@ -689,18 +1046,22 @@ mod tests {
             RawRepoFile {
                 filename: "Qwen3-14B-Q2_K.gguf".to_string(),
                 size_bytes: 5_500_000_000,
+                ..Default::default()
             },
             RawRepoFile {
                 filename: "Qwen3-14B-UD-Q4_K_M.gguf".to_string(),
                 size_bytes: 9_200_000_000,
+                ..Default::default()
             },
             RawRepoFile {
                 filename: "Qwen3-70B-Q4_K_M-00001-of-00002.gguf".to_string(),
                 size_bytes: 21_000_000_000,
+                ..Default::default()
             },
             RawRepoFile {
                 filename: "Qwen3-70B-Q4_K_M-00002-of-00002.gguf".to_string(),
                 size_bytes: 21_000_000_000,
+                ..Default::default()
             },
         ];
 
@@ -720,34 +1081,99 @@ mod tests {
     }
 
     #[test]
-    fn parses_hf_and_modelscope_json() {
+    fn parses_hf_and_modelscope_json_with_freshness_and_pagination_links() {
         let hf_repos = parse_search_repos_json(
             MirrorId::HuggingFace,
-            r#"[{"id":"unsloth/Qwen3-8B-GGUF","downloads":1234}]"#,
+            r#"[{"id":"unsloth/Qwen4-35B-A3B-GGUF","downloads":1234,"lastModified":"2026-12-29T06:20:50.000Z"}]"#,
         )
         .unwrap();
-        assert_eq!(hf_repos, vec![("unsloth/Qwen3-8B-GGUF".to_string(), 1234)]);
+        assert_eq!(
+            hf_repos,
+            vec![SearchedRepo {
+                repo_id: "unsloth/Qwen4-35B-A3B-GGUF".to_string(),
+                downloads: 1234,
+                updated_at_ms: parse_iso8601_to_unix_ms("2026-12-29T06:20:50.000Z"),
+            }]
+        );
 
         let hf_files = parse_repo_files_json(
             MirrorId::HfMirror,
-            r#"[{"type":"file","path":"Q4_K_M/Qwen3-8B-Q4_K_M.gguf","size":5000},{"type":"file","path":"mmproj-BF16.gguf","size":900},{"type":"file","path":"Qwen2.5-VL-7B-mmproj-f16.gguf","size":1200},{"type":"file","path":"imatrix.gguf","size":200},{"type":"file","path":"vocab-llama.gguf","size":150},{"type":"file","path":"README.md","size":100}]"#,
+            r#"[
+                {"type":"file","path":"UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL.gguf","size":16000000000,"lastCommit":{"title":"Unsloth Dynamic v3.5","date":"2026-12-28T14:18:33.000Z"}},
+                {"type":"file","path":"UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M.gguf","size":21000000000,"lastCommit":{"title":"Official Qwen4 MTP update","date":"2026-12-07T14:04:57.000Z"}},
+                {"type":"file","path":"mmproj-BF16.gguf","size":900},
+                {"type":"file","path":"Qwen2.5-VL-7B-mmproj-f16.gguf","size":1200},
+                {"type":"file","path":"imatrix.gguf","size":200},
+                {"type":"file","path":"vocab-llama.gguf","size":150},
+                {"type":"file","path":"README.md","size":100}
+            ]"#,
         )
         .unwrap();
-        assert_eq!(hf_files.len(), 1);
-        assert_eq!(hf_files[0].filename, "Q4_K_M/Qwen3-8B-Q4_K_M.gguf");
+        assert_eq!(hf_files.len(), 2);
+        assert_eq!(hf_files[0].filename, "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL.gguf");
+        assert_eq!(
+            hf_files[0].update_summary.as_deref(),
+            Some("Unsloth Dynamic v3.5")
+        );
+        assert_eq!(
+            hf_files[0].updated_at_ms,
+            parse_iso8601_to_unix_ms("2026-12-28T14:18:33.000Z")
+        );
         assert!(
             build_repo_files_url(MirrorId::HuggingFace, "unsloth/Qwen3-8B-GGUF")
-                .ends_with("?recursive=true")
+                .contains("recursive=true&expand=true")
+        );
+
+        // Verify mixed-batch scoring flags Dec 28 build as is_latest_update and leaves Dec 7 false
+        let hw = sample_hw();
+        let scored = build_scored_repo_results_full(
+            &hw,
+            MirrorId::HfMirror,
+            "unsloth/Qwen4-35B-A3B-GGUF",
+            1234,
+            None,
+            hf_files,
+            false,
+            false,
+            openloka_core::security::RepoFileRisk::Clean,
+            &std::collections::HashMap::new(),
+            None,
+        );
+        let q3_xl = scored
+            .iter()
+            .find(|r| r.filename.contains("UD-Q3_K_XL"))
+            .unwrap();
+        let q4_km = scored
+            .iter()
+            .find(|r| r.filename.contains("UD-Q4_K_M"))
+            .unwrap();
+        assert!(q3_xl.is_latest_update);
+        assert!(!q4_km.is_latest_update);
+        assert_eq!(q3_xl.repo_updated_at_ms, q3_xl.updated_at_ms);
+
+        // Verify Link rel="next" mirror rewriting & cross-origin protection
+        let raw_link = r#"<https://huggingface.co/api/models/unsloth/Qwen4-35B-A3B-GGUF/tree/main?cursor=abc&expand=true&limit=100&recursive=true>; rel="next""#;
+        assert_eq!(
+            extract_next_page_url(raw_link, MirrorId::HfMirror).as_deref(),
+            Some("https://hf-mirror.com/api/models/unsloth/Qwen4-35B-A3B-GGUF/tree/main?cursor=abc&expand=true&limit=100&recursive=true")
+        );
+        assert_eq!(
+            extract_next_page_url(r#"<https://evil.example.com/api>; rel="next""#, MirrorId::HuggingFace),
+            None
         );
 
         let ms_repos = parse_search_repos_json(
             MirrorId::ModelScope,
-            r#"{"Code":200,"Data":{"Model":{"Models":[{"Path":"unsloth","Name":"Qwen3.5-4B-GGUF","Downloads":162398}]}}}"#,
+            r#"{"Code":200,"Data":{"Model":{"Models":[{"Path":"unsloth","Name":"Qwen3.5-4B-GGUF","Downloads":162398,"LastUpdatedTime":1798741083}]}}}"#,
         )
         .unwrap();
         assert_eq!(
             ms_repos,
-            vec![("unsloth/Qwen3.5-4B-GGUF".to_string(), 162398)]
+            vec![SearchedRepo {
+                repo_id: "unsloth/Qwen3.5-4B-GGUF".to_string(),
+                downloads: 162398,
+                updated_at_ms: Some(1_798_741_083_000),
+            }]
         );
 
         let ms_repos_legacy = parse_search_repos_json(
@@ -755,14 +1181,23 @@ mod tests {
             r#"{"Data":{"Models":[{"Path":"Qwen","Name":"Qwen3-8B-GGUF","Downloads":42}]}}"#,
         )
         .unwrap();
-        assert_eq!(ms_repos_legacy, vec![("Qwen/Qwen3-8B-GGUF".to_string(), 42)]);
+        assert_eq!(
+            ms_repos_legacy,
+            vec![SearchedRepo {
+                repo_id: "Qwen/Qwen3-8B-GGUF".to_string(),
+                downloads: 42,
+                updated_at_ms: None,
+            }]
+        );
 
         let ms_files = parse_repo_files_json(
             MirrorId::ModelScope,
-            r#"{"Data":{"Files":[{"Path":"model.gguf","Size":123,"Type":"blob"},{"Path":"nested/mmproj-f16.gguf","Size":50,"Type":"blob"},{"Path":"dir","Size":0,"Type":"tree"}]}}"#,
+            r#"{"Data":{"Files":[{"Path":"model.gguf","Size":123,"Type":"blob","CommittedDate":1746797585,"CommitMessage":"Upload folder using huggingface_hub"},{"Path":"nested/mmproj-f16.gguf","Size":50,"Type":"blob"},{"Path":"dir","Size":0,"Type":"tree"}]}}"#,
         )
         .unwrap();
         assert_eq!(ms_files.len(), 1);
+        assert_eq!(ms_files[0].updated_at_ms, Some(1_746_797_585_000));
+        assert_eq!(ms_files[0].update_summary, None);
     }
 
     #[test]
@@ -781,6 +1216,7 @@ mod tests {
             vec![RawRepoFile {
                 filename: "flux1-schnell-Q4_K_S.gguf".to_string(),
                 size_bytes: 6 * 1024 * 1024 * 1024,
+                ..Default::default()
             }],
             false,
             false,
@@ -840,10 +1276,12 @@ mod tests {
                 RawRepoFile {
                     filename: "Qwen4-35B-A3B-tiny-stub.gguf".to_string(),
                     size_bytes: 1_365_504,
+                    ..Default::default()
                 },
                 RawRepoFile {
                     filename: "Qwen4-35B-A3B-Q4_K_M.gguf".to_string(),
                     size_bytes: 36_000_000_000,
+                    ..Default::default()
                 },
             ],
             false,
@@ -857,19 +1295,29 @@ mod tests {
             RawRepoFile {
                 filename: "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf".to_string(),
                 size_bytes: 16_613_949_728,
+                ..Default::default()
             },
             RawRepoFile {
                 filename: "unsloth/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf".to_string(),
                 size_bytes: 23_664_328_800,
+                updated_at_ms: Some(1_798_000_000_000),
+                update_summary: Some("Unsloth Dynamic v3.5".to_string()),
             },
             RawRepoFile {
                 filename: "unsloth/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf".to_string(),
                 size_bytes: 11_520_258_240,
+                updated_at_ms: Some(1_798_000_005_000),
+                update_summary: None,
             },
         ]);
         assert_eq!(shards.len(), 1);
-        assert_eq!(shards[0].2, 2);
-        assert!(shards[0].0.contains("UD-Q4_K_M"));
+        assert_eq!(shards[0].shard_count, 2);
+        assert!(shards[0].filename.contains("UD-Q4_K_M"));
+        assert_eq!(shards[0].updated_at_ms, Some(1_798_000_005_000));
+        assert_eq!(
+            shards[0].update_summary.as_deref(),
+            Some("Unsloth Dynamic v3.5")
+        );
     }
 
     #[test]
@@ -893,6 +1341,7 @@ mod tests {
         let raw_files = vec![RawRepoFile {
             filename: "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf".to_string(),
             size_bytes: 18_000_000_000,
+            ..Default::default()
         }];
         let community_results = build_scored_repo_results_with_security(
             &hw,
@@ -941,6 +1390,7 @@ mod tests {
             limit: 5,
             only_fitting: false,
             hide_degraded: true,
+            sort_by: RemoteSortBy::BestFit,
             hf_token: None,
         };
         let results = search_remote_models(&hw, &opts)

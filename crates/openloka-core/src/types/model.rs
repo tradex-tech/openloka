@@ -180,6 +180,17 @@ pub struct RemoteFitEstimate {
     pub best_reason_code: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteSortBy {
+    #[default]
+    BestFit,
+    Recent,
+    Downloads,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
@@ -203,6 +214,16 @@ pub struct RemoteModelResult {
     pub security: Option<crate::security::SecurityAuditReport>,
     #[serde(default)]
     pub traits: Vec<crate::ModelTrait>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub repo_updated_at_ms: Option<i64>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub updated_at_ms: Option<i64>,
+    #[serde(default)]
+    pub update_summary: Option<String>,
+    #[serde(default)]
+    pub is_latest_update: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

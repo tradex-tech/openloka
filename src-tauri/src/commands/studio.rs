@@ -428,6 +428,7 @@ pub async fn studio_search_remote_models(
     mirror: MirrorId,
     limit: Option<usize>,
     only_fitting: Option<bool>,
+    sort_by: Option<openloka_core::RemoteSortBy>,
 ) -> Result<Vec<StudioRemoteModelResult>, AppError> {
     let hw = create_hardware_probe().snapshot().await?;
     state
@@ -439,6 +440,7 @@ pub async fn studio_search_remote_models(
             mirror,
             limit.unwrap_or(12),
             only_fitting.unwrap_or(false),
+            sort_by.unwrap_or_default(),
         )
         .await
 }

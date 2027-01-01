@@ -18,6 +18,11 @@ import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { InfoTooltip } from "@/core/components/InfoTooltip";
+import {
+  LatestBuildBadge,
+  RepoFreshnessMeta,
+  VariantUpdateCaption,
+} from "@/core/components/FreshnessBadge";
 import { HelpIconTooltip, QuantBadge } from "@/core/components/QuantBadge";
 import { SelectPopover } from "@/core/components/SelectPopover";
 import { ratingBadgeClass } from "@/core/components/format";
@@ -25,6 +30,7 @@ import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type {
   BackendKind,
   MirrorId,
+  RemoteSortBy,
   StudioAcceleratorPack,
   StudioCatalogItem,
   StudioDownloadTask,
@@ -76,6 +82,7 @@ export function StudioModelCatalog({
   // Remote search state
   const [query, setQuery] = useState("");
   const [lastQuery, setLastQuery] = useState("");
+  const [sortBy, setSortBy] = useState<RemoteSortBy>("best_fit");
   const [onlyFitting, setOnlyFitting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -148,6 +155,7 @@ export function StudioModelCatalog({
         author: string;
         repoName: string;
         downloads: number;
+        repoUpdatedAtMs: number | null;
         items: StudioRemoteModelResult[];
         bestItem: StudioRemoteModelResult;
       }
@@ -161,27 +169,41 @@ export function StudioModelCatalog({
           author: parts.length > 1 ? parts[0] : "",
           repoName: parts.length > 1 ? parts.slice(1).join("/") : item.repoId,
           downloads: Number(item.downloads),
+          repoUpdatedAtMs: null,
           items: [],
           bestItem: item,
         };
         map.set(item.repoId, g);
       }
       g.items.push(item);
+      const ts = item.repoUpdatedAtMs ?? item.updatedAtMs;
+      if (ts != null && (g.repoUpdatedAtMs == null || ts > g.repoUpdatedAtMs)) {
+        g.repoUpdatedAtMs = ts;
+      }
       if (item.isBestForHardware) {
         g.bestItem = item;
       }
     }
-    return Array.from(map.values()).sort((a, b) => b.downloads - a.downloads);
-  }, [remoteResults]);
+    return Array.from(map.values()).sort((a, b) => {
+      if (sortBy === "recent") {
+        const diffTs = (b.repoUpdatedAtMs ?? 0) - (a.repoUpdatedAtMs ?? 0);
+        if (diffTs !== 0) return diffTs;
+        return b.downloads - a.downloads;
+      }
+      return b.downloads - a.downloads;
+    });
+  }, [remoteResults, sortBy]);
 
   const runSearch = async (opts?: {
     query?: string;
     mirror?: MirrorId;
+    sortBy?: RemoteSortBy;
     onlyFitting?: boolean;
   }) => {
     const q = (opts?.query ?? query).trim();
     if (!q) return;
     const nextMirror = opts?.mirror ?? mirror;
+    const nextSortBy = opts?.sortBy ?? sortBy;
     const nextFit = opts?.onlyFitting ?? onlyFitting;
     if (opts?.query !== undefined) setQuery(opts.query);
     setLastQuery(q);
@@ -195,6 +217,7 @@ export function StudioModelCatalog({
         mirror: nextMirror,
         limit: 12,
         onlyFitting: nextFit,
+        sortBy: nextSortBy,
       });
       setRemoteResults(list);
     } catch (err) {
@@ -516,7 +539,7 @@ export function StudioModelCatalog({
                 variant="field"
                 value={mirror}
                 ariaLabel={t("models.mirror")}
-                className="sm:w-40 shrink-0"
+                className="sm:w-36 shrink-0"
                 options={[
                   { value: "huggingface", label: "HuggingFace" },
                   { value: "hf-mirror", label: "hf-mirror" },
@@ -526,6 +549,22 @@ export function StudioModelCatalog({
                   const next = val as MirrorId;
                   setMirror(next);
                   if (lastQuery) void runSearch({ query: lastQuery, mirror: next });
+                }}
+              />
+              <SelectPopover
+                variant="field"
+                value={sortBy}
+                ariaLabel={t("models.sortBy")}
+                className="sm:w-40 shrink-0"
+                options={[
+                  { value: "best_fit", label: t("models.sort.bestFit") },
+                  { value: "recent", label: t("models.sort.recent") },
+                  { value: "downloads", label: t("models.sort.downloads") },
+                ]}
+                onChange={(val) => {
+                  const next = val as RemoteSortBy;
+                  setSortBy(next);
+                  if (lastQuery) void runSearch({ query: lastQuery, sortBy: next });
                 }}
               />
               <input
@@ -634,6 +673,7 @@ export function StudioModelCatalog({
                               group.bestItem.role,
                             )}
                           />
+                          <RepoFreshnessMeta updatedAtMs={group.repoUpdatedAtMs} />
                           <span className="whitespace-nowrap text-xs tabular-nums text-[var(--text-muted)]">
                             {t("models.downloadsCount", {
                               count: formatDownloads(group.downloads),
@@ -722,8 +762,18 @@ export function StudioModelCatalog({
                                     >
                                       {basenameOf(item.filename)}
                                     </span>
+                                    {item.isLatestUpdate && (
+                                      <LatestBuildBadge
+                                        updatedAtMs={item.updatedAtMs}
+                                        updateSummary={item.updateSummary}
+                                      />
+                                    )}
                                     {renderAutoPairBadge(item)}
                                   </div>
+                                  <VariantUpdateCaption
+                                    updatedAtMs={item.updatedAtMs}
+                                    updateSummary={item.updateSummary}
+                                  />
                                 </td>
                                 <td className="whitespace-nowrap px-3.5 py-3 text-left font-mono tabular-nums text-[var(--text-secondary)]">
                                   {formatBytesCompact(Number(item.sizeBytes))}

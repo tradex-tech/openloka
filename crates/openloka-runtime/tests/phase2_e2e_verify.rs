@@ -81,6 +81,10 @@ fn make_remote(filename: &str, size_bytes: u64, hw: &HardwareSnapshot) -> Remote
         expected_sha256: None,
         security: None,
         traits: Vec::new(),
+        repo_updated_at_ms: None,
+        updated_at_ms: None,
+        update_summary: None,
+        is_latest_update: false,
     }
 }
 

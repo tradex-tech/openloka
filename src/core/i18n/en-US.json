@@ -291,6 +291,23 @@
       "degraded_warning": "Over-compressed (Quality Warning)"
     },
     "mirror": "Mirror",
+    "sortBy": "Sort by",
+    "sort": {
+      "bestFit": "Best Hardware Fit",
+      "recent": "Recently Updated",
+      "downloads": "Most Downloads"
+    },
+    "freshness": {
+      "recentlyUpdated": "Recently Updated",
+      "recentlyUpdatedTitle": "Recently Updated Repository",
+      "recentlyUpdatedDesc": "This repository received new files or model updates within the past 14 days (last updated {{date}}).",
+      "updatedToday": "Updated today",
+      "updatedDaysAgo": "Updated {{days}}d ago",
+      "updatedOnDate": "Updated {{date}}",
+      "latestBuild": "Latest Build",
+      "latestBuildTitle": "Newest Build Batch in Repository",
+      "latestBuildDesc": "This quantization file belongs to the newest update batch in this repository, superseding older sibling builds"
+    },
     "searchPlaceholder": "Search open-source GGUF models (e.g. Qwen3, DeepSeek, Gemma)...",
     "searchBtn": "Search",
     "searching": "Searching...",
@@ -324,6 +341,7 @@
       "BEST_LINEAR_KQUANT_VULKAN": "Recommended: linear K-quant delivers ~40% higher throughput than IQ lookup quants on Vulkan/CPU",
       "BEST_LOSSLESS_HEADROOM": "Recommended: ample memory headroom allows near-lossless quantization for peak quality",
       "BEST_DYNAMIC_IMATRIX_GPU": "Recommended: dynamic imatrix quant gives the best quality/bandwidth balance on this GPU",
+      "BEST_LATEST_UPDATED_BUILD": "Recommended: automatically preferred the newest updated quantization build among equally fitting tiers",
       "BEST_COMPACT_FIT": "Recommended: fits cleanly inside the Fast memory budget for maximum responsiveness",
       "BEST_BALANCED_FIT": "Recommended: best balanced variant automatically matched to your safe memory budget"
     },

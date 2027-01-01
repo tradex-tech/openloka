@@ -472,6 +472,7 @@ async fn search_with_fallback(
             limit,
             only_fitting,
             hide_degraded,
+            sort_by: openloka_core::RemoteSortBy::default(),
             hf_token: None,
         };
         match search_remote_models(hw, &opts).await {

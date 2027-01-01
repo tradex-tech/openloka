@@ -7,11 +7,21 @@ import { Card } from "@/core/components/Card";
 import { InfoTooltip } from "@/core/components/InfoTooltip";
 import { ArchBadge, HelpIconTooltip, QuantBadge } from "@/core/components/QuantBadge";
 import { SelectPopover } from "@/core/components/SelectPopover";
+import {
+  LatestBuildBadge,
+  RepoFreshnessMeta,
+  VariantUpdateCaption,
+} from "@/core/components/FreshnessBadge";
 import { ModelTraitBadges } from "@/core/components/ModelTraitBadges";
 import { TrustBadge } from "@/core/components/TrustBadge";
 import { formatGiB, ratingBadgeClass } from "@/core/components/format";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
-import type { DownloadTask, MirrorId, RemoteModelResult } from "@/core/types/ipc";
+import type {
+  DownloadTask,
+  MirrorId,
+  RemoteModelResult,
+  RemoteSortBy,
+} from "@/core/types/ipc";
 import { useAppStore } from "@/features/settings/useAppStore";
 import { ActiveDownloadButton, findActiveLlmTask } from "./downloadMatch";
 import { LlmRankingsBoard } from "./ModelRankingsBoard";
@@ -36,6 +46,7 @@ export function RemoteSearch({
   const defaultMirror = useAppStore((s) => s.defaultMirror);
 
   const [mirror, setMirror] = useState<MirrorId>(defaultMirror);
+  const [sortBy, setSortBy] = useState<RemoteSortBy>("best_fit");
   const [query, setQuery] = useState("");
   const [lastQuery, setLastQuery] = useState("");
   const [onlyFitting, setOnlyFitting] = useState(true);
@@ -46,17 +57,19 @@ export function RemoteSearch({
   const [hasSearched, setHasSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const groups = useMemo(() => groupRemoteResultsByRepo(results), [results]);
+  const groups = useMemo(() => groupRemoteResultsByRepo(results, sortBy), [results, sortBy]);
 
   const runSearch = async (opts?: {
     query?: string;
     mirror?: MirrorId;
+    sortBy?: RemoteSortBy;
     onlyFitting?: boolean;
     hideDegraded?: boolean;
   }) => {
     const q = (opts?.query ?? query).trim();
     if (!q) return;
     const nextMirror = opts?.mirror ?? mirror;
+    const nextSortBy = opts?.sortBy ?? sortBy;
     const nextOnlyFitting = opts?.onlyFitting ?? onlyFitting;
     const nextHideDegraded = opts?.hideDegraded ?? hideDegraded;
 
@@ -72,6 +85,7 @@ export function RemoteSearch({
         limit: 8,
         onlyFitting: nextOnlyFitting,
         hideDegraded: nextHideDegraded,
+        sortBy: nextSortBy,
       });
       setResults(list);
       setExpandedRepos({});
@@ -113,7 +127,17 @@ export function RemoteSearch({
           >
             {basenameOf(item.filename)}
           </span>
+          {item.isLatestUpdate && (
+            <LatestBuildBadge
+              updatedAtMs={item.updatedAtMs}
+              updateSummary={item.updateSummary}
+            />
+          )}
         </div>
+        <VariantUpdateCaption
+          updatedAtMs={item.updatedAtMs}
+          updateSummary={item.updateSummary}
+        />
       </td>
 
       <td className="whitespace-nowrap px-3.5 py-3 text-left font-mono text-xs tabular-nums text-[var(--text-secondary)]">
@@ -221,7 +245,7 @@ export function RemoteSearch({
             variant="field"
             value={mirror}
             ariaLabel={t("models.mirror")}
-            className="sm:w-40 shrink-0"
+            className="sm:w-36 shrink-0"
             options={[
               { value: "huggingface", label: "HuggingFace" },
               { value: "hf-mirror", label: "hf-mirror" },
@@ -231,6 +255,22 @@ export function RemoteSearch({
               const next = val as MirrorId;
               setMirror(next);
               if (lastQuery) void runSearch({ query: lastQuery, mirror: next });
+            }}
+          />
+          <SelectPopover
+            variant="field"
+            value={sortBy}
+            ariaLabel={t("models.sortBy")}
+            className="sm:w-40 shrink-0"
+            options={[
+              { value: "best_fit", label: t("models.sort.bestFit") },
+              { value: "recent", label: t("models.sort.recent") },
+              { value: "downloads", label: t("models.sort.downloads") },
+            ]}
+            onChange={(val) => {
+              const next = val as RemoteSortBy;
+              setSortBy(next);
+              if (lastQuery) void runSearch({ query: lastQuery, sortBy: next });
             }}
           />
           <input
@@ -361,6 +401,7 @@ export function RemoteSearch({
                     <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                       {group.repoName}
                     </h3>
+                    <RepoFreshnessMeta updatedAtMs={group.repoUpdatedAtMs} />
                     <span className="whitespace-nowrap text-xs tabular-nums text-[var(--text-muted)]">
                       {t("models.downloadsCount", { count: formatDownloads(group.downloads) })}
                     </span>

@@ -111,8 +111,8 @@ mod tests {
     #[test]
     fn studio_remote_file_parser_filters_auxiliary_and_scores_fit() {
         let json = r#"[
-            {"type":"file","path":"flux1-schnell-Q4_K_S.gguf","size":6783943712},
-            {"type":"file","path":"flux1-schnell-Q8_0.gguf","size":12700000000},
+            {"type":"file","path":"flux1-schnell-Q4_K_S.gguf","size":6783943712,"lastCommit":{"title":"Dynamic v2","date":"2026-12-28T10:00:00.000Z"}},
+            {"type":"file","path":"flux1-schnell-Q8_0.gguf","size":12700000000,"lastCommit":{"title":"Initial quant","date":"2026-12-01T10:00:00.000Z"}},
             {"type":"file","path":"ae.safetensors","size":335000000},
             {"type":"file","path":"t5xxl_fp8_e4m3fn.safetensors","size":4890000000},
             {"type":"file","path":"README.md","size":1200}
@@ -131,12 +131,16 @@ mod tests {
             MirrorId::HuggingFace,
             "city96/FLUX.1-schnell-gguf",
             99999,
+            None,
             files,
             false,
         );
         assert_eq!(scored.len(), 2);
         assert!(scored[0].is_best_for_hardware);
+        assert!(scored[0].is_latest_update);
+        assert_eq!(scored[0].update_summary.as_deref(), Some("Dynamic v2"));
         assert!(!scored[1].is_best_for_hardware);
+        assert!(!scored[1].is_latest_update);
         assert_eq!(scored[0].family, "flux1-schnell");
         assert_eq!(scored[0].auto_pair_mode, "auto_paired");
         assert_eq!(scored[0].companion_count, 3);
@@ -144,8 +148,20 @@ mod tests {
         assert_eq!(normalize_studio_search_query("千問改圖"), "Qwen-Image-Edit GGUF");
         assert_eq!(normalize_studio_search_query("flux"), "flux GGUF");
         assert_eq!(shared_companions_for_family("sdxl-turbo").len(), 0);
-        assert!(build_studio_search_url(MirrorId::HuggingFace, "flux schnell", 8)
-            .contains("search=flux%20schnell"));
+        assert!(build_studio_search_url(
+            MirrorId::HuggingFace,
+            "flux schnell",
+            8,
+            openloka_core::RemoteSortBy::BestFit
+        )
+        .contains("search=flux%20schnell"));
+        assert!(build_studio_search_url(
+            MirrorId::HuggingFace,
+            "flux schnell",
+            8,
+            openloka_core::RemoteSortBy::Recent
+        )
+        .contains("sort=lastModified"));
         let _ = fs::remove_dir_all(&tmp);
     }
 

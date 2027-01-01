@@ -21,6 +21,7 @@ pub const HINT_STRETCH_RAM_OR_MMAP: &str = "HINT_STRETCH_RAM_OR_MMAP";
 pub const BEST_LINEAR_KQUANT_VULKAN: &str = "BEST_LINEAR_KQUANT_VULKAN";
 pub const BEST_LOSSLESS_HEADROOM: &str = "BEST_LOSSLESS_HEADROOM";
 pub const BEST_DYNAMIC_IMATRIX_GPU: &str = "BEST_DYNAMIC_IMATRIX_GPU";
+pub const BEST_LATEST_UPDATED_BUILD: &str = "BEST_LATEST_UPDATED_BUILD";
 pub const BEST_COMPACT_FIT: &str = "BEST_COMPACT_FIT";
 pub const BEST_BALANCED_FIT: &str = "BEST_BALANCED_FIT";
 
@@ -287,6 +288,14 @@ pub fn resolve_optimal_variant_reason(
         })
     {
         BEST_LINEAR_KQUANT_VULKAN
+    } else if best.is_latest_update
+        && all.iter().any(|c| {
+            !c.is_latest_update
+                && c.fit.rating == best.fit.rating
+                && c.fit.quant_tier == best.fit.quant_tier
+        })
+    {
+        BEST_LATEST_UPDATED_BUILD
     } else if best.fit.quant_tier == QuantQualityTier::DynamicImatrix && !prefer_linear {
         BEST_DYNAMIC_IMATRIX_GPU
     } else if best.fit.rating == ExperienceRating::Fast
@@ -303,6 +312,14 @@ pub fn resolve_optimal_variant_reason(
 /// Marks the single best quantization file inside a repo result slice (§7.3).
 /// Excludes `NotRecommended` and `DegradedWarning` candidates.
 pub fn pick_best_quant_for_repo(hw: &HardwareSnapshot, items: &mut [RemoteModelResult]) {
+    if !items.iter().any(|i| i.is_latest_update) {
+        let ts: Vec<Option<i64>> = items.iter().map(|i| i.updated_at_ms).collect();
+        let flags = crate::freshness::compute_latest_batch_flags(&ts);
+        for (item, flag) in items.iter_mut().zip(flags) {
+            item.is_latest_update = flag;
+        }
+    }
+
     for item in items.iter_mut() {
         item.is_best_for_hardware = false;
         item.fit.is_best_for_hardware = false;
@@ -405,6 +422,10 @@ fn compare_candidates(
                 .cmp(&quant_quality_rank(b, safe_gpu_75, prefer_linear))
         })
         .then_with(|| a.fit.fit_score.cmp(&b.fit.fit_score))
+        // Among equally fitting & equally ranked quantizations, prefer the repo's newest build batch
+        // before falling back to file size so stale builds don't eclipse fresh re-quantizations.
+        .then_with(|| a.is_latest_update.cmp(&b.is_latest_update))
+        .then_with(|| a.updated_at_ms.unwrap_or(0).cmp(&b.updated_at_ms.unwrap_or(0)))
         // On tie, prefer leaner file size (b.size_bytes vs a.size_bytes)
         .then_with(|| b.size_bytes.cmp(&a.size_bytes))
 }
@@ -460,7 +481,40 @@ mod tests {
             expected_sha256: None,
             security: None,
             traits: Vec::new(),
+            repo_updated_at_ms: None,
+            updated_at_ms: None,
+            update_summary: None,
+            is_latest_update: false,
         }
+    }
+
+    #[test]
+    fn prefers_latest_updated_dynamic_build_over_stale_sibling_at_same_fit_tier() {
+        let hw = hw_intel_arc_32gb();
+        let dec07 = crate::freshness::parse_iso8601_to_unix_ms("2026-12-07T14:04:57.000Z");
+        let dec28 = crate::freshness::parse_iso8601_to_unix_ms("2026-12-28T14:19:19.000Z");
+
+        // Both UD-Q4_K_M (9.0 GiB, Dec 7) and UD-Q4_K_XL (9.4 GiB, Dec 28) fit Fast on 32 GB Arc.
+        // Without freshness awareness, UD-Q4_K_M won solely because 9.0 GiB < 9.4 GiB.
+        let mut stale = make_remote("Qwen4-35B-A3B-UD-Q4_K_M.gguf", 9_000_000_000, &hw);
+        stale.updated_at_ms = dec07;
+        stale.update_summary = Some("Official Qwen4 MTP update".to_string());
+
+        let mut fresh = make_remote("Qwen4-35B-A3B-UD-Q4_K_XL.gguf", 9_400_000_000, &hw);
+        fresh.updated_at_ms = dec28;
+        fresh.update_summary = Some("Unsloth Dynamic v3.5".to_string());
+
+        let mut items = vec![stale, fresh];
+        pick_best_quant_for_repo(&hw, &mut items);
+
+        assert!(!items[0].is_latest_update);
+        assert!(!items[0].is_best_for_hardware);
+        assert!(items[1].is_latest_update);
+        assert!(items[1].is_best_for_hardware);
+        assert_eq!(
+            items[1].fit.best_reason_code.as_deref(),
+            Some(BEST_LATEST_UPDATED_BUILD)
+        );
     }
 
     // T10: Hardware budget, L1 remote scoring, and best-quant picker

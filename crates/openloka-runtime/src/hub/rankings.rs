@@ -161,6 +161,10 @@ pub fn evaluate_rankings(
                         expected_sha256: None,
                         security: Some(security),
                         traits,
+                        repo_updated_at_ms: None,
+                        updated_at_ms: None,
+                        update_summary: None,
+                        is_latest_update: false,
                     }
                 })
                 .collect();

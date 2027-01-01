@@ -530,6 +530,16 @@ pub struct StudioRemoteModelResult {
     pub auto_pair_mode: String, // "self_contained" | "auto_paired" | "manual_required"
     pub missing_companion_bytes: u64,
     pub companion_count: u32,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub repo_updated_at_ms: Option<i64>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub updated_at_ms: Option<i64>,
+    #[serde(default)]
+    pub update_summary: Option<String>,
+    #[serde(default)]
+    pub is_latest_update: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

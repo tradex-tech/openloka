@@ -117,6 +117,7 @@ pub async fn search_remote_models(
     limit: Option<usize>,
     only_fitting: Option<bool>,
     hide_degraded: Option<bool>,
+    sort_by: Option<openloka_core::RemoteSortBy>,
     state: State<'_, AppState>,
 ) -> Result<Vec<RemoteModelResult>, AppError> {
     let hw = create_hardware_probe().snapshot().await?;
@@ -126,6 +127,7 @@ pub async fn search_remote_models(
         limit: limit.unwrap_or(10),
         only_fitting: only_fitting.unwrap_or(false),
         hide_degraded: hide_degraded.unwrap_or(false),
+        sort_by: sort_by.unwrap_or_default(),
         hf_token: state.store.get_hf_token(),
     };
     openloka_runtime::hub::search::search_remote_models_with_store(&hw, &opts, Some(&state.store))

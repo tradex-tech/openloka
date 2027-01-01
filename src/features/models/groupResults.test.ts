@@ -16,6 +16,10 @@ function makeItem(overrides: Partial<RemoteModelResult>): RemoteModelResult {
     expectedSha256: null,
     security: null,
     traits: [],
+    repoUpdatedAtMs: null,
+    updatedAtMs: null,
+    updateSummary: null,
+    isLatestUpdate: false,
     fit: {
       rating: "fast",
       fitScore: 95,
@@ -96,5 +100,48 @@ describe("groupRemoteResultsByRepo", () => {
     expect(formatDownloads(1_250_000)).toBe("1.3M");
     expect(formatDownloads(25_400)).toBe("25.4k");
     expect(formatDownloads(420)).toBe("420");
+  });
+
+  it("sorts repos by recent update timestamp and orders newer variant builds first on fit ties", () => {
+    const dec07 = Date.UTC(2026, 11, 7, 14, 4, 57);
+    const dec28 = Date.UTC(2026, 11, 28, 14, 19, 19);
+    const dec31 = Date.UTC(2026, 11, 31, 2, 27, 39);
+
+    const items: RemoteModelResult[] = [
+      makeItem({
+        repoId: "unsloth/Qwen4-35B-A3B-GGUF",
+        filename: "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M.gguf",
+        sizeBytes: 21_000_000_000,
+        downloads: 50_000,
+        repoUpdatedAtMs: dec28,
+        updatedAtMs: dec07,
+        updateSummary: "Official Qwen4 MTP update",
+        isLatestUpdate: false,
+      }),
+      makeItem({
+        repoId: "unsloth/Qwen4-35B-A3B-GGUF",
+        filename: "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL.gguf",
+        sizeBytes: 22_000_000_000,
+        downloads: 50_000,
+        repoUpdatedAtMs: dec28,
+        updatedAtMs: dec28,
+        updateSummary: "Unsloth Dynamic v3.5",
+        isLatestUpdate: true,
+      }),
+      makeItem({
+        repoId: "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+        filename: "Qwen4-35B-A3B-abliterated-UD-Q4_K_XL.gguf",
+        sizeBytes: 22_000_000_000,
+        downloads: 400,
+        repoUpdatedAtMs: dec31,
+        updatedAtMs: dec31,
+      }),
+    ];
+
+    const byRecent = groupRemoteResultsByRepo(items, "recent");
+    expect(byRecent[0].repoId).toBe("SC117/Qwen4-35B-A3B-abliterated-UD-GGUF");
+    expect(byRecent[1].repoId).toBe("unsloth/Qwen4-35B-A3B-GGUF");
+    expect(byRecent[1].variants[0].filename).toContain("UD-Q4_K_XL");
+    expect(byRecent[1].variants[0].isLatestUpdate).toBe(true);
   });
 });

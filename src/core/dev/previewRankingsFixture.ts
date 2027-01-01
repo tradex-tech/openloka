@@ -30,6 +30,10 @@ function makePreviewVariant(
     expectedSha256: null,
     security: null,
     traits: [],
+    repoUpdatedAtMs: null,
+    updatedAtMs: null,
+    updateSummary: null,
+    isLatestUpdate: false,
   };
 }
 

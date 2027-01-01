@@ -109,6 +109,7 @@ export type { RankingSource } from "./generated/RankingSource";
 export type { RankingsSnapshot } from "./generated/RankingsSnapshot";
 export type { RemoteFitEstimate } from "./generated/RemoteFitEstimate";
 export type { RemoteModelResult } from "./generated/RemoteModelResult";
+export type { RemoteSortBy } from "./generated/RemoteSortBy";
 export type { RuntimeStateKind } from "./generated/RuntimeStateKind";
 export type { RuntimeStatus } from "./generated/RuntimeStatus";
 export type { ScanSummary } from "./generated/ScanSummary";

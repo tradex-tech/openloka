@@ -217,12 +217,14 @@ export const studioClient = {
     mirror: MirrorId;
     limit?: number;
     onlyFitting?: boolean;
+    sortBy?: import("@/core/types/ipc").RemoteSortBy;
   }): Promise<StudioRemoteModelResult[]> {
     return callIpc<StudioRemoteModelResult[]>("studio_search_remote_models", {
       query: params.query,
       mirror: params.mirror,
       limit: params.limit ?? 12,
       onlyFitting: params.onlyFitting ?? false,
+      sortBy: params.sortBy ?? "best_fit",
     });
   },
   studioDownloadRemoteModel(params: {

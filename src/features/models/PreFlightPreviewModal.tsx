@@ -5,6 +5,10 @@ import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { MemoryTierBar } from "@/core/components/MemoryTierBar";
 import { Modal } from "@/core/components/Modal";
+import {
+  LatestBuildBadge,
+  VariantUpdateCaption,
+} from "@/core/components/FreshnessBadge";
 import { ModelTraitBadges } from "@/core/components/ModelTraitBadges";
 import { TrustBadge } from "@/core/components/TrustBadge";
 import { formatBytes, ratingBadgeClass } from "@/core/components/format";
@@ -152,10 +156,21 @@ export function PreFlightPreviewModal({
                 {basenameOf(item.filename)}
               </div>
               <ModelTraitBadges traits={item.traits} />
+              {item.isLatestUpdate && (
+                <LatestBuildBadge
+                  updatedAtMs={item.updatedAtMs}
+                  updateSummary={item.updateSummary}
+                />
+              )}
             </div>
             <div className="mt-1 font-mono tabular-nums text-[var(--text-muted)]">
               {item.repoId} · {formatBytes(item.sizeBytes)}
             </div>
+            <VariantUpdateCaption
+              updatedAtMs={item.updatedAtMs}
+              updateSummary={item.updateSummary}
+              indent={false}
+            />
           </div>
 
           {item.isBestForHardware && item.fit.bestReasonCode && (

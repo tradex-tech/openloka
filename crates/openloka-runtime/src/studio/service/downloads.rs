@@ -574,6 +574,7 @@ impl StudioService {
         jid
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn search_remote_models(
         &self,
         store: &Store,
@@ -582,6 +583,7 @@ impl StudioService {
         mirror: MirrorId,
         limit: usize,
         only_fitting: bool,
+        sort_by: openloka_core::RemoteSortBy,
     ) -> Result<Vec<StudioRemoteModelResult>, AppError> {
         let managed = store
             .get_managed_models_dir()
@@ -594,6 +596,7 @@ impl StudioService {
             mirror,
             limit,
             only_fitting,
+            sort_by,
             token.as_deref(),
         )
         .await

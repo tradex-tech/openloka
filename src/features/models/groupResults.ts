@@ -1,4 +1,4 @@
-import type { MirrorId, RemoteModelResult } from "@/core/types/ipc";
+import type { MirrorId, RemoteModelResult, RemoteSortBy } from "@/core/types/ipc";
 
 export interface RepoModelGroup {
   repoId: string;
@@ -10,6 +10,7 @@ export interface RepoModelGroup {
   variants: RemoteModelResult[];
   topFitScore: number;
   hasBestMatch: boolean;
+  repoUpdatedAtMs: number | null;
 }
 
 /** Splits `author/repo` cleanly into `[author, repoName]`. */
@@ -37,7 +38,10 @@ export function formatDownloads(count: number): string {
  * the best-matching quantization as `bestItem` while keeping all sibling versions
  * accessible under `variants`.
  */
-export function groupRemoteResultsByRepo(results: RemoteModelResult[]): RepoModelGroup[] {
+export function groupRemoteResultsByRepo(
+  results: RemoteModelResult[],
+  sortBy: RemoteSortBy = "best_fit",
+): RepoModelGroup[] {
   const map = new Map<string, RemoteModelResult[]>();
   for (const item of results) {
     const existing = map.get(item.repoId);
@@ -57,8 +61,24 @@ export function groupRemoteResultsByRepo(results: RemoteModelResult[]): RepoMode
       if (a.fit.fitScore !== b.fit.fitScore) {
         return b.fit.fitScore - a.fit.fitScore;
       }
+      if (a.isLatestUpdate !== b.isLatestUpdate) {
+        return a.isLatestUpdate ? -1 : 1;
+      }
+      const aTs = a.updatedAtMs ?? 0;
+      const bTs = b.updatedAtMs ?? 0;
+      if (aTs !== bTs) {
+        return bTs - aTs;
+      }
       return a.sizeBytes - b.sizeBytes;
     });
+
+    let repoUpdatedAtMs: number | null = null;
+    for (const v of sorted) {
+      const candidate = v.repoUpdatedAtMs ?? v.updatedAtMs;
+      if (candidate != null && (repoUpdatedAtMs == null || candidate > repoUpdatedAtMs)) {
+        repoUpdatedAtMs = candidate;
+      }
+    }
 
     const bestItem = sorted[0];
     const [author, repoName] = splitRepoId(repoId);
@@ -72,17 +92,33 @@ export function groupRemoteResultsByRepo(results: RemoteModelResult[]): RepoMode
       variants: sorted,
       topFitScore: bestItem.fit.fitScore,
       hasBestMatch: sorted.some((v) => v.isBestForHardware),
+      repoUpdatedAtMs,
     });
   }
 
   groups.sort((a, b) => {
+    if (sortBy === "recent") {
+      const diffTs = (b.repoUpdatedAtMs ?? 0) - (a.repoUpdatedAtMs ?? 0);
+      if (diffTs !== 0) return diffTs;
+      if (a.hasBestMatch !== b.hasBestMatch) return a.hasBestMatch ? -1 : 1;
+      if (a.topFitScore !== b.topFitScore) return b.topFitScore - a.topFitScore;
+      return b.downloads - a.downloads;
+    }
+    if (sortBy === "downloads") {
+      if (a.downloads !== b.downloads) return b.downloads - a.downloads;
+      if (a.hasBestMatch !== b.hasBestMatch) return a.hasBestMatch ? -1 : 1;
+      return b.topFitScore - a.topFitScore;
+    }
     if (a.hasBestMatch !== b.hasBestMatch) {
       return a.hasBestMatch ? -1 : 1;
     }
     if (a.topFitScore !== b.topFitScore) {
       return b.topFitScore - a.topFitScore;
     }
-    return b.downloads - a.downloads;
+    if (a.downloads !== b.downloads) {
+      return b.downloads - a.downloads;
+    }
+    return (b.repoUpdatedAtMs ?? 0) - (a.repoUpdatedAtMs ?? 0);
   });
 
   return groups;

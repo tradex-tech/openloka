@@ -291,6 +291,23 @@
       "degraded_warning": "過度壓縮（降智警示）"
     },
     "mirror": "鏡像源",
+    "sortBy": "排序方式",
+    "sort": {
+      "bestFit": "硬體最佳適配",
+      "recent": "最新更新",
+      "downloads": "最高下載"
+    },
+    "freshness": {
+      "recentlyUpdated": "近期更新",
+      "recentlyUpdatedTitle": "近期更新的模型倉庫",
+      "recentlyUpdatedDesc": "該模型倉庫在過去 14 天內有新版本或檔案更新（最近更新於 {{date}}）。",
+      "updatedToday": "今天更新",
+      "updatedDaysAgo": "{{days}} 天前更新",
+      "updatedOnDate": "{{date}} 更新",
+      "latestBuild": "最新建置",
+      "latestBuildTitle": "倉庫內最新批次更新檔案",
+      "latestBuildDesc": "此量化檔案屬於該倉庫最新一次更新重構的批次，比同倉庫內其他舊檔案版本更新"
+    },
     "searchPlaceholder": "搜尋開源 GGUF 模型（如 Qwen3、DeepSeek、Gemma）...",
     "searchBtn": "搜尋",
     "searching": "搜尋中...",
@@ -324,6 +341,7 @@
       "BEST_LINEAR_KQUANT_VULKAN": "推薦原因：Vulkan/CPU 後端下，線性 K-Quant 比查表式 IQ 量化吞吐量快約 40%",
       "BEST_LOSSLESS_HEADROOM": "推薦原因：本機可用記憶體餘裕充足，可直上接近無損量化獲得最佳品質",
       "BEST_DYNAMIC_IMATRIX_GPU": "推薦原因：本機 GPU 適合動態 imatrix 量化，品質與頻寬平衡最佳",
+      "BEST_LATEST_UPDATED_BUILD": "推薦原因：在同等硬體適配度下，自動優先選用倉庫最新更新的量化建置版本",
       "BEST_COMPACT_FIT": "推薦原因：此容量剛好落在極速區間，兼顧流暢度與推論品質",
       "BEST_BALANCED_FIT": "推薦原因：依據本機安全記憶體預算自動挑選的最佳平衡版本"
     },
