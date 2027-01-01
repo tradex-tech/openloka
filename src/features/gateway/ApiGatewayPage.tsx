@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Network, Save } from "lucide-react";
+import { Network, Save, Terminal } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { PolicyManagedBadge } from "@/core/components/PolicyManagedBadge";
+import { SegmentedControl } from "@/core/components/SegmentedControl";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type { GatewayStatus } from "@/core/types/ipc";
 import {
@@ -12,7 +13,11 @@ import {
   useRuntimeContextStore,
 } from "@/features/settings/useRuntimeContextStore";
 import { CopyConfigCard } from "./CopyConfigCard";
-import { buildGatewaySnippets } from "./snippets";
+import {
+  buildAgentLaunchCommands,
+  buildGatewaySnippets,
+  type TerminalShell,
+} from "./snippets";
 
 function formatCountdown(secs: number): string {
   const m = Math.floor(secs / 60);
@@ -28,6 +33,8 @@ export function ApiGatewayPage() {
   const [idleMinutes, setIdleMinutes] = useState(10);
   const [autoLoad, setAutoLoad] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [shell, setShell] = useState<TerminalShell>("powershell");
+  const [leanMode, setLeanMode] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const gatewayPolicy = useRuntimeContextStore(
@@ -90,10 +97,18 @@ export function ApiGatewayPage() {
   };
 
   const baseUrl = status?.baseUrl ?? `http://127.0.0.1:${port}`;
+  const modelName = status?.activeModelName ?? "openloka-local";
+  const launchCommands = buildAgentLaunchCommands({
+    baseUrl,
+    apiKey,
+    modelName,
+    shell,
+    lean: leanMode,
+  });
   const snippets = buildGatewaySnippets({
     baseUrl,
     apiKey,
-    modelName: status?.activeModelName ?? "openloka-local",
+    modelName,
   });
 
   return (
@@ -214,6 +229,50 @@ export function ApiGatewayPage() {
           </Button>
         </div>
       </Card>
+
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <Terminal className="h-4 w-4 text-[var(--accent)]" />
+              <span>{t("gateway.launchTitle")}</span>
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {t("gateway.launchSubtitle")}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label
+              title={t("gateway.leanModeHint")}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+            >
+              <input
+                type="checkbox"
+                checked={leanMode}
+                onChange={(e) => setLeanMode(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
+              />
+              <span>{t("gateway.leanModeLabel")}</span>
+            </label>
+            <SegmentedControl<TerminalShell>
+              size="xs"
+              variant="subtle"
+              value={shell}
+              onChange={setShell}
+              ariaLabel={t("gateway.launchTitle")}
+              options={[
+                { value: "powershell", label: t("gateway.shellPowershell") },
+                { value: "bash", label: t("gateway.shellBash") },
+              ]}
+            />
+          </div>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {launchCommands.map((cmd) => (
+            <CopyConfigCard key={cmd.id} snippet={cmd} />
+          ))}
+        </div>
+      </div>
 
       <div className="space-y-3">
         <h3 className="text-sm font-semibold">{t("gateway.snippetsTitle")}</h3>

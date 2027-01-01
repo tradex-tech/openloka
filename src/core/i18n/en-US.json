@@ -602,6 +602,17 @@
     "requestCount": "Requests served",
     "apply": "Save & Restart Gateway",
     "applying": "Applying...",
+    "launchTitle": "One-Command Coding Agent Launch",
+    "launchSubtitle": "Paste directly into your terminal to start Claude Code, Codex, or OpenCode against OpenLoka — zero Python wrapper needed.",
+    "shellPowershell": "PowerShell",
+    "shellBash": "Bash / WSL",
+    "leanModeLabel": "Small-Context Lean Mode (8K–16K)",
+    "leanModeHint": "Trims optional heavy tool schemas so 8K–16K laptop context windows stay fast and spacious.",
+    "agents": {
+      "claude": "Claude Code CLI",
+      "codex": "OpenAI Codex CLI",
+      "opencode": "OpenCode CLI"
+    },
     "snippetsTitle": "One-Click Tool Configs",
     "activeModel": "Active Model",
     "protocolOpenAi": "OpenAI Compatible",

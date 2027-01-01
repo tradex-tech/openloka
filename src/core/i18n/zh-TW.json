@@ -602,6 +602,17 @@
     "requestCount": "累計處理請求",
     "apply": "儲存並重啟網關",
     "applying": "套用中...",
+    "launchTitle": "一行指令啟動 AI 寫程式工具",
+    "launchSubtitle": "複製貼上至終端機即可直接啟動 Claude Code、Codex 或 OpenCode 連接本機模型，無需額外安裝任何 Python 包裝器。",
+    "shellPowershell": "PowerShell",
+    "shellBash": "Bash / WSL",
+    "leanModeLabel": "小上下文精簡模式（8K–16K）",
+    "leanModeHint": "自動裁剪非核心重型工具定義，大幅節省 8K–16K 筆電模型的提示詞佔用並加快首字回應。",
+    "agents": {
+      "claude": "Claude Code 終端啟動",
+      "codex": "OpenAI Codex 終端啟動",
+      "opencode": "OpenCode 終端啟動"
+    },
     "snippetsTitle": "外部工具一鍵複製配置",
     "activeModel": "目前載入模型",
     "protocolOpenAi": "OpenAI 相容",
