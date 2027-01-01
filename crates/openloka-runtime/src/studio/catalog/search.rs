@@ -4,7 +4,8 @@ use std::time::Duration;
 use futures_util::stream::{self, StreamExt};
 use openloka_core::{
     compute_latest_batch_flags, estimate_studio_model_fit, match_studio_model_profile, AppError,
-    ExperienceRating, HardwareSnapshot, MirrorId, RemoteSortBy, StudioRemoteModelResult,
+    ExperienceRating, HardwareSnapshot, MirrorId, RemoteFitFilter, RemoteSortBy,
+    StudioRemoteModelResult,
 };
 use serde_json::json;
 
@@ -187,7 +188,7 @@ pub fn build_scored_studio_repo_results(
     downloads: u64,
     repo_updated_at_ms: Option<i64>,
     files: Vec<RawRepoFile>,
-    only_fitting: bool,
+    fit_filter: RemoteFitFilter,
 ) -> Vec<StudioRemoteModelResult> {
     let max_variant_ts = files.iter().filter_map(|f| f.updated_at_ms).max();
     let effective_repo_ts = match (repo_updated_at_ms, max_variant_ts) {
@@ -234,14 +235,7 @@ pub fn build_scored_studio_repo_results(
         })
         .collect();
 
-    if only_fitting {
-        items.retain(|i| {
-            matches!(
-                i.fit.rating,
-                ExperienceRating::Fast | ExperienceRating::Smooth
-            )
-        });
-    }
+    items.retain(|i| fit_filter.matches(i.fit.rating));
 
     if let Some((best_idx, _)) = items.iter().enumerate().max_by(|(_, a), (_, b)| {
         rating_rank(a.fit.rating)
@@ -279,7 +273,7 @@ pub async fn search_remote_studio_models(
     query: &str,
     mirror: MirrorId,
     limit: usize,
-    only_fitting: bool,
+    fit_filter: RemoteFitFilter,
     sort_by: RemoteSortBy,
     hf_token: Option<&str>,
 ) -> Result<Vec<StudioRemoteModelResult>, AppError> {
@@ -361,7 +355,7 @@ pub async fn search_remote_studio_models(
                     repo.downloads,
                     repo.updated_at_ms,
                     files,
-                    only_fitting,
+                    fit_filter,
                 )
             }
         })

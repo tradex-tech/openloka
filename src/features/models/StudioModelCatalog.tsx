@@ -18,6 +18,7 @@ import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { InfoTooltip } from "@/core/components/InfoTooltip";
+import { FitFilterTabs } from "@/core/components/FitFilterTabs";
 import {
   LatestBuildBadge,
   RepoFreshnessMeta,
@@ -30,6 +31,7 @@ import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type {
   BackendKind,
   MirrorId,
+  RemoteFitFilter,
   RemoteSortBy,
   StudioAcceleratorPack,
   StudioCatalogItem,
@@ -45,7 +47,11 @@ import { formatBytesCompact, isTauriRuntime } from "@/features/studio/studioUtil
 import { ActiveDownloadButton, findActiveStudioTask } from "./downloadMatch";
 import { EngineStatusToolbar } from "./EngineStatusToolbar";
 import { ImageRankingsBoard, VideoRankingsBoard } from "./ModelRankingsBoard";
-import { basenameOf, formatDownloads } from "./groupResults";
+import {
+  basenameOf,
+  formatDownloads,
+  groupStudioRemoteResultsByRepo,
+} from "./groupResults";
 import {
   getStudioModelCapability,
   StudioCapabilityBadge,
@@ -83,7 +89,7 @@ export function StudioModelCatalog({
   const [query, setQuery] = useState("");
   const [lastQuery, setLastQuery] = useState("");
   const [sortBy, setSortBy] = useState<RemoteSortBy>("best_fit");
-  const [onlyFitting, setOnlyFitting] = useState(false);
+  const [fitFilter, setFitFilter] = useState<RemoteFitFilter>("runnable");
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [remoteResults, setRemoteResults] = useState<StudioRemoteModelResult[]>([]);
@@ -147,64 +153,22 @@ export function StudioModelCatalog({
     };
   }, [reload]);
 
-  const groupedRemote = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        repoId: string;
-        author: string;
-        repoName: string;
-        downloads: number;
-        repoUpdatedAtMs: number | null;
-        items: StudioRemoteModelResult[];
-        bestItem: StudioRemoteModelResult;
-      }
-    >();
-    for (const item of remoteResults) {
-      let g = map.get(item.repoId);
-      if (!g) {
-        const parts = item.repoId.split("/");
-        g = {
-          repoId: item.repoId,
-          author: parts.length > 1 ? parts[0] : "",
-          repoName: parts.length > 1 ? parts.slice(1).join("/") : item.repoId,
-          downloads: Number(item.downloads),
-          repoUpdatedAtMs: null,
-          items: [],
-          bestItem: item,
-        };
-        map.set(item.repoId, g);
-      }
-      g.items.push(item);
-      const ts = item.repoUpdatedAtMs ?? item.updatedAtMs;
-      if (ts != null && (g.repoUpdatedAtMs == null || ts > g.repoUpdatedAtMs)) {
-        g.repoUpdatedAtMs = ts;
-      }
-      if (item.isBestForHardware) {
-        g.bestItem = item;
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => {
-      if (sortBy === "recent") {
-        const diffTs = (b.repoUpdatedAtMs ?? 0) - (a.repoUpdatedAtMs ?? 0);
-        if (diffTs !== 0) return diffTs;
-        return b.downloads - a.downloads;
-      }
-      return b.downloads - a.downloads;
-    });
-  }, [remoteResults, sortBy]);
+  const groupedRemote = useMemo(
+    () => groupStudioRemoteResultsByRepo(remoteResults, sortBy),
+    [remoteResults, sortBy],
+  );
 
   const runSearch = async (opts?: {
     query?: string;
     mirror?: MirrorId;
     sortBy?: RemoteSortBy;
-    onlyFitting?: boolean;
+    fitFilter?: RemoteFitFilter;
   }) => {
     const q = (opts?.query ?? query).trim();
     if (!q) return;
     const nextMirror = opts?.mirror ?? mirror;
     const nextSortBy = opts?.sortBy ?? sortBy;
-    const nextFit = opts?.onlyFitting ?? onlyFitting;
+    const nextFit = opts?.fitFilter ?? fitFilter;
     if (opts?.query !== undefined) setQuery(opts.query);
     setLastQuery(q);
     setSearching(true);
@@ -216,7 +180,7 @@ export function StudioModelCatalog({
         query: q,
         mirror: nextMirror,
         limit: 12,
-        onlyFitting: nextFit,
+        fitFilter: nextFit,
         sortBy: nextSortBy,
       });
       setRemoteResults(list);
@@ -589,19 +553,13 @@ export function StudioModelCatalog({
 
             {hasSearched && (
               <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5 text-xs text-[var(--text-secondary)]">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={onlyFitting}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setOnlyFitting(checked);
-                      if (lastQuery) void runSearch({ query: lastQuery, onlyFitting: checked });
-                    }}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>{t("models.onlyFitting")}</span>
-                </label>
+                <FitFilterTabs
+                  value={fitFilter}
+                  onChange={(next) => {
+                    setFitFilter(next);
+                    if (lastQuery) void runSearch({ query: lastQuery, fitFilter: next });
+                  }}
+                />
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-[11px] text-[var(--text-muted)]">
                     {t("studio.models.searchHint")}
@@ -648,9 +606,41 @@ export function StudioModelCatalog({
             <div className="space-y-3">
               {groupedRemote.length === 0 ? (
                 <Card>
-                  <p className="py-8 text-center text-sm text-[var(--text-muted)]">
-                    {searching ? t("models.searching") : t("studio.models.noSearchResults")}
-                  </p>
+                  <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+                    <p className="max-w-lg text-sm text-[var(--text-muted)]">
+                      {searching
+                        ? t("models.searching")
+                        : fitFilter === "fast_smooth"
+                          ? t("models.noFastSmoothHint")
+                          : fitFilter === "runnable"
+                            ? t("models.noRunnableHint")
+                            : t("studio.models.noSearchResults")}
+                    </p>
+                    {!searching && fitFilter === "fast_smooth" && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setFitFilter("runnable");
+                          if (lastQuery) void runSearch({ query: lastQuery, fitFilter: "runnable" });
+                        }}
+                      >
+                        {t("models.switchToRunnable")}
+                      </Button>
+                    )}
+                    {!searching && fitFilter === "runnable" && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setFitFilter("all");
+                          if (lastQuery) void runSearch({ query: lastQuery, fitFilter: "all" });
+                        }}
+                      >
+                        {t("models.switchToAllVersions")}
+                      </Button>
+                    )}
+                  </div>
                 </Card>
               ) : (
                 groupedRemote.map((group) => {

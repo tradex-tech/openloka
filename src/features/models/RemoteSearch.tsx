@@ -7,6 +7,7 @@ import { Card } from "@/core/components/Card";
 import { InfoTooltip } from "@/core/components/InfoTooltip";
 import { ArchBadge, HelpIconTooltip, QuantBadge } from "@/core/components/QuantBadge";
 import { SelectPopover } from "@/core/components/SelectPopover";
+import { FitFilterTabs } from "@/core/components/FitFilterTabs";
 import {
   LatestBuildBadge,
   RepoFreshnessMeta,
@@ -19,6 +20,7 @@ import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type {
   DownloadTask,
   MirrorId,
+  RemoteFitFilter,
   RemoteModelResult,
   RemoteSortBy,
 } from "@/core/types/ipc";
@@ -49,7 +51,7 @@ export function RemoteSearch({
   const [sortBy, setSortBy] = useState<RemoteSortBy>("best_fit");
   const [query, setQuery] = useState("");
   const [lastQuery, setLastQuery] = useState("");
-  const [onlyFitting, setOnlyFitting] = useState(true);
+  const [fitFilter, setFitFilter] = useState<RemoteFitFilter>("runnable");
   const [hideDegraded, setHideDegraded] = useState(true);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<RemoteModelResult[]>([]);
@@ -63,14 +65,14 @@ export function RemoteSearch({
     query?: string;
     mirror?: MirrorId;
     sortBy?: RemoteSortBy;
-    onlyFitting?: boolean;
+    fitFilter?: RemoteFitFilter;
     hideDegraded?: boolean;
   }) => {
     const q = (opts?.query ?? query).trim();
     if (!q) return;
     const nextMirror = opts?.mirror ?? mirror;
     const nextSortBy = opts?.sortBy ?? sortBy;
-    const nextOnlyFitting = opts?.onlyFitting ?? onlyFitting;
+    const nextFitFilter = opts?.fitFilter ?? fitFilter;
     const nextHideDegraded = opts?.hideDegraded ?? hideDegraded;
 
     if (opts?.query !== undefined) setQuery(opts.query);
@@ -83,7 +85,7 @@ export function RemoteSearch({
         query: q,
         mirror: nextMirror,
         limit: 8,
-        onlyFitting: nextOnlyFitting,
+        fitFilter: nextFitFilter,
         hideDegraded: nextHideDegraded,
         sortBy: nextSortBy,
       });
@@ -292,20 +294,14 @@ export function RemoteSearch({
         {/* Search-only fit filters (hidden while viewing Rankings Board to keep top card single-row) */}
         {hasSearched && (
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-[var(--text-secondary)]">
-            <div className="flex flex-wrap gap-5">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={onlyFitting}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setOnlyFitting(checked);
-                    if (lastQuery) void runSearch({ query: lastQuery, onlyFitting: checked });
-                  }}
-                  className="accent-[var(--accent)]"
-                />
-                <span>{t("models.onlyFitting")}</span>
-              </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <FitFilterTabs
+                value={fitFilter}
+                onChange={(next) => {
+                  setFitFilter(next);
+                  if (lastQuery) void runSearch({ query: lastQuery, fitFilter: next });
+                }}
+              />
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
@@ -357,23 +353,37 @@ export function RemoteSearch({
         ) : groups.length === 0 ? (
           <Card>
             <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
-              <p className="text-sm text-[var(--text-muted)]">
+              <p className="max-w-lg text-sm text-[var(--text-muted)]">
                 {searching
                   ? t("models.searching")
-                  : onlyFitting
-                    ? t("models.noFittingOnlyHint")
-                    : t("models.noRemoteResults")}
+                  : fitFilter === "fast_smooth"
+                    ? t("models.noFastSmoothHint")
+                    : fitFilter === "runnable"
+                      ? t("models.noRunnableHint")
+                      : t("models.noRemoteResults")}
               </p>
-              {!searching && onlyFitting && (
+              {!searching && fitFilter === "fast_smooth" && (
                 <Button
                   size="sm"
                   variant="secondary"
                   onClick={() => {
-                    setOnlyFitting(false);
-                    if (lastQuery) void runSearch({ query: lastQuery, onlyFitting: false });
+                    setFitFilter("runnable");
+                    if (lastQuery) void runSearch({ query: lastQuery, fitFilter: "runnable" });
                   }}
                 >
-                  {t("models.showAllIncludeSlow")}
+                  {t("models.switchToRunnable")}
+                </Button>
+              )}
+              {!searching && fitFilter === "runnable" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setFitFilter("all");
+                    if (lastQuery) void runSearch({ query: lastQuery, fitFilter: "all" });
+                  }}
+                >
+                  {t("models.switchToAllVersions")}
                 </Button>
               )}
             </div>

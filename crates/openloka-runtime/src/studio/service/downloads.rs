@@ -582,7 +582,7 @@ impl StudioService {
         query: &str,
         mirror: MirrorId,
         limit: usize,
-        only_fitting: bool,
+        fit_filter: openloka_core::RemoteFitFilter,
         sort_by: openloka_core::RemoteSortBy,
     ) -> Result<Vec<StudioRemoteModelResult>, AppError> {
         let managed = store
@@ -595,7 +595,7 @@ impl StudioService {
             query,
             mirror,
             limit,
-            only_fitting,
+            fit_filter,
             sort_by,
             token.as_deref(),
         )

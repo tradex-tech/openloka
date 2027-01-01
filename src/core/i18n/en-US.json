@@ -312,6 +312,16 @@
     "searchBtn": "Search",
     "searching": "Searching...",
     "onlyFitting": "Only show Fast / Smooth for my hardware",
+    "fitFilterLabel": "Hardware Filter",
+    "fitFilter": {
+      "runnable": "Runnable (incl. NVMe Stretch)",
+      "fastSmooth": "Fast / Smooth Only",
+      "all": "All Versions (incl. Not Rec.)"
+    },
+    "noFastSmoothHint": "No Fast or Smooth versions matched your current memory budget. Larger models may still run via NVMe Stretch or Usable (Slow).",
+    "switchToRunnable": "Show Runnable (incl. NVMe Stretch)",
+    "noRunnableHint": "All matched versions exceed this machine's runnable memory ceiling.",
+    "switchToAllVersions": "Show All Versions (incl. Not Recommended)",
     "hideDegraded": "Hide degraded quants (Q2_K / IQ1)",
     "bestMatch": "Best Match",
     "fitScore": "Fit {{score}}",

@@ -133,7 +133,7 @@ mod tests {
             99999,
             None,
             files,
-            false,
+            openloka_core::RemoteFitFilter::All,
         );
         assert_eq!(scored.len(), 2);
         assert!(scored[0].is_best_for_hardware);

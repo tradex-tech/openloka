@@ -470,7 +470,11 @@ async fn search_with_fallback(
             query: query.to_string(),
             mirror,
             limit,
-            only_fitting,
+            fit_filter: if only_fitting {
+                openloka_core::RemoteFitFilter::FastSmooth
+            } else {
+                openloka_core::RemoteFitFilter::All
+            },
             hide_degraded,
             sort_by: openloka_core::RemoteSortBy::default(),
             hf_token: None,

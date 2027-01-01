@@ -312,6 +312,16 @@
     "searchBtn": "搜索",
     "searching": "搜索中...",
     "onlyFitting": "仅显示本机可流畅运行（极速／流畅）",
+    "fitFilterLabel": "硬件筛选",
+    "fitFilter": {
+      "runnable": "本机可跑（含 NVMe 越级）",
+      "fastSmooth": "仅极速／流畅",
+      "all": "全部版本（含不推荐）"
+    },
+    "noFastSmoothHint": "当前搜索结果中没有可“极速／流畅”运行的版本；较大模型在本机内存下可能属于“NVMe 越级可跑”或“可用（较慢）”。",
+    "switchToRunnable": "切换至“本机可跑（含 NVMe 越级）”",
+    "noRunnableHint": "当前搜索结果均超出本机安全可跑范围。",
+    "switchToAllVersions": "显示全部版本（含不推荐）",
     "hideDegraded": "隐藏过度压缩版本（Q2_K / IQ1）",
     "bestMatch": "本机最佳匹配",
     "fitScore": "适配 {{score}}",

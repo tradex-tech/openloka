@@ -5,8 +5,8 @@ use openloka_core::fit::{estimate_remote_fit, pick_best_quant_for_repo};
 use openloka_core::quant::extract_quant_label;
 use openloka_core::{
     compute_latest_batch_flags, normalize_commit_summary, normalize_unix_timestamp_ms,
-    parse_iso8601_to_unix_ms, AppError, ExperienceRating, HardwareSnapshot, MirrorId,
-    QuantQualityTier, RemoteModelResult, RemoteSortBy,
+    parse_iso8601_to_unix_ms, AppError, HardwareSnapshot, MirrorId, QuantQualityTier,
+    RemoteFitFilter, RemoteModelResult, RemoteSortBy,
 };
 use serde::Deserialize;
 
@@ -19,7 +19,7 @@ pub struct SearchOptions {
     pub query: String,
     pub mirror: MirrorId,
     pub limit: usize,
-    pub only_fitting: bool,
+    pub fit_filter: RemoteFitFilter,
     pub hide_degraded: bool,
     pub sort_by: RemoteSortBy,
     pub hf_token: Option<String>,
@@ -725,7 +725,11 @@ pub fn build_scored_repo_results_with_security(
         downloads,
         None,
         raw_files,
-        only_fitting,
+        if only_fitting {
+            RemoteFitFilter::FastSmooth
+        } else {
+            RemoteFitFilter::All
+        },
         hide_degraded,
         repo_file_risk,
         sha256_map,
@@ -741,7 +745,7 @@ pub fn build_scored_repo_results_full(
     downloads: u64,
     repo_updated_at_ms: Option<i64>,
     raw_files: Vec<RawRepoFile>,
-    only_fitting: bool,
+    fit_filter: RemoteFitFilter,
     hide_degraded: bool,
     repo_file_risk: openloka_core::security::RepoFileRisk,
     sha256_map: &std::collections::HashMap<String, String>,
@@ -811,15 +815,7 @@ pub fn build_scored_repo_results_full(
         if hide_degraded && item.fit.quant_tier == QuantQualityTier::DegradedWarning {
             return false;
         }
-        if only_fitting
-            && !matches!(
-                item.fit.rating,
-                ExperienceRating::Fast | ExperienceRating::Smooth | ExperienceRating::NvmeStretch
-            )
-        {
-            return false;
-        }
-        true
+        fit_filter.matches(item.fit.rating)
     });
 
     items.sort_by(|a, b| {
@@ -891,7 +887,7 @@ pub async fn search_remote_models_with_store(
 
     let repos = parse_search_repos_json(opts.mirror, &body)?;
     let mirror = opts.mirror;
-    let only_fitting = opts.only_fitting;
+    let fit_filter = opts.fit_filter;
     let hide_degraded = opts.hide_degraded;
     let sort_by = opts.sort_by;
     let token_owned = token.map(str::to_string);
@@ -939,7 +935,7 @@ pub async fn search_remote_models_with_store(
                     repo.downloads,
                     repo.updated_at_ms,
                     raw_files,
-                    only_fitting,
+                    fit_filter,
                     hide_degraded,
                     repo_file_risk,
                     &sha_map,
@@ -984,7 +980,7 @@ pub async fn search_remote_models_with_store(
 mod tests {
     use super::*;
     use openloka_core::planner::GIB;
-    use openloka_core::{BackendKind, GpuAdapter};
+    use openloka_core::{BackendKind, ExperienceRating, GpuAdapter};
 
     fn sample_hw() -> HardwareSnapshot {
         HardwareSnapshot {
@@ -1133,7 +1129,7 @@ mod tests {
             1234,
             None,
             hf_files,
-            false,
+            RemoteFitFilter::All,
             false,
             openloka_core::security::RepoFileRisk::Clean,
             &std::collections::HashMap::new(),
@@ -1380,6 +1376,72 @@ mod tests {
         assert_eq!(blocked_results[0].traits, vec![openloka_core::ModelTrait::Uncensored]);
     }
 
+    #[test]
+    fn three_tier_fit_filter_distinguishes_fast_smooth_runnable_and_all_on_qwen4() {
+        let hw = sample_hw();
+        let raw_files = vec![
+            RawRepoFile {
+                filename: "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL.gguf".to_string(),
+                size_bytes: 28 * GIB,
+                ..Default::default()
+            },
+            RawRepoFile {
+                filename: "BF16/Qwen4-35B-A3B-BF16.gguf".to_string(),
+                size_bytes: 105 * GIB,
+                ..Default::default()
+            },
+        ];
+
+        // 1. Strict FastSmooth: 28 GiB Qwen4-35B-A3B is NvmeStretch on 32 GB laptop -> 0 results
+        let fast_only = build_scored_repo_results_full(
+            &hw,
+            MirrorId::HuggingFace,
+            "unsloth/Qwen4-35B-A3B-GGUF",
+            1000,
+            None,
+            raw_files.clone(),
+            RemoteFitFilter::FastSmooth,
+            true,
+            openloka_core::security::RepoFileRisk::Clean,
+            &std::collections::HashMap::new(),
+            None,
+        );
+        assert!(fast_only.is_empty());
+
+        // 2. Runnable: keeps 28 GiB NvmeStretch variant, drops 105 GiB BF16 NotRecommended
+        let runnable = build_scored_repo_results_full(
+            &hw,
+            MirrorId::HuggingFace,
+            "unsloth/Qwen4-35B-A3B-GGUF",
+            1000,
+            None,
+            raw_files.clone(),
+            RemoteFitFilter::Runnable,
+            true,
+            openloka_core::security::RepoFileRisk::Clean,
+            &std::collections::HashMap::new(),
+            None,
+        );
+        assert_eq!(runnable.len(), 1);
+        assert_eq!(runnable[0].fit.rating, ExperienceRating::NvmeStretch);
+
+        // 3. All: keeps both 28 GiB NvmeStretch and 105 GiB BF16 NotRecommended
+        let all = build_scored_repo_results_full(
+            &hw,
+            MirrorId::HuggingFace,
+            "unsloth/Qwen4-35B-A3B-GGUF",
+            1000,
+            None,
+            raw_files,
+            RemoteFitFilter::All,
+            true,
+            openloka_core::security::RepoFileRisk::Clean,
+            &std::collections::HashMap::new(),
+            None,
+        );
+        assert_eq!(all.len(), 2);
+    }
+
     #[tokio::test]
     #[ignore = "Live ModelScope search + L2 Pre-Flight check"]
     async fn live_modelscope_search_and_preflight() {
@@ -1388,7 +1450,7 @@ mod tests {
             query: "Qwen2.5-0.5B-Instruct-GGUF".to_string(),
             mirror: MirrorId::ModelScope,
             limit: 5,
-            only_fitting: false,
+            fit_filter: RemoteFitFilter::All,
             hide_degraded: true,
             sort_by: RemoteSortBy::BestFit,
             hf_token: None,

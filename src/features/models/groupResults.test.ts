@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { RemoteModelResult } from "@/core/types/ipc";
-import { basenameOf, formatDownloads, groupRemoteResultsByRepo } from "./groupResults";
+import type { RemoteModelResult, StudioRemoteModelResult } from "@/core/types/ipc";
+import {
+  basenameOf,
+  formatDownloads,
+  groupRemoteResultsByRepo,
+  groupStudioRemoteResultsByRepo,
+} from "./groupResults";
 
 function makeItem(overrides: Partial<RemoteModelResult>): RemoteModelResult {
   return {
@@ -143,5 +148,53 @@ describe("groupRemoteResultsByRepo", () => {
     expect(byRecent[1].repoId).toBe("unsloth/Qwen4-35B-A3B-GGUF");
     expect(byRecent[1].variants[0].filename).toContain("UD-Q4_K_XL");
     expect(byRecent[1].variants[0].isLatestUpdate).toBe(true);
+  });
+
+  it("sorts Studio repo groups distinctly for best_fit, recent, and downloads", () => {
+    const baseStudio: StudioRemoteModelResult = {
+      repoId: "org/slow-popular",
+      filename: "model-fp16.safetensors",
+      sizeBytes: BigInt(16_000_000_000),
+      quantLabel: "FP16",
+      downloads: BigInt(90_000),
+      mirror: "huggingface",
+      family: "flux1-schnell",
+      role: "t2i",
+      fit: {
+        rating: "usable_slow",
+        estimatedSeconds: 45,
+        warningCode: null,
+        recommendedQuant: null,
+      },
+      isBestForHardware: true,
+      autoPairMode: "self_contained",
+      missingCompanionBytes: BigInt(0),
+      companionCount: 0,
+      repoUpdatedAtMs: Date.UTC(2026, 10, 1),
+      updatedAtMs: Date.UTC(2026, 10, 1),
+      updateSummary: null,
+      isLatestUpdate: false,
+    };
+
+    const fastFresh: StudioRemoteModelResult = {
+      ...baseStudio,
+      repoId: "org/fast-fresh",
+      filename: "model-Q4_K_S.gguf",
+      sizeBytes: BigInt(6_500_000_000),
+      quantLabel: "Q4_K_S",
+      downloads: BigInt(1_500),
+      fit: {
+        ...baseStudio.fit,
+        rating: "fast",
+        estimatedSeconds: 8,
+      },
+      repoUpdatedAtMs: Date.UTC(2026, 11, 30),
+      updatedAtMs: Date.UTC(2026, 11, 30),
+    };
+
+    const list = [baseStudio, fastFresh];
+    expect(groupStudioRemoteResultsByRepo(list, "best_fit")[0].repoId).toBe("org/fast-fresh");
+    expect(groupStudioRemoteResultsByRepo(list, "downloads")[0].repoId).toBe("org/slow-popular");
+    expect(groupStudioRemoteResultsByRepo(list, "recent")[0].repoId).toBe("org/fast-fresh");
   });
 });

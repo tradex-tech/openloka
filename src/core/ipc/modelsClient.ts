@@ -36,12 +36,13 @@ export const modelsClient = {
     query: string;
     mirror: MirrorId;
     limit?: number;
-    onlyFitting?: boolean;
+    fitFilter?: import("@/core/types/ipc").RemoteFitFilter;
     hideDegraded?: boolean;
     sortBy?: import("@/core/types/ipc").RemoteSortBy;
   }): Promise<RemoteModelResult[]> {
     return callIpc<RemoteModelResult[]>("search_remote_models", {
       ...params,
+      fitFilter: params.fitFilter ?? "runnable",
       sortBy: params.sortBy ?? "best_fit",
     });
   },

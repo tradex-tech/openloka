@@ -184,6 +184,31 @@ pub struct RemoteFitEstimate {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
 #[serde(rename_all = "snake_case")]
+pub enum RemoteFitFilter {
+    /// Strict `Fast` and `Smooth` tiers only (excludes `UsableSlow`, `NvmeStretch`, and `NotRecommended`).
+    FastSmooth,
+    /// All tiers runnable on this machine (`Fast`, `Smooth`, `UsableSlow`, `NvmeStretch`), excluding `NotRecommended`.
+    #[default]
+    Runnable,
+    /// Unfiltered across all hardware ratings including `NotRecommended`.
+    All,
+}
+
+impl RemoteFitFilter {
+    /// Returns `true` when `rating` satisfies this hardware fit filter level.
+    pub fn matches(self, rating: ExperienceRating) -> bool {
+        match self {
+            Self::FastSmooth => matches!(rating, ExperienceRating::Fast | ExperienceRating::Smooth),
+            Self::Runnable => rating != ExperienceRating::NotRecommended,
+            Self::All => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "snake_case")]
 pub enum RemoteSortBy {
     #[default]
     BestFit,

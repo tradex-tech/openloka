@@ -108,6 +108,7 @@ export type { RankedVideoItem } from "./generated/RankedVideoItem";
 export type { RankingSource } from "./generated/RankingSource";
 export type { RankingsSnapshot } from "./generated/RankingsSnapshot";
 export type { RemoteFitEstimate } from "./generated/RemoteFitEstimate";
+export type { RemoteFitFilter } from "./generated/RemoteFitFilter";
 export type { RemoteModelResult } from "./generated/RemoteModelResult";
 export type { RemoteSortBy } from "./generated/RemoteSortBy";
 export type { RuntimeStateKind } from "./generated/RuntimeStateKind";
