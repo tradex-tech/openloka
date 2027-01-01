@@ -1,4 +1,4 @@
-use super::{AuditFinding, AuditSeverity, SecurityAuditReport, TrustTier};
+use super::{AuditFinding, AuditSeverity, RepoFileRisk, SecurityAuditReport, TrustTier};
 
 /// Built-in transparent allowlist of official labs and high-reputation quantizers (lowercase).
 pub const VERIFIED_ORGS: &[&str] = &[
@@ -78,11 +78,11 @@ pub fn levenshtein_distance(a: &str, b: &str) -> usize {
     prev[b_chars.len()]
 }
 
-/// Evaluates repository publisher trust, typosquatting risk, and suspicious file flags.
+/// Evaluates repository publisher trust, typosquatting risk, and repository file risk.
 pub fn evaluate_repo_trust(
     repo_id: &str,
     downloads: u64,
-    has_suspicious_files: bool,
+    repo_file_risk: RepoFileRisk,
     user_trusted_orgs: &[String],
     block_high_risk: bool,
 ) -> SecurityAuditReport {
@@ -112,9 +112,12 @@ pub fn evaluate_repo_trust(
         if norm_pub.len() >= 4 {
             let suspect_target = VERIFIED_ORGS.iter().copied().find(|&org| {
                 let norm_org = normalize_org_token(org);
-                norm_org.len() >= 4
-                    && norm_pub != norm_org
-                    && levenshtein_distance(&norm_pub, &norm_org) <= 2
+                if norm_org.len() < 5 || norm_pub == norm_org {
+                    return false;
+                }
+                let max_dist = if norm_org.len() >= 7 { 2 } else { 1 };
+                norm_pub.len().abs_diff(norm_org.len()) <= 1
+                    && levenshtein_distance(&norm_pub, &norm_org) <= max_dist
             });
             let phishing_suffix_impersonation = VERIFIED_ORGS.iter().copied().find(|&org| {
                 let norm_org = normalize_org_token(org);
@@ -135,23 +138,34 @@ pub fn evaluate_repo_trust(
         }
     }
 
-    if has_suspicious_files {
-        if is_verified {
+    match repo_file_risk {
+        RepoFileRisk::ExecutablePayload => {
+            if is_verified {
+                findings.push(AuditFinding {
+                    code: "EXECUTABLE_REPO_FILES".to_string(),
+                    severity: AuditSeverity::Warning,
+                    detail: "Repository includes OS executable or dropper files (ignored by OpenLoka)"
+                        .to_string(),
+                });
+            } else {
+                trust_tier = TrustTier::HighRisk;
+                findings.push(AuditFinding {
+                    code: "EXECUTABLE_REPO_FILES".to_string(),
+                    severity: AuditSeverity::Critical,
+                    detail: "Unverified repository contains OS executable or dropper files (.exe/.dll/.bat/.ps1)"
+                        .to_string(),
+                });
+            }
+        }
+        RepoFileRisk::IgnoredMlArtifacts => {
             findings.push(AuditFinding {
-                code: "SUSPICIOUS_REPO_FILES".to_string(),
-                severity: AuditSeverity::Warning,
-                detail: "Repository includes non-tensor executable or pickle files (ignored by OpenLoka)"
-                    .to_string(),
-            });
-        } else {
-            trust_tier = TrustTier::HighRisk;
-            findings.push(AuditFinding {
-                code: "SUSPICIOUS_REPO_FILES".to_string(),
-                severity: AuditSeverity::Critical,
-                detail: "Unverified repository contains executable scripts or pickle weights"
+                code: "IGNORED_NON_GGUF_FILES".to_string(),
+                severity: AuditSeverity::Info,
+                detail: "Repository also contains scripts or legacy weights (.py/.bin/.pkl); OpenLoka ignores them and only downloads GGUF files"
                     .to_string(),
             });
         }
+        RepoFileRisk::Clean => {}
     }
 
     if !is_verified
@@ -189,7 +203,7 @@ mod tests {
 
     #[test]
     fn recognizes_verified_and_user_trusted_publishers() {
-        let r = evaluate_repo_trust("unsloth/Qwen3-8B-GGUF", 50000, false, &[], true);
+        let r = evaluate_repo_trust("unsloth/Qwen3-8B-GGUF", 50000, RepoFileRisk::Clean, &[], true);
         assert_eq!(r.trust_tier, TrustTier::Verified);
         assert!(r.is_verified_publisher);
         assert!(!r.blocked_by_default);
@@ -197,7 +211,7 @@ mod tests {
         let r_custom = evaluate_repo_trust(
             "my-team/Internal-Model-GGUF",
             5,
-            false,
+            RepoFileRisk::Clean,
             &["My-Team".to_string()],
             true,
         );
@@ -208,30 +222,80 @@ mod tests {
     fn catches_homoglyph_and_phishing_suffix_typosquats() {
         for spoof in [
             "uns1oth/Qwen3-8B-GGUF",
+            "unsltoh/Qwen3-8B-GGUF",
             "Qwen-Official/Qwen3-8B-GGUF",
             "bartowsk1/Llama-3-GGUF",
             "g00gle/Gemma-4-GGUF",
         ] {
-            let r = evaluate_repo_trust(spoof, 100, false, &[], true);
+            let r = evaluate_repo_trust(spoof, 100, RepoFileRisk::Clean, &[], true);
             assert_eq!(r.trust_tier, TrustTier::HighRisk, "missed spoof {spoof}");
             assert!(r.blocked_by_default);
             assert!(r.findings.iter().any(|f| f.code == "TYPOSQUAT_SUSPECT"));
         }
+
+        // Unrelated short community handles near 4-char verified org names should not false-positive.
+        for legit in [
+            "owen/Qwen4-Uncensored-GGUF",
+            "HauhauCS/Qwen4-35B-A3B-Uncensored",
+        ] {
+            let r = evaluate_repo_trust(legit, 500, RepoFileRisk::Clean, &[], true);
+            assert_eq!(r.trust_tier, TrustTier::Community, "false positive for {legit}");
+            assert!(!r.blocked_by_default);
+        }
     }
 
     #[test]
-    fn blocks_unverified_repos_with_suspicious_files_or_fake_official_claim() {
-        let r1 = evaluate_repo_trust("random-user/cool-llm", 500, true, &[], true);
-        assert_eq!(r1.trust_tier, TrustTier::HighRisk);
-        assert!(r1.blocked_by_default);
+    fn distinguishes_ignored_ml_artifacts_from_os_executables() {
+        let r_ml = evaluate_repo_trust(
+            "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF",
+            500,
+            RepoFileRisk::IgnoredMlArtifacts,
+            &[],
+            true,
+        );
+        assert_eq!(r_ml.trust_tier, TrustTier::Community);
+        assert!(!r_ml.blocked_by_default);
+        assert!(r_ml
+            .findings
+            .iter()
+            .any(|f| f.code == "IGNORED_NON_GGUF_FILES" && f.severity == AuditSeverity::Info));
 
-        let r2 = evaluate_repo_trust("some-official-mirror/llama-gguf", 3, false, &[], true);
-        assert_eq!(r2.trust_tier, TrustTier::HighRisk);
-        assert!(r2.findings.iter().any(|f| f.code == "LOW_REP_OFFICIAL_CLAIM"));
+        let r_exe = evaluate_repo_trust(
+            "random-user/cool-llm",
+            500,
+            RepoFileRisk::ExecutablePayload,
+            &[],
+            true,
+        );
+        assert_eq!(r_exe.trust_tier, TrustTier::HighRisk);
+        assert!(r_exe.blocked_by_default);
+        assert!(r_exe
+            .findings
+            .iter()
+            .any(|f| f.code == "EXECUTABLE_REPO_FILES" && f.severity == AuditSeverity::Critical));
+
+        let r_official = evaluate_repo_trust(
+            "some-official-mirror/llama-gguf",
+            3,
+            RepoFileRisk::Clean,
+            &[],
+            true,
+        );
+        assert_eq!(r_official.trust_tier, TrustTier::HighRisk);
+        assert!(r_official
+            .findings
+            .iter()
+            .any(|f| f.code == "LOW_REP_OFFICIAL_CLAIM"));
 
         // With Option A disabled by advanced user, still HighRisk but not blocked_by_default.
-        let r3 = evaluate_repo_trust("random-user/cool-llm", 500, true, &[], false);
-        assert_eq!(r3.trust_tier, TrustTier::HighRisk);
-        assert!(!r3.blocked_by_default);
+        let r_disabled = evaluate_repo_trust(
+            "random-user/cool-llm",
+            500,
+            RepoFileRisk::ExecutablePayload,
+            &[],
+            false,
+        );
+        assert_eq!(r_disabled.trust_tier, TrustTier::HighRisk);
+        assert!(!r_disabled.blocked_by_default);
     }
 }

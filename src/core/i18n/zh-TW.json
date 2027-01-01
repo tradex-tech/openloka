@@ -18,16 +18,18 @@
     "tiers": {
       "verified": "官方驗證",
       "community": "社群來源",
-      "high_risk": "高風險"
+      "high_risk": "安全風險"
     },
     "blockedShort": "已封鎖",
-    "blockedHint": "偵測到仿冒風險或可疑檔案，預設已封鎖下載。可至「設定 → 安全與信任」檢視或調整。",
+    "blockedHint": "偵測到疑似仿冒組織或可執行危險檔案（.exe/.dll/.bat/.ps1），預設已封鎖下載。可至「設定 → 安全與信任」檢視或調整。",
+    "templateFlaggedShort": "模板風險",
+    "templateFlaggedHint": "模型內建的 chat_template 觸發了靜態安全稽核告警，建議強制切換為安全內建模板。",
     "sha256Ready": "支援官方 LFS SHA-256 強校驗",
     "sha256Unavailable": "此檔案無單檔 LFS SHA-256 摘要（分片或鏡像未提供）",
     "settingsTitle": "模型安全與信任（Model Trust Shield）",
-    "settingsDesc": "零遙測本機靜態防護：攔截仿冒帳號、危險腳本／Pickle 副檔名、異常 chat_template 注入與鏡像竄改。",
-    "blockHighRiskLabel": "預設封鎖高風險模型下載（建議開啟）",
-    "blockHighRiskDesc": "開啟後，疑似仿冒官方組織或夾帶可疑腳本的倉庫將直接鎖定一鍵下載按鈕。",
+    "settingsDesc": "零遙測本機靜態防護：攔截疑似仿冒帳號、作業系統可執行檔（.exe/.dll/.bat/.ps1）、異常 chat_template 注入與鏡像竄改；不對模型內容傾向或無限制版本做審查或封鎖。",
+    "blockHighRiskLabel": "預設封鎖安全風險模型下載（建議開啟）",
+    "blockHighRiskDesc": "開啟後，疑似仿冒官方組織或未認證且夾帶系統可執行檔的倉庫將直接鎖定一鍵下載按鈕。倉庫中普通的 .py/.bin 附帶檔案會被自動忽略，不影響安全的 .gguf 下載。",
     "customTrustedTitle": "個人信任發布者白名單",
     "customTrustedPlaceholder": "輸入 Hugging Face 組織名稱（例如 my-org）",
     "builtInTrustedTitle": "內建官方／高信譽組織清單"
@@ -272,6 +274,11 @@
     "autoAcceleratedHint": "已自動配對官方校驗的極速伴生組件，啟動時自動生效。",
     "autoOptimized": "已自動優化",
     "autoOptimizedHint": "自動將大體積逐層嵌入表保留在硬碟按需讀取，大幅降低記憶體佔用。",
+    "traits": {
+      "uncensored": "無限制版",
+      "uncensoredTitle": "無限制 / 去拒絕變體（Uncensored）",
+      "uncensoredDesc": "該模型減少或移除了預設的回答拒絕限制。此標籤僅用於說明模型輸出特性，與檔案或系統安全性無關。"
+    },
     "enableAcceleration": "啟用加速",
     "enablingAcceleration": "設定中...",
     "includeAcceleratorOption": "同時設定自動加速組件（+{{size}}）",

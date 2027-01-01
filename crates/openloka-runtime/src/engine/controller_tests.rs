@@ -148,6 +148,7 @@ async fn real_uma_gemma4_26b_direct_launch_and_throughput_verify() {
         sha256_verified: false,
         template_audit_status: None,
         force_safe_template: false,
+        traits: Vec::new(),
     };
     let engine = EngineRecord {
         id: "verify-llama-vk".to_string(),

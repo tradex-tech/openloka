@@ -121,6 +121,7 @@ export function applyDevPreviewIfRequested(
           sha256Verified: true,
           templateAuditStatus: "clean",
           forceSafeTemplate: false,
+          traits: [],
         },
         {
           id: "preview-gemma3-12b",
@@ -144,6 +145,7 @@ export function applyDevPreviewIfRequested(
           sha256Verified: true,
           templateAuditStatus: "clean",
           forceSafeTemplate: false,
+          traits: [],
         },
       ],
       packs: [

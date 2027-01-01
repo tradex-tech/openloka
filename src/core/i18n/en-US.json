@@ -18,16 +18,18 @@
     "tiers": {
       "verified": "Verified",
       "community": "Community",
-      "high_risk": "High Risk"
+      "high_risk": "Security Risk"
     },
     "blockedShort": "Blocked",
-    "blockedHint": "Suspected impersonation or suspicious files detected. Blocked by default; review in Settings -> Security & Trust.",
+    "blockedHint": "Suspected impersonation or executable payloads (.exe/.dll/.bat/.ps1) detected. Blocked by default; review in Settings -> Security & Trust.",
+    "templateFlaggedShort": "Template Risk",
+    "templateFlaggedHint": "Embedded chat_template triggered static security audit rules. OpenLoka recommends forcing a safe built-in template.",
     "sha256Ready": "Official LFS SHA-256 verified on download",
     "sha256Unavailable": "No single-file LFS SHA-256 digest available (sharded or mirror)",
     "settingsTitle": "Model Security & Trust Shield",
-    "settingsDesc": "Zero-telemetry local static defense against typosquats, scripts/pickle payloads, chat_template injection, and mirror tampering.",
+    "settingsDesc": "Zero-telemetry local static defense against impersonating publishers, executable payloads (.exe/.dll/.bat/.ps1), chat_template injection, and mirror tampering. Standard ML repos containing only GGUF downloads are never blocked for content alignment.",
     "blockHighRiskLabel": "Block high-risk model downloads by default (Recommended)",
-    "blockHighRiskDesc": "Locks 1-click downloads for suspected impersonating publishers or repositories containing executable/pickle files.",
+    "blockHighRiskDesc": "Locks 1-click downloads for suspected impersonating publishers or unverified repositories containing OS executable payloads. OpenLoka ignores sibling .py/.bin scripts and only downloads safe model formats.",
     "customTrustedTitle": "Custom Trusted Publishers",
     "customTrustedPlaceholder": "Enter Hugging Face org handle (e.g. my-org)",
     "builtInTrustedTitle": "Built-in Verified Organizations"
@@ -272,6 +274,11 @@
     "autoAcceleratedHint": "Verified speed companion is active automatically for this model.",
     "autoOptimized": "Auto-optimized",
     "autoOptimizedHint": "Large per-layer lookup tables stream lazily from SSD to save memory.",
+    "traits": {
+      "uncensored": "Uncensored",
+      "uncensoredTitle": "Uncensored / Abliterated Variant",
+      "uncensoredDesc": "This model reduces or removes default refusal behavior. This label describes model output characteristics only and is unrelated to file or system security."
+    },
     "enableAcceleration": "Accelerate",
     "enablingAcceleration": "Enabling...",
     "includeAcceleratorOption": "Include verified speed companion (+{{size}})",

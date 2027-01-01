@@ -358,21 +358,24 @@ pub fn group_sharded_files(files: Vec<RawRepoFile>) -> Vec<(String, u64, u32)> {
     singles
 }
 
-/// Extracts `(has_suspicious_files, expected_sha256_by_filename)` from a mirror tree JSON.
+/// Extracts `(repo_file_risk, expected_sha256_by_filename)` from a mirror tree JSON.
 pub fn parse_repo_security_metadata(
     mirror: MirrorId,
     json_str: &str,
-) -> (bool, std::collections::HashMap<String, String>) {
-    let mut has_suspicious = false;
+) -> (
+    openloka_core::security::RepoFileRisk,
+    std::collections::HashMap<String, String>,
+) {
+    let mut repo_file_risk = openloka_core::security::RepoFileRisk::Clean;
     let mut hashes = std::collections::HashMap::new();
     match mirror {
         MirrorId::HuggingFace | MirrorId::HfMirror => {
             if let Ok(entries) = serde_json::from_str::<Vec<HfTreeEntry>>(json_str) {
                 for e in entries {
                     if e.kind == "file" {
-                        if openloka_core::security::format_gate::is_forbidden_repo_filename(&e.path) {
-                            has_suspicious = true;
-                        }
+                        repo_file_risk = repo_file_risk.merge(
+                            openloka_core::security::classify_repo_filename(&e.path),
+                        );
                         if let Some(oid) = e
                             .lfs
                             .map(|l| l.oid.trim().to_ascii_lowercase())
@@ -388,17 +391,17 @@ pub fn parse_repo_security_metadata(
             if let Ok(resp) = serde_json::from_str::<ModelScopeFilesResp>(json_str) {
                 if let Some(files) = resp.data.map(|d| d.files) {
                     for f in files {
-                        if f.kind != "tree"
-                            && openloka_core::security::format_gate::is_forbidden_repo_filename(&f.path)
-                        {
-                            has_suspicious = true;
+                        if f.kind != "tree" {
+                            repo_file_risk = repo_file_risk.merge(
+                                openloka_core::security::classify_repo_filename(&f.path),
+                            );
                         }
                     }
                 }
             }
         }
     }
-    (has_suspicious, hashes)
+    (repo_file_risk, hashes)
 }
 
 /// Builds locally scored `RemoteModelResult` list for a single repo, pins best quant, applies filters.
@@ -419,7 +422,7 @@ pub fn build_scored_repo_results(
         raw_files,
         only_fitting,
         hide_degraded,
-        false,
+        openloka_core::security::RepoFileRisk::Clean,
         &std::collections::HashMap::new(),
         None,
     )
@@ -435,7 +438,7 @@ pub fn build_scored_repo_results_with_security(
     raw_files: Vec<RawRepoFile>,
     only_fitting: bool,
     hide_degraded: bool,
-    has_suspicious_files: bool,
+    repo_file_risk: openloka_core::security::RepoFileRisk,
     sha256_map: &std::collections::HashMap<String, String>,
     store: Option<&crate::store::Store>,
 ) -> Vec<RemoteModelResult> {
@@ -456,9 +459,10 @@ pub fn build_scored_repo_results_with_security(
                 store,
                 repo_id,
                 downloads,
-                has_suspicious_files,
+                repo_file_risk,
                 expected_sha256.clone(),
             );
+            let traits = openloka_core::detect_model_traits(&[repo_id, &filename]);
             RemoteModelResult {
                 repo_id: repo_id.to_string(),
                 filename,
@@ -472,6 +476,7 @@ pub fn build_scored_repo_results_with_security(
                 is_best_for_hardware: false,
                 expected_sha256,
                 security: Some(security),
+                traits,
             }
         })
         .collect();
@@ -507,6 +512,16 @@ pub fn build_scored_repo_results_with_security(
 pub async fn search_remote_models(
     hw: &HardwareSnapshot,
     opts: &SearchOptions,
+) -> Result<Vec<RemoteModelResult>, AppError> {
+    search_remote_models_with_store(hw, opts, None).await
+}
+
+/// Live fit-aware remote search evaluating publisher trust directly against `store`
+/// (custom trusted publishers & Option A policy).
+pub async fn search_remote_models_with_store(
+    hw: &HardwareSnapshot,
+    opts: &SearchOptions,
+    store: Option<&crate::store::Store>,
 ) -> Result<Vec<RemoteModelResult>, AppError> {
     crate::extensions::ensure_outbound_network_allowed("hub_search")?;
     let ua = crate::paths::AppPaths::global()
@@ -553,6 +568,7 @@ pub async fn search_remote_models(
     let only_fitting = opts.only_fitting;
     let hide_degraded = opts.hide_degraded;
     let token_owned = token.map(str::to_string);
+    let store_owned = store.cloned();
 
     let per_repo: Vec<Vec<RemoteModelResult>> = stream::iter(
         repos
@@ -565,6 +581,7 @@ pub async fn search_remote_models(
         .map(|(repo_id, downloads)| {
             let client = client.clone();
             let token_owned = token_owned.clone();
+            let store_owned = store_owned.clone();
             async move {
                 let files_url = build_repo_files_url(mirror, &repo_id);
                 let mut req = client.get(&files_url);
@@ -583,7 +600,7 @@ pub async fn search_remote_models(
                 let Ok(raw_files) = parse_repo_files_json(mirror, &files_body) else {
                     return Vec::new();
                 };
-                let (has_suspicious, sha_map) = parse_repo_security_metadata(mirror, &files_body);
+                let (repo_file_risk, sha_map) = parse_repo_security_metadata(mirror, &files_body);
                 build_scored_repo_results_with_security(
                     hw,
                     mirror,
@@ -592,9 +609,9 @@ pub async fn search_remote_models(
                     raw_files,
                     only_fitting,
                     hide_degraded,
-                    has_suspicious,
+                    repo_file_risk,
                     &sha_map,
-                    None,
+                    store_owned.as_ref(),
                 )
             }
         })
@@ -853,6 +870,65 @@ mod tests {
         assert_eq!(shards.len(), 1);
         assert_eq!(shards[0].2, 2);
         assert!(shards[0].0.contains("UD-Q4_K_M"));
+    }
+
+    #[test]
+    fn separates_uncensored_trait_from_repo_security_risk() {
+        let ml_tree = r#"[
+            {"type":"file","path":"Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf","size":20000000000},
+            {"type":"file","path":"abliterate.py","size":4096},
+            {"type":"file","path":"imatrix.bin","size":1024}
+        ]"#;
+        let (ml_risk, _) = parse_repo_security_metadata(MirrorId::HuggingFace, ml_tree);
+        assert_eq!(ml_risk, openloka_core::security::RepoFileRisk::IgnoredMlArtifacts);
+
+        let exe_tree = r#"[
+            {"type":"file","path":"Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf","size":20000000000},
+            {"type":"file","path":"setup.exe","size":4096}
+        ]"#;
+        let (exe_risk, _) = parse_repo_security_metadata(MirrorId::HuggingFace, exe_tree);
+        assert_eq!(exe_risk, openloka_core::security::RepoFileRisk::ExecutablePayload);
+
+        let hw = sample_hw();
+        let raw_files = vec![RawRepoFile {
+            filename: "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf".to_string(),
+            size_bytes: 18_000_000_000,
+        }];
+        let community_results = build_scored_repo_results_with_security(
+            &hw,
+            MirrorId::HuggingFace,
+            "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF",
+            500,
+            raw_files.clone(),
+            false,
+            false,
+            ml_risk,
+            &std::collections::HashMap::new(),
+            None,
+        );
+        assert_eq!(community_results.len(), 1);
+        let c_sec = community_results[0].security.as_ref().unwrap();
+        assert_eq!(c_sec.trust_tier, openloka_core::TrustTier::Community);
+        assert!(!c_sec.blocked_by_default);
+        assert_eq!(community_results[0].traits, vec![openloka_core::ModelTrait::Uncensored]);
+
+        let blocked_results = build_scored_repo_results_with_security(
+            &hw,
+            MirrorId::HuggingFace,
+            "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF",
+            500,
+            raw_files,
+            false,
+            false,
+            exe_risk,
+            &std::collections::HashMap::new(),
+            None,
+        );
+        assert_eq!(blocked_results.len(), 1);
+        let b_sec = blocked_results[0].security.as_ref().unwrap();
+        assert_eq!(b_sec.trust_tier, openloka_core::TrustTier::HighRisk);
+        assert!(b_sec.blocked_by_default);
+        assert_eq!(blocked_results[0].traits, vec![openloka_core::ModelTrait::Uncensored]);
     }
 
     #[tokio::test]

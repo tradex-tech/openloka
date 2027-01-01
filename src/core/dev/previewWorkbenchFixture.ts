@@ -62,6 +62,7 @@ export function applyChatWorkbenchPreview(state: string): boolean {
       sha256Verified: true,
       templateAuditStatus: "clean",
       forceSafeTemplate: false,
+      traits: [],
     },
     {
       id: "wb-qwen3vl-8b",
@@ -85,6 +86,7 @@ export function applyChatWorkbenchPreview(state: string): boolean {
       sha256Verified: true,
       templateAuditStatus: "clean",
       forceSafeTemplate: false,
+      traits: [],
     },
     {
       id: "wb-qwen3-4b",
@@ -108,6 +110,7 @@ export function applyChatWorkbenchPreview(state: string): boolean {
       sha256Verified: true,
       templateAuditStatus: "clean",
       forceSafeTemplate: false,
+      traits: [],
     },
   ];
 

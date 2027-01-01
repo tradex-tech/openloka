@@ -80,6 +80,7 @@ fn make_remote(filename: &str, size_bytes: u64, hw: &HardwareSnapshot) -> Remote
         is_best_for_hardware: false,
         expected_sha256: None,
         security: None,
+        traits: Vec::new(),
     }
 }
 

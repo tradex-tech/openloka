@@ -75,6 +75,7 @@ fn sample_dense_model(id: &str) -> ModelRecord {
         sha256_verified: true,
         template_audit_status: None,
         force_safe_template: false,
+        traits: Vec::new(),
     }
 }
 
@@ -291,6 +292,7 @@ async fn real_empirical_speedup_gate_intercepts_low_gain_pair() {
         sha256_verified: true,
         template_audit_status: None,
         force_safe_template: false,
+        traits: Vec::new(),
     };
 
     let hw = create_hardware_probe().snapshot().await.unwrap();

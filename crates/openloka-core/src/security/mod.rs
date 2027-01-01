@@ -3,7 +3,9 @@ pub mod gguf_audit;
 pub mod onnx_audit;
 pub mod trust;
 
-pub use format_gate::{validate_artifact_filename, ModelArtifactKind};
+pub use format_gate::{
+    classify_repo_filename, validate_artifact_filename, ModelArtifactKind, RepoFileRisk,
+};
 pub use gguf_audit::{
     audit_chat_template, audit_gguf_header_bounds, safe_builtin_template_for_arch,
     GGUF_MAX_KV_PAIRS, GGUF_MAX_TEMPLATE_BYTES, GGUF_MAX_TENSORS,

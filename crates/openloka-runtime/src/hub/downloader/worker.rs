@@ -618,7 +618,7 @@ impl DownloadManager {
                         Some(&store),
                         &repo_id,
                         0,
-                        false,
+                        openloka_core::security::RepoFileRisk::Clean,
                         expected_sha256,
                     );
                     if let Some(rep) = verified_report {

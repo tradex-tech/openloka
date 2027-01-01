@@ -201,6 +201,8 @@ pub struct RemoteModelResult {
     pub expected_sha256: Option<String>,
     #[serde(default)]
     pub security: Option<crate::security::SecurityAuditReport>,
+    #[serde(default)]
+    pub traits: Vec<crate::ModelTrait>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -322,4 +324,6 @@ pub struct ModelRecord {
     pub template_audit_status: Option<String>,
     #[serde(default)]
     pub force_safe_template: bool,
+    #[serde(default)]
+    pub traits: Vec<crate::ModelTrait>,
 }

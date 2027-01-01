@@ -29,6 +29,7 @@ function makePreviewVariant(
     isBestForHardware: true,
     expectedSha256: null,
     security: null,
+    traits: [],
   };
 }
 

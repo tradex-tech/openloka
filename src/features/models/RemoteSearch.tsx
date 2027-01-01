@@ -7,6 +7,7 @@ import { Card } from "@/core/components/Card";
 import { InfoTooltip } from "@/core/components/InfoTooltip";
 import { ArchBadge, HelpIconTooltip, QuantBadge } from "@/core/components/QuantBadge";
 import { SelectPopover } from "@/core/components/SelectPopover";
+import { ModelTraitBadges } from "@/core/components/ModelTraitBadges";
 import { TrustBadge } from "@/core/components/TrustBadge";
 import { formatGiB, ratingBadgeClass } from "@/core/components/format";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
@@ -194,7 +195,8 @@ export function RemoteSearch({
                 disabled={Boolean(item.security?.blockedByDefault)}
                 title={
                   item.security?.blockedByDefault
-                    ? t("security.blockedHint")
+                    ? item.security.findings.find((f) => f.severity === "critical")?.detail ??
+                      t("security.blockedHint")
                     : undefined
                 }
                 onClick={() => onDownload(item)}
@@ -350,8 +352,12 @@ export function RemoteSearch({
                       <Badge className="font-mono text-[11px]">{group.author}</Badge>
                     )}
                     {group.bestItem.security && (
-                      <TrustBadge tier={group.bestItem.security.trustTier} />
+                      <TrustBadge
+                        tier={group.bestItem.security.trustTier}
+                        findings={group.bestItem.security.findings}
+                      />
                     )}
+                    <ModelTraitBadges traits={group.bestItem.traits} />
                     <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                       {group.repoName}
                     </h3>

@@ -10,7 +10,7 @@ use openloka_runtime::hub::rankings::load_evaluated_rankings;
 use openloka_runtime::{create_hardware_probe, EventSink};
 use openloka_runtime::hub::preflight::preflight_remote_gguf_with_token;
 use openloka_runtime::hub::scanner::scan_all_models;
-use openloka_runtime::hub::search::{search_remote_models as runtime_search, SearchOptions};
+use openloka_runtime::hub::search::SearchOptions;
 use serde_json::json;
 use tauri::{AppHandle, State};
 
@@ -128,25 +128,8 @@ pub async fn search_remote_models(
         hide_degraded: hide_degraded.unwrap_or(false),
         hf_token: state.store.get_hf_token(),
     };
-    let mut items = runtime_search(&hw, &opts).await?;
-    // Re-evaluate trust tier against user's persisted custom trusted publishers & Option A policy.
-    let sec_settings = state.store.get_security_settings();
-    for item in &mut items {
-        let has_suspicious = item
-            .security
-            .as_ref()
-            .is_some_and(|s| s.findings.iter().any(|f| f.code == "SUSPICIOUS_REPO_FILES"));
-        let mut rep = openloka_core::security::evaluate_repo_trust(
-            &item.repo_id,
-            item.downloads,
-            has_suspicious,
-            &sec_settings.trusted_publishers,
-            sec_settings.block_high_risk,
-        );
-        rep.sha256_expected = item.expected_sha256.clone();
-        item.security = Some(rep);
-    }
-    Ok(items)
+    openloka_runtime::hub::search::search_remote_models_with_store(&hw, &opts, Some(&state.store))
+        .await
 }
 
 #[tauri::command]
@@ -175,13 +158,17 @@ pub async fn preflight_remote_gguf(
         Some(&state.store),
         &repo_id,
         0,
-        false,
+        openloka_core::security::RepoFileRisk::Clean,
         None,
     );
     if let Some(prev) = res.security {
         repo_sec.template_audit_status = prev.template_audit_status;
         repo_sec.suggested_safe_template = prev.suggested_safe_template;
-        repo_sec.findings.extend(prev.findings);
+        repo_sec.findings.extend(
+            prev.findings
+                .into_iter()
+                .filter(|f| f.code.starts_with("TEMPLATE_")),
+        );
     }
     res.security = Some(repo_sec);
     Ok(res)

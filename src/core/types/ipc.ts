@@ -84,6 +84,7 @@ export type { ModelDirectory } from "./generated/ModelDirectory";
 export type { ModelProfile } from "./generated/ModelProfile";
 export type { ModelRecord } from "./generated/ModelRecord";
 export type { ModelSourceType } from "./generated/ModelSourceType";
+export type { ModelTrait } from "./generated/ModelTrait";
 export type { NpuAcceleratorStatus } from "./generated/NpuAcceleratorStatus";
 export type { OcrResult } from "./generated/OcrResult";
 export type { OcrTextBlock } from "./generated/OcrTextBlock";

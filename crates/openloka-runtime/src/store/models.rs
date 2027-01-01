@@ -333,7 +333,13 @@ fn map_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelRecord> {
     let metadata: Option<GgufMetadata> = meta_json
         .as_deref()
         .and_then(|s| serde_json::from_str(s).ok());
+    let display_name: String = row.get(1)?;
     let path: String = row.get(2)?;
+    let general_name = metadata
+        .as_ref()
+        .and_then(|m| m.general_name.as_deref())
+        .unwrap_or("");
+    let traits = openloka_core::detect_model_traits(&[&display_name, &path, general_name]);
     let quant_quality_tier = metadata
         .as_ref()
         .map(|m| m.quant_quality_tier)
@@ -341,7 +347,7 @@ fn map_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelRecord> {
 
     Ok(ModelRecord {
         id: row.get(0)?,
-        display_name: row.get(1)?,
+        display_name,
         path,
         source_type: parse_model_source(&source_str),
         directory_id: row.get(4)?,
@@ -363,5 +369,6 @@ fn map_model_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelRecord> {
         sha256_verified: row.get::<_, Option<i64>>(17)?.unwrap_or(0) != 0,
         template_audit_status: row.get(18)?,
         force_safe_template: row.get::<_, Option<i64>>(19)?.unwrap_or(0) != 0,
+        traits,
     })
 }

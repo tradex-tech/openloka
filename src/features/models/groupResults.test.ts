@@ -15,6 +15,7 @@ function makeItem(overrides: Partial<RemoteModelResult>): RemoteModelResult {
     isBestForHardware: false,
     expectedSha256: null,
     security: null,
+    traits: [],
     fit: {
       rating: "fast",
       fitScore: 95,

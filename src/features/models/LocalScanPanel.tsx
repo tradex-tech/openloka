@@ -8,6 +8,7 @@ import {
   HardDrive,
   Loader2,
   Play,
+  ShieldAlert,
   Trash2,
   Upload,
   Zap,
@@ -16,7 +17,9 @@ import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { Card } from "@/core/components/Card";
 import { Modal } from "@/core/components/Modal";
+import { ModelTraitBadges } from "@/core/components/ModelTraitBadges";
 import { ArchBadge, HelpIconTooltip, QuantBadge } from "@/core/components/QuantBadge";
+import { TrustBadge } from "@/core/components/TrustBadge";
 import { formatGiB } from "@/core/components/format";
 import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type {
@@ -413,6 +416,18 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
                         <span className="truncate text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
                           {m.displayName}
                         </span>
+                        <ModelTraitBadges traits={m.traits} className="shrink-0" />
+                        {m.trustTier === "high_risk" && (
+                          <TrustBadge tier="high_risk" className="shrink-0" />
+                        )}
+                        {m.templateAuditStatus === "flagged" && (
+                          <span title={t("security.templateFlaggedHint")} className="shrink-0">
+                            <Badge className="inline-flex items-center gap-1 border-red-500/40 bg-red-500/15 text-[10px] text-red-700 dark:text-red-300">
+                              <ShieldAlert className="h-3 w-3 shrink-0" />
+                              <span>{t("security.templateFlaggedShort")}</span>
+                            </Badge>
+                          </span>
+                        )}
                         {hasLazyOptimization ? (
                           <span title={t("models.autoOptimizedHint")} className="shrink-0">
                             <Badge className="border-emerald-500/25 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300">

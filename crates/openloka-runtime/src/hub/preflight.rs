@@ -66,17 +66,24 @@ pub async fn preflight_remote_gguf_with_token(
     };
     let mut res = preflight_remote_gguf_from_url_with_siblings(
         hw,
-        &url,
-        &sibling_urls,
-        filename,
-        total_size_bytes,
-        shard_count,
-        token,
+        PreflightProbeRequest {
+            url: &url,
+            sibling_urls: &sibling_urls,
+            repo_id: Some(repo_id),
+            filename,
+            total_size_bytes,
+            shard_count,
+            bearer_token: token,
+        },
     )
     .await;
     if res.security.is_none() {
         res.security = Some(crate::hub::security::SecurityGate::evaluate_remote(
-            None, repo_id, 0, false, None,
+            None,
+            repo_id,
+            0,
+            openloka_core::security::RepoFileRisk::Clean,
+            None,
         ));
     }
     res
@@ -104,25 +111,42 @@ pub async fn preflight_remote_gguf_from_url_with_token(
 ) -> PreFlightResult {
     preflight_remote_gguf_from_url_with_siblings(
         hw,
-        url,
-        &[],
-        filename,
-        total_size_bytes,
-        shard_count,
-        bearer_token,
+        PreflightProbeRequest {
+            url,
+            sibling_urls: &[],
+            repo_id: None,
+            filename,
+            total_size_bytes,
+            shard_count,
+            bearer_token,
+        },
     )
     .await
 }
 
-async fn preflight_remote_gguf_from_url_with_siblings(
-    hw: &HardwareSnapshot,
-    url: &str,
-    sibling_urls: &[String],
-    filename: &str,
+struct PreflightProbeRequest<'a> {
+    url: &'a str,
+    sibling_urls: &'a [String],
+    repo_id: Option<&'a str>,
+    filename: &'a str,
     total_size_bytes: u64,
     shard_count: u32,
-    bearer_token: Option<&str>,
+    bearer_token: Option<&'a str>,
+}
+
+async fn preflight_remote_gguf_from_url_with_siblings(
+    hw: &HardwareSnapshot,
+    req: PreflightProbeRequest<'_>,
 ) -> PreFlightResult {
+    let PreflightProbeRequest {
+        url,
+        sibling_urls,
+        repo_id,
+        filename,
+        total_size_bytes,
+        shard_count,
+        bearer_token,
+    } = req;
     let l1 = estimate_remote_fit(hw, filename, total_size_bytes);
     if !crate::extensions::is_outbound_network_allowed() {
         return fallback_result(
@@ -191,9 +215,9 @@ async fn preflight_remote_gguf_from_url_with_siblings(
                 }
                 let mut sec = crate::hub::security::SecurityGate::evaluate_remote(
                     None,
-                    filename,
+                    repo_id.unwrap_or(filename),
                     0,
-                    false,
+                    openloka_core::security::RepoFileRisk::Clean,
                     None,
                 );
                 if let Ok(Some(tpl)) =

@@ -1,19 +1,63 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, CheckCircle2, Download, Loader2, ShieldAlert, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Info, Loader2, ShieldAlert, Zap } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { MemoryTierBar } from "@/core/components/MemoryTierBar";
 import { Modal } from "@/core/components/Modal";
+import { ModelTraitBadges } from "@/core/components/ModelTraitBadges";
 import { TrustBadge } from "@/core/components/TrustBadge";
 import { formatBytes, ratingBadgeClass } from "@/core/components/format";
 import { tauriClient } from "@/core/ipc/tauriClient";
 import type {
+  AuditFinding,
   DownloadTask,
   LlmAcceleratorPack,
   PreFlightResult,
   RemoteModelResult,
+  SecurityAuditReport,
+  TrustTier,
 } from "@/core/types/ipc";
+
+const TRUST_RANK: Record<TrustTier, number> = {
+  verified: 0,
+  community: 1,
+  high_risk: 2,
+};
+
+function mergeSecurityReports(
+  searchSec: SecurityAuditReport | null | undefined,
+  probedSec: SecurityAuditReport | null | undefined,
+): SecurityAuditReport | null {
+  if (!searchSec && !probedSec) return null;
+  if (!searchSec) return probedSec ?? null;
+  if (!probedSec) return searchSec;
+  const stricter =
+    TRUST_RANK[searchSec.trustTier] >= TRUST_RANK[probedSec.trustTier]
+      ? searchSec.trustTier
+      : probedSec.trustTier;
+  const seen = new Set<string>();
+  const findings: AuditFinding[] = [];
+  for (const f of [...searchSec.findings, ...probedSec.findings]) {
+    const key = `${f.code}:${f.detail}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      findings.push(f);
+    }
+  }
+  return {
+    trustTier: stricter,
+    publisher: probedSec.publisher || searchSec.publisher,
+    isVerifiedPublisher: searchSec.isVerifiedPublisher || probedSec.isVerifiedPublisher,
+    sha256Expected: searchSec.sha256Expected ?? probedSec.sha256Expected,
+    sha256Verified: searchSec.sha256Verified || probedSec.sha256Verified,
+    templateAuditStatus: probedSec.templateAuditStatus || searchSec.templateAuditStatus,
+    findings,
+    blockedByDefault: Boolean(searchSec.blockedByDefault || probedSec.blockedByDefault),
+    suggestedSafeTemplate:
+      probedSec.suggestedSafeTemplate ?? searchSec.suggestedSafeTemplate,
+  };
+}
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { ActiveDownloadButton } from "./downloadMatch";
 import { basenameOf } from "./groupResults";
@@ -103,8 +147,11 @@ export function PreFlightPreviewModal({
       {item && (
         <div className="space-y-4">
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 p-3 text-xs">
-            <div className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-              {basenameOf(item.filename)}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="font-mono text-sm font-semibold text-[var(--text-primary)]">
+                {basenameOf(item.filename)}
+              </div>
+              <ModelTraitBadges traits={item.traits} />
             </div>
             <div className="mt-1 font-mono tabular-nums text-[var(--text-muted)]">
               {item.repoId} · {formatBytes(item.sizeBytes)}
@@ -123,7 +170,7 @@ export function PreFlightPreviewModal({
           )}
 
           {(() => {
-            const sec = result?.security ?? item.security;
+            const sec = mergeSecurityReports(item.security, result?.security);
             if (!sec) return null;
             return (
               <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/50 p-2.5 text-xs">
@@ -146,10 +193,16 @@ export function PreFlightPreviewModal({
                     className={`flex items-start gap-1.5 text-[11px] ${
                       f.severity === "critical"
                         ? "text-red-700 dark:text-red-300"
-                        : "text-amber-700 dark:text-amber-300"
+                        : f.severity === "warning"
+                          ? "text-amber-700 dark:text-amber-300"
+                          : "text-[var(--text-muted)]"
                     }`}
                   >
-                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    {f.severity === "info" ? (
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    )}
                     <span>{f.detail}</span>
                   </div>
                 ))}
@@ -266,24 +319,24 @@ export function PreFlightPreviewModal({
                 onClick={onGoToDownloads}
               />
             ) : (
-              <Button
-                size="sm"
-                variant={
-                  (result?.security ?? item.security)?.blockedByDefault
-                    ? "secondary"
-                    : "primary"
-                }
-                disabled={Boolean((result?.security ?? item.security)?.blockedByDefault)}
-                onClick={() => {
-                  onConfirmDownload(item, includeAccelerator);
-                  onClose();
-                }}
-              >
-                <Download className="h-3.5 w-3.5" />
-                {(result?.security ?? item.security)?.blockedByDefault
-                  ? t("security.blockedShort")
-                  : t("common.download")}
-              </Button>
+              (() => {
+                const mergedSec = mergeSecurityReports(item.security, result?.security);
+                const isBlocked = Boolean(mergedSec?.blockedByDefault);
+                return (
+                  <Button
+                    size="sm"
+                    variant={isBlocked ? "secondary" : "primary"}
+                    disabled={isBlocked}
+                    onClick={() => {
+                      onConfirmDownload(item, includeAccelerator);
+                      onClose();
+                    }}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {isBlocked ? t("security.blockedShort") : t("common.download")}
+                  </Button>
+                );
+              })()
             )}
           </div>
         </div>

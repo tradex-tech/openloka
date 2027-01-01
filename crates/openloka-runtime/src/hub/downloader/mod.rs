@@ -229,7 +229,7 @@ impl DownloadManager {
             &repo_id,
             &filename,
             openloka_core::security::ModelArtifactKind::Llm,
-            false,
+            openloka_core::security::RepoFileRisk::Clean,
         )?;
         let shard_names = expand_shard_filenames(&filename);
         let shards: Vec<(String, String)> = shard_names

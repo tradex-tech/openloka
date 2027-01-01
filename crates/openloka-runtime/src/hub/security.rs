@@ -5,7 +5,7 @@ use std::path::Path;
 use openloka_core::gguf::read_gguf_chat_template;
 use openloka_core::security::{
     audit_chat_template, audit_onnx_file, evaluate_repo_trust, validate_artifact_filename,
-    AuditFinding, AuditSeverity, ModelArtifactKind, SecurityAuditReport, TrustTier,
+    AuditFinding, AuditSeverity, ModelArtifactKind, RepoFileRisk, SecurityAuditReport, TrustTier,
 };
 use openloka_core::AppError;
 use sha2::{Digest, Sha256};
@@ -33,7 +33,7 @@ impl SecurityGate {
         store: Option<&Store>,
         repo_id: &str,
         downloads: u64,
-        has_suspicious_files: bool,
+        repo_file_risk: RepoFileRisk,
         expected_sha256: Option<String>,
     ) -> SecurityAuditReport {
         let settings = store
@@ -42,7 +42,7 @@ impl SecurityGate {
         let mut report = evaluate_repo_trust(
             repo_id,
             downloads,
-            has_suspicious_files,
+            repo_file_risk,
             &settings.trusted_publishers,
             settings.block_high_risk,
         );
@@ -56,7 +56,7 @@ impl SecurityGate {
         repo_id: &str,
         filename: &str,
         kind: ModelArtifactKind,
-        has_suspicious_files: bool,
+        repo_file_risk: RepoFileRisk,
     ) -> Result<SecurityAuditReport, AppError> {
         if let Err(finding) = validate_artifact_filename(filename, kind) {
             return Err(AppError::InvalidArgument(format!(
@@ -64,7 +64,7 @@ impl SecurityGate {
                 finding.detail
             )));
         }
-        let report = Self::evaluate_remote(store, repo_id, 0, has_suspicious_files, None);
+        let report = Self::evaluate_remote(store, repo_id, 0, repo_file_risk, None);
         if report.blocked_by_default {
             let reason = report
                 .findings
@@ -219,7 +219,7 @@ mod tests {
             "uns1oth/Qwen3-8B-GGUF",
             "Qwen3-8B-Q4_K_M.gguf",
             ModelArtifactKind::Llm,
-            false,
+            RepoFileRisk::Clean,
         )
         .unwrap_err();
         assert!(err.to_string().contains("ERR_SECURITY_HIGH_RISK_BLOCKED"));
@@ -229,10 +229,44 @@ mod tests {
             "unsloth/Qwen3-8B-GGUF",
             "evil.pkl",
             ModelArtifactKind::Llm,
-            false,
+            RepoFileRisk::Clean,
         )
         .unwrap_err();
         assert!(err_ext.to_string().contains("ERR_SECURITY_FORMAT_BLOCKED"));
+
+        // Direct download of .py/.pkl remains strictly blocked even from community repos.
+        let err_py = SecurityGate::enforce_download_allowed(
+            None,
+            "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF",
+            "abliterate.py",
+            ModelArtifactKind::Llm,
+            RepoFileRisk::IgnoredMlArtifacts,
+        )
+        .unwrap_err();
+        assert!(err_py.to_string().contains("ERR_SECURITY_FORMAT_BLOCKED"));
+
+        // Downloading a .gguf from an unverified repo containing ignored .py/.bin files is allowed.
+        let ok = SecurityGate::enforce_download_allowed(
+            None,
+            "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF",
+            "Qwen4-35B-A3B-Q4_K_M.gguf",
+            ModelArtifactKind::Llm,
+            RepoFileRisk::IgnoredMlArtifacts,
+        )
+        .unwrap();
+        assert_eq!(ok.trust_tier, TrustTier::Community);
+        assert!(!ok.blocked_by_default);
+
+        // Downloading a .gguf from an unverified repo containing OS executable payloads is blocked.
+        let err_exe = SecurityGate::enforce_download_allowed(
+            None,
+            "random-user/Qwen4-35B-A3B-UNCENSORED-GGUF",
+            "Qwen4-35B-A3B-Q4_K_M.gguf",
+            ModelArtifactKind::Llm,
+            RepoFileRisk::ExecutablePayload,
+        )
+        .unwrap_err();
+        assert!(err_exe.to_string().contains("ERR_SECURITY_HIGH_RISK_BLOCKED"));
 
         assert!(!SecurityGate::should_force_explicit_mcp_approval(
             Some(TrustTier::Verified),

@@ -143,9 +143,10 @@ pub fn evaluate_rankings(
                         None,
                         &v.repo_id,
                         0,
-                        false,
+                        openloka_core::security::RepoFileRisk::Clean,
                         None,
                     );
+                    let traits = openloka_core::detect_model_traits(&[&v.repo_id, &v.filename]);
                     RemoteModelResult {
                         repo_id: v.repo_id,
                         filename: v.filename,
@@ -159,6 +160,7 @@ pub fn evaluate_rankings(
                         is_best_for_hardware: false,
                         expected_sha256: None,
                         security: Some(security),
+                        traits,
                     }
                 })
                 .collect();
@@ -419,6 +421,7 @@ mod tests {
             sha256_verified: false,
             template_audit_status: None,
             force_safe_template: false,
+            traits: Vec::new(),
         }
     }
 
