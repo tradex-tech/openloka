@@ -62,6 +62,14 @@ pub fn build_llama_cli_args(
     if plan.swa_full {
         args.push("--swa-full".to_string());
     }
+    if let Some(cp) = plan.ctx_checkpoints {
+        args.push("--ctx-checkpoints".to_string());
+        args.push(cp.to_string());
+    }
+    if let Some(cram) = plan.cache_ram_mib {
+        args.push("--cache-ram".to_string());
+        args.push(cram.to_string());
+    }
     if let Some(slot_dir) = plan
         .slot_save_path
         .as_deref()

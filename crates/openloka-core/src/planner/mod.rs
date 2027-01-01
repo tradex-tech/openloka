@@ -315,6 +315,33 @@ pub fn compute_launch_plan(
         None
     };
 
+    let uses_recurrent_or_swa_checkpoints = swa_full
+        || meta
+            .kv_attention_layers
+            .is_some_and(|kv| kv < meta.block_count);
+    // Optional in-RAM prompt cache & recurrent checkpoints must never eat into OS_RAM_RESERVE,
+    // so headroom is strictly measured against `safe_ram` rather than `uma_direct_ram`.
+    let host_ram_used = if is_unified_memory || backend == BackendKind::Cpu {
+        estimated_gpu_bytes.saturating_add(estimated_ram_bytes)
+    } else {
+        estimated_ram_bytes
+    };
+    let host_ram_headroom = safe_ram.saturating_sub(host_ram_used);
+    let (default_ctx_checkpoints, default_cache_ram_mib) = compute_host_ram_guardrails(
+        hw.total_ram_bytes,
+        is_unified_memory,
+        backend,
+        nvme_stretch_active,
+        uses_recurrent_or_swa_checkpoints,
+        host_ram_headroom,
+    );
+    let ctx_checkpoints = overrides
+        .and_then(|o| o.ctx_checkpoints)
+        .or(default_ctx_checkpoints);
+    let cache_ram_mib = overrides
+        .and_then(|o| o.cache_ram_mib)
+        .or(default_cache_ram_mib);
+
     let mut plan = LaunchPlan {
         backend,
         selected_gpu_index: selected_gpu.map(|g| g.index),
@@ -363,10 +390,48 @@ pub fn compute_launch_plan(
         image_max_tokens,
         chat_template_override,
         no_warmup: memory_tier_mode == crate::MemoryTierMode::NvmeStretchMoE,
+        ctx_checkpoints,
+        cache_ram_mib,
         cli_args: Vec::new(),
     };
     plan.cli_args = build_llama_cli_args(&plan, &meta.file_path, "127.0.0.1", DEFAULT_INTERNAL_PORT);
     plan
+}
+
+/// Bounds `llama-server`'s hidden host-RAM caches (`--ctx-checkpoints` default 32,
+/// `--cache-ram` default 8192 MiB) based on real remaining host RAM headroom so
+/// 16–32 GB laptops and UMA iGPUs do not silently page-thrash during multi-turn sessions.
+fn compute_host_ram_guardrails(
+    total_ram_bytes: u64,
+    is_unified_memory: bool,
+    backend: BackendKind,
+    nvme_stretch_active: bool,
+    uses_recurrent_or_swa_checkpoints: bool,
+    host_ram_headroom: u64,
+) -> (Option<u32>, Option<i32>) {
+    let cache_ram_mib = if nvme_stretch_active || host_ram_headroom < GIB {
+        Some(0)
+    } else if is_unified_memory || backend == BackendKind::Cpu || total_ram_bytes <= 32 * GIB {
+        let max_cap_mib = if is_unified_memory { 1024 } else { 2048 };
+        let twenty_pct_mib = ((host_ram_headroom / (1024 * 1024)) / 5) as i32;
+        Some(twenty_pct_mib.clamp(256, max_cap_mib))
+    } else {
+        None
+    };
+
+    let ctx_checkpoints = if !uses_recurrent_or_swa_checkpoints {
+        None
+    } else if nvme_stretch_active || host_ram_headroom < 2 * GIB {
+        Some(2)
+    } else if is_unified_memory || host_ram_headroom < 6 * GIB {
+        Some(4)
+    } else if total_ram_bytes <= 32 * GIB || host_ram_headroom < 12 * GIB {
+        Some(8)
+    } else {
+        None
+    };
+
+    (ctx_checkpoints, cache_ram_mib)
 }
 
 fn choose_default_context(

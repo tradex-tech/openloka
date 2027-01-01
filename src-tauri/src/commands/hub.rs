@@ -202,7 +202,32 @@ pub async fn start_download(
     let dest_dir = state.store.get_managed_models_dir()?;
     let hf_token = state.store.get_hf_token();
     let concurrency = state.store.get_download_concurrency();
-    let sink = Arc::new(TauriEventSink::new(app));
+    let sink: Arc<dyn EventSink> = Arc::new(TauriEventSink::new(app));
+
+    // Pre-warm the recommended llama.cpp engine in the background on first LLM model download
+    // so beginners never have to visit Hardware & Engines before launching their model.
+    let needs_engine = state
+        .store
+        .get_active_engine()
+        .ok()
+        .flatten()
+        .filter(|e| std::path::Path::new(&e.binary_path).exists())
+        .is_none();
+    if needs_engine {
+        let store_bg = state.store.clone();
+        let sink_bg = Arc::clone(&sink);
+        tokio::spawn(async move {
+            if let Ok(hw) = create_hardware_probe().snapshot().await {
+                if let Err(err) = openloka_runtime::engine::manager::EngineManager::new()
+                    .ensure_recommended_llama_engine(&store_bg, &hw, sink_bg)
+                    .await
+                {
+                    tracing::warn!(error = %err, "Background llama.cpp auto-bootstrap skipped");
+                }
+            }
+        });
+    }
+
     state
         .downloader
         .start_download_with_security_and_accelerator(

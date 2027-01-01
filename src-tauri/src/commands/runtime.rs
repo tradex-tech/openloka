@@ -220,10 +220,12 @@ pub async fn start_model(
     let mut model = state.store.get_model(&model_id)?;
     let fresh_meta = ensure_fresh_model_metadata(&state.store, &model)?;
     model.metadata = Some(fresh_meta);
-    let engine = state.store.get_active_engine()?.ok_or_else(|| {
-        AppError::EngineNotFound("No active inference engine installed".to_string())
-    })?;
     let hw = create_hardware_probe().snapshot().await?;
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let engine = state
+        .engine_manager
+        .ensure_recommended_llama_engine(&state.store, &hw, Arc::clone(&sink))
+        .await?;
     let hw_class = openloka_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
     let hw_fp = compute_hardware_fingerprint(&hw);
     let effective_ov = resolve_auto_overrides_with_hw_fp(
@@ -233,7 +235,6 @@ pub async fn start_model(
         Some(hw_class),
         Some(&hw_fp),
     );
-    let sink = Arc::new(TauriEventSink::new(app));
     let status = state
         .runtime
         .start_model(&model, &engine, &hw, effective_ov.as_ref(), sink)

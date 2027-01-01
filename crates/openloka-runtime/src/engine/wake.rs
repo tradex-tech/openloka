@@ -49,11 +49,11 @@ impl RuntimeController {
             .cloned()
             .ok_or_else(|| AppError::ModelNotLoaded("No model available".to_string()))?;
 
-        let engine = store.get_active_engine()?.ok_or_else(|| {
-            AppError::EngineNotFound("No active inference engine installed".to_string())
-        })?;
         let overrides = self.last_overrides().await;
         let hw = create_hardware_probe().snapshot().await?;
+        let engine = crate::engine::manager::EngineManager::new()
+            .ensure_recommended_llama_engine(store, &hw, Arc::clone(&sink))
+            .await?;
 
         self.start_model(&target, &engine, &hw, overrides.as_ref(), sink)
             .await?;
@@ -99,10 +99,10 @@ impl RuntimeController {
         }
 
         let target = store.get_model(target_model_id)?;
-        let engine = store.get_active_engine()?.ok_or_else(|| {
-            AppError::EngineNotFound("No active inference engine installed".to_string())
-        })?;
         let hw = create_hardware_probe().snapshot().await?;
+        let engine = crate::engine::manager::EngineManager::new()
+            .ensure_recommended_llama_engine(store, &hw, Arc::clone(&sink))
+            .await?;
         let hw_class =
             openloka_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
         let hw_fp = compute_hardware_fingerprint(&hw);

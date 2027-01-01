@@ -15,6 +15,13 @@ export interface FallbackNotice {
   nextPlan: LaunchPlan;
 }
 
+interface EngineInstallProgressEvent {
+  releaseId: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  phase: string;
+}
+
 const INITIAL_STATUS: RuntimeStatus = {
   state: "idle",
   activeModelId: null,
@@ -45,6 +52,7 @@ interface RuntimeStoreState {
   previewPlan: LaunchPlan | null;
   loadingPlan: boolean;
   starting: boolean;
+  engineBootstrapPercent: number | null;
   error: string | null;
   errorDetail: string | null;
   fallbackNotice: FallbackNotice | null;
@@ -88,6 +96,7 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
   previewPlan: null,
   loadingPlan: false,
   starting: false,
+  engineBootstrapPercent: null,
   error: null,
   errorDetail: null,
   fallbackNotice: null,
@@ -170,7 +179,13 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
   startModel: async (modelId) => {
     const mid = modelId ?? get().selectedModelId;
     if (!mid) return false;
-    set({ starting: true, error: null, errorDetail: null, selectedModelId: mid });
+    set({
+      starting: true,
+      engineBootstrapPercent: null,
+      error: null,
+      errorDetail: null,
+      selectedModelId: mid,
+    });
     try {
       const status = await tauriClient.startModel(mid, get().overrides);
       set({ status, previewPlan: status.plan ?? get().previewPlan, errorDetail: null });
@@ -180,7 +195,7 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
       set({ error: errCodeOrMsg(err), errorDetail: errDetail(err) });
       return false;
     } finally {
-      set({ starting: false });
+      set({ starting: false, engineBootstrapPercent: null });
     }
   },
 
@@ -212,11 +227,32 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
     const un4 = await tauriClient.listen("runtime://lanes-changed", () => {
       void get().refreshLanes();
     });
+    const un5 = await tauriClient.listen<EngineInstallProgressEvent>(
+      "engine://install-progress",
+      (evt) => {
+        if (evt.phase === "done") {
+          set({ engineBootstrapPercent: null });
+          return;
+        }
+        const pct =
+          evt.phase === "extracting"
+            ? 95
+            : evt.phase === "verifying"
+              ? 90
+              : evt.totalBytes > 0
+                ? Math.min(89, Math.round((evt.downloadedBytes * 100) / evt.totalBytes))
+                : 0;
+        if (get().starting) {
+          set({ engineBootstrapPercent: pct });
+        }
+      },
+    );
     return () => {
       un1();
       un2();
       un3();
       un4();
+      un5();
     };
   },
 }));

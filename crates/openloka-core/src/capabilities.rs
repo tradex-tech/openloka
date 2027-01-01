@@ -22,6 +22,8 @@ pub struct LlamaCliCapabilities {
     pub mtp: bool,
     pub image_max_tokens: bool,
     pub no_warmup: bool,
+    pub ctx_checkpoints: bool,
+    pub cache_ram: bool,
 }
 
 impl LlamaCliCapabilities {
@@ -43,6 +45,8 @@ impl LlamaCliCapabilities {
             mtp: true,
             image_max_tokens: true,
             no_warmup: true,
+            ctx_checkpoints: true,
+            cache_ram: true,
         }
     }
 }
@@ -104,6 +108,8 @@ pub fn parse_llama_help_capabilities(help: &str) -> LlamaCliCapabilities {
         mtp: lower.contains("draft-mtp"),
         image_max_tokens: lower.contains("--image-max-tokens"),
         no_warmup: lower.contains("--no-warmup"),
+        ctx_checkpoints: lower.contains("--ctx-checkpoints"),
+        cache_ram: lower.contains("--cache-ram"),
     }
 }
 
@@ -172,6 +178,14 @@ pub fn apply_llama_capabilities(
     if !caps.no_warmup && plan.no_warmup {
         plan.no_warmup = false;
         gated.push("--no-warmup");
+    }
+    if !caps.ctx_checkpoints && plan.ctx_checkpoints.is_some() {
+        plan.ctx_checkpoints = None;
+        gated.push("--ctx-checkpoints");
+    }
+    if !caps.cache_ram && plan.cache_ram_mib.is_some() {
+        plan.cache_ram_mib = None;
+        gated.push("--cache-ram");
     }
     if !caps.speculative && plan.draft_model_path.is_some() {
         plan.draft_model_path = None;
@@ -289,6 +303,8 @@ mod tests {
             -ctkd, --spec-draft-type-k TYPE
             --image-max-tokens N
             --no-warmup
+            -ctxcp, --ctx-checkpoints N
+            -cram, --cache-ram MIB
         ";
         assert_eq!(parse_llama_help_capabilities(help), LlamaCliCapabilities::all_enabled());
     }
@@ -308,6 +324,8 @@ mod tests {
         assert!(!caps.speculative);
         assert!(!caps.image_max_tokens);
         assert!(!caps.no_warmup);
+        assert!(!caps.ctx_checkpoints);
+        assert!(!caps.cache_ram);
     }
 
     #[test]
@@ -334,6 +352,8 @@ mod tests {
         plan.mmproj_path = Some("mmproj.gguf".to_string());
         plan.image_max_tokens = Some(1024);
         plan.no_warmup = true;
+        plan.ctx_checkpoints = Some(4);
+        plan.cache_ram_mib = Some(512);
         plan.tensor_overrides = vec!["blk\\.0\\.ffn=CPU".to_string()];
         plan.moe_cache_mib = Some(512);
         plan.draft_model_path = Some("draft.gguf".to_string());
@@ -350,10 +370,14 @@ mod tests {
         assert!(gated.contains(&"--lazy-mode"));
         assert!(gated.contains(&"--mmproj"));
         assert!(gated.contains(&"--no-warmup"));
+        assert!(gated.contains(&"--ctx-checkpoints"));
+        assert!(gated.contains(&"--cache-ram"));
         assert!(gated.contains(&"--spec-type"));
         assert_eq!(plan.cache_reuse, 0);
         assert!(!plan.swa_full);
         assert!(!plan.no_warmup);
+        assert!(plan.ctx_checkpoints.is_none());
+        assert!(plan.cache_ram_mib.is_none());
         assert!(plan.lazy_mode.is_none());
         assert!(plan.mmproj_path.is_none());
         assert!(plan.image_max_tokens.is_none());

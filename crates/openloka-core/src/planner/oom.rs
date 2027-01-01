@@ -35,6 +35,10 @@ pub fn downgrade_plan_with_port(
 ) -> Option<LaunchPlan> {
     let mut next = plan.clone();
     next.moe_cache_fit = false;
+    next.cache_ram_mib = Some(0);
+    if let Some(cp) = next.ctx_checkpoints {
+        next.ctx_checkpoints = Some(cp.min(2));
+    }
 
     match plan.fallback_level {
         0 => {

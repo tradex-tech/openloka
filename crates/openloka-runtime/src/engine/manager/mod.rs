@@ -4,15 +4,32 @@ pub mod variant_sentinel;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::StreamExt;
 use openloka_core::{
     AppError, BackendKind, BackendManifest, EngineKind, EngineRecord, EngineReleaseInfo,
+    HardwareSnapshot,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
+
+static LLAMA_BOOTSTRAP_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+/// Picks the best matching engine release for `preferred` backend (`preferred -> Vulkan -> Cpu -> first`).
+pub fn pick_recommended_release(
+    releases: &[EngineReleaseInfo],
+    preferred: BackendKind,
+) -> Option<EngineReleaseInfo> {
+    releases
+        .iter()
+        .find(|r| r.backend == preferred)
+        .or_else(|| releases.iter().find(|r| r.backend == BackendKind::Vulkan))
+        .or_else(|| releases.iter().find(|r| r.backend == BackendKind::Cpu))
+        .or_else(|| releases.first())
+        .cloned()
+}
 
 use crate::engine::capabilities::smoke_probe_binary;
 use crate::events::EventSink;
@@ -103,6 +120,84 @@ impl EngineManager {
 
     pub fn build_manifest(rec: &EngineRecord, smoke_verified: bool) -> BackendManifest {
         BackendManifest::from_engine_record(rec, smoke_verified)
+    }
+
+    /// Ensures a usable `llama.cpp` engine is installed and marked active in `store`.
+    /// 1. Fast-returns if the currently active engine binary exists on disk.
+    /// 2. Reuses and activates an already-installed engine on disk/DB before touching the network.
+    /// 3. Otherwise fetches official `llama.cpp` releases, picks `hw.recommended_backend`
+    ///    (with `Vulkan -> Cpu` fallback), verifies SHA-256, extracts, and activates it.
+    ///
+    /// Concurrent callers serialize cleanly via a process-wide async mutex.
+    pub async fn ensure_recommended_llama_engine(
+        &self,
+        store: &crate::store::Store,
+        hw: &HardwareSnapshot,
+        sink: Arc<dyn EventSink>,
+    ) -> Result<EngineRecord, AppError> {
+        if let Some(active) = store.get_active_engine()? {
+            if Path::new(&active.binary_path).exists() {
+                return Ok(active);
+            }
+        }
+
+        let lock = LLAMA_BOOTSTRAP_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
+        let _guard = lock.lock().await;
+
+        if let Some(active) = store.get_active_engine()? {
+            if Path::new(&active.binary_path).exists() {
+                return Ok(active);
+            }
+        }
+
+        // Check existing engines on disk (`engines.json`) or in SQLite before hitting the network.
+        let mut candidates = self.list_engines().unwrap_or_default();
+        for db_rec in store.list_engines().unwrap_or_default() {
+            if !candidates.iter().any(|c| c.id == db_rec.id) {
+                candidates.push(db_rec);
+            }
+        }
+        candidates.retain(|r| r.kind == EngineKind::LlamaCpp && Path::new(&r.binary_path).exists());
+
+        let existing = candidates
+            .iter()
+            .find(|r| r.backend == hw.recommended_backend)
+            .or_else(|| candidates.iter().find(|r| r.backend == BackendKind::Vulkan))
+            .or_else(|| candidates.iter().find(|r| r.backend == BackendKind::Cpu))
+            .or_else(|| candidates.first())
+            .cloned();
+
+        if let Some(mut rec) = existing {
+            rec.is_active = true;
+            let _ = self.set_active_engine(&rec.id);
+            store.upsert_engine(&rec)?;
+            let _ = store.set_active_engine(&rec.id);
+            sink.emit_json("engine://updated", json!({ "engineId": rec.id }));
+            return Ok(rec);
+        }
+
+        sink.emit_json(
+            "runtime://log",
+            json!({
+                "level": "info",
+                "line": format!(
+                    "First-run setup: automatically installing recommended llama.cpp ({}) engine...",
+                    hw.recommended_backend.as_str()
+                ),
+            }),
+        );
+
+        let releases = self.fetch_llama_cpp_releases().await?;
+        let picked = pick_recommended_release(&releases, hw.recommended_backend).ok_or_else(|| {
+            AppError::EngineNotFound(
+                "No compatible llama.cpp release found for automatic installation".to_string(),
+            )
+        })?;
+
+        let rec = self.install_engine(&picked, Arc::clone(&sink)).await?;
+        store.upsert_engine(&rec)?;
+        sink.emit_json("engine://updated", json!({ "engineId": rec.id }));
+        Ok(rec)
     }
 
     pub async fn fetch_llama_cpp_releases(&self) -> Result<Vec<EngineReleaseInfo>, AppError> {
@@ -469,6 +564,84 @@ mod tests {
         assert_eq!(err.code(), "ERR_CHECKSUM_MISMATCH");
 
         let _ = server.await;
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn pick_recommended_and_reuse_existing_disk_engine_without_network() {
+        let releases = vec![
+            EngineReleaseInfo {
+                release_id: "llama.cpp:b6000:cpu".to_string(),
+                kind: EngineKind::LlamaCpp,
+                version: "b6000".to_string(),
+                backend: BackendKind::Cpu,
+                asset_name: "cpu.zip".to_string(),
+                download_url: "https://example/cpu.zip".to_string(),
+                size_bytes: 10,
+                sha256: None,
+                published_at: None,
+            },
+            EngineReleaseInfo {
+                release_id: "llama.cpp:b6000:vulkan".to_string(),
+                kind: EngineKind::LlamaCpp,
+                version: "b6000".to_string(),
+                backend: BackendKind::Vulkan,
+                asset_name: "vk.zip".to_string(),
+                download_url: "https://example/vk.zip".to_string(),
+                size_bytes: 20,
+                sha256: None,
+                published_at: None,
+            },
+        ];
+        // Preferred CUDA missing -> falls back to Vulkan before CPU
+        let picked = pick_recommended_release(&releases, BackendKind::Cuda).unwrap();
+        assert_eq!(picked.backend, BackendKind::Vulkan);
+
+        let dir = std::env::temp_dir().join(format!(
+            "openloka_auto_eng_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("offline_vk.zip");
+        create_mock_engine_zip(&zip_path, "llama-server.exe", b"mock-bin");
+
+        let mgr = EngineManager::with_root(dir.join("engines"));
+        let sink: Arc<dyn EventSink> = Arc::new(NoopEventSink);
+        let imported = mgr
+            .import_engine_zip(&zip_path, BackendKind::Vulkan, Arc::clone(&sink))
+            .unwrap();
+
+        // Fresh SQLite DB has no active engine row yet -> ensure_recommended_llama_engine
+        // discovers and activates the on-disk engine with zero network calls.
+        let store = crate::store::Store::open(&dir.join("test.db")).unwrap();
+        assert!(store.get_active_engine().unwrap().is_none());
+
+        let hw = HardwareSnapshot {
+            os: "Windows 11".to_string(),
+            arch: "x86_64".to_string(),
+            cpu_brand: "Test CPU".to_string(),
+            physical_cores: 8,
+            p_core_count: 4,
+            logical_cores: 16,
+            total_ram_bytes: 16 * 1024 * 1024 * 1024,
+            free_ram_bytes: 10 * 1024 * 1024 * 1024,
+            gpus: Vec::new(),
+            selected_gpu_index: None,
+            available_backends: vec![BackendKind::Vulkan, BackendKind::Cpu],
+            recommended_backend: BackendKind::Vulkan,
+            captured_at_ms: 0,
+            commit_total_bytes: None,
+            commit_available_bytes: None,
+        };
+
+        let active = mgr
+            .ensure_recommended_llama_engine(&store, &hw, sink)
+            .await
+            .unwrap();
+        assert_eq!(active.id, imported.id);
+        assert!(active.is_active);
+        assert_eq!(store.get_active_engine().unwrap().unwrap().id, imported.id);
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

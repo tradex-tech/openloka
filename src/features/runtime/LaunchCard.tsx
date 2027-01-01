@@ -32,6 +32,7 @@ export function LaunchCard({ embedded = false, onStarted, onOpenModels }: Launch
     previewPlan,
     loadingPlan,
     starting,
+    engineBootstrapPercent,
     error,
     errorDetail,
     setSelectedModelId,
@@ -154,7 +155,11 @@ export function LaunchCard({ embedded = false, onStarted, onOpenModels }: Launch
                   onClick={() => void handleSwitchRestart()}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  {starting ? t("planner.starting") : t("planner.switchAndRestart")}
+                  {starting
+                    ? engineBootstrapPercent !== null
+                      ? t("planner.autoInstallingEngine", { percent: engineBootstrapPercent })
+                      : t("planner.starting")
+                    : t("planner.switchAndRestart")}
                 </Button>
               )}
               <Button variant="danger" size="sm" onClick={() => void stopModel()}>
@@ -170,7 +175,11 @@ export function LaunchCard({ embedded = false, onStarted, onOpenModels }: Launch
               onClick={() => void handleStart()}
             >
               <Play className="h-3.5 w-3.5" />
-              {starting ? t("planner.starting") : t("planner.startModel")}
+              {starting
+                ? engineBootstrapPercent !== null
+                  ? t("planner.autoInstallingEngine", { percent: engineBootstrapPercent })
+                  : t("planner.starting")
+                : t("planner.startModel")}
             </Button>
           )}
         </div>

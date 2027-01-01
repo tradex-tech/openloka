@@ -41,6 +41,10 @@ pub struct PlanOverrides {
     pub image_max_tokens: Option<u32>,
     #[serde(default)]
     pub chat_template_override: Option<String>,
+    #[serde(default)]
+    pub ctx_checkpoints: Option<u32>,
+    #[serde(default)]
+    pub cache_ram_mib: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,6 +124,10 @@ pub struct LaunchPlan {
     pub chat_template_override: Option<String>,
     #[serde(default)]
     pub no_warmup: bool,
+    #[serde(default)]
+    pub ctx_checkpoints: Option<u32>,
+    #[serde(default)]
+    pub cache_ram_mib: Option<i32>,
     pub cli_args: Vec<String>,
 }
 

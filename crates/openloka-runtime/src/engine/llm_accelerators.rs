@@ -300,9 +300,9 @@ pub async fn verify_speculative_speedup(
             draft_path.display()
         )));
     }
-    let engine = store.get_active_engine()?.ok_or_else(|| {
-        AppError::EngineNotFound("No active llama.cpp engine installed".to_string())
-    })?;
+    let engine = crate::engine::manager::EngineManager::new()
+        .ensure_recommended_llama_engine(store, hw, Arc::clone(&sink))
+        .await?;
     if runtime.is_running().await {
         let _ = runtime.stop_model(Arc::clone(&sink)).await;
     }

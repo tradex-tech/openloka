@@ -290,6 +290,8 @@ export function applyChatWorkbenchPreview(state: string): boolean {
         imageMaxTokens: null,
         chatTemplateOverride: null,
         noWarmup: false,
+        ctxCheckpoints: 4,
+        cacheRamMib: 512,
         cliArgs: [],
       },
       lastError: null,

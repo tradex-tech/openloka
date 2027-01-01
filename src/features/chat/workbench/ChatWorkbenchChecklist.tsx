@@ -31,17 +31,13 @@ export function ChatWorkbenchChecklist({
         {t("workbench.firstRunTitle")}
       </div>
 
-      {/* Step 1: Engine */}
+      {/* Step 1: Engine (auto-ready on first download/launch) */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
         <div className="flex min-w-0 items-start gap-2.5">
           <span
-            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-              activeEngine
-                ? "border-emerald-500/40 bg-emerald-500/15 text-[var(--accent-emerald)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-muted)] font-mono text-[10px] text-[var(--text-muted)]"
-            }`}
+            className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-[var(--accent-emerald)]"
           >
-            {activeEngine ? <Check className="h-2.5 w-2.5" /> : "1"}
+            <Check className="h-2.5 w-2.5" />
           </span>
           <div className="min-w-0">
             <div className="font-medium text-[var(--text-primary)]">
@@ -58,7 +54,7 @@ export function ChatWorkbenchChecklist({
           <button
             type="button"
             onClick={() => onNavigate("hardware")}
-            className="shrink-0 rounded-md bg-[var(--cta)] px-2.5 py-1 text-xs font-medium text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] cursor-pointer"
+            className="shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             {t("workbench.installEngineBtn")}
           </button>

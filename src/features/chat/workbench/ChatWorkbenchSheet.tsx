@@ -35,6 +35,7 @@ export function ChatWorkbenchSheet({
   const status = useRuntimeStore((s) => s.status);
   const lanes = useRuntimeStore((s) => s.lanes);
   const starting = useRuntimeStore((s) => s.starting);
+  const engineBootstrapPercent = useRuntimeStore((s) => s.engineBootstrapPercent);
   const selectedModelId = useRuntimeStore((s) => s.selectedModelId);
   const runtimeError = useRuntimeStore((s) => s.error);
   const runtimeErrorDetail = useRuntimeStore((s) => s.errorDetail);
@@ -51,17 +52,27 @@ export function ChatWorkbenchSheet({
   useEffect(() => {
     void refresh();
     if (!isTauriRuntime()) return undefined;
-    let unlisten: (() => void) | undefined;
+    let unlistenModels: (() => void) | undefined;
+    let unlistenEngines: (() => void) | undefined;
     void tauriClient
       .listen("hub://models-updated", () => {
         void refresh();
       })
       .then((fn) => {
-        unlisten = fn;
+        unlistenModels = fn;
+      })
+      .catch(() => {});
+    void tauriClient
+      .listen("engine://updated", () => {
+        void refresh();
+      })
+      .then((fn) => {
+        unlistenEngines = fn;
       })
       .catch(() => {});
     return () => {
-      unlisten?.();
+      unlistenModels?.();
+      unlistenEngines?.();
     };
   }, [refresh]);
 
@@ -230,7 +241,11 @@ export function ChatWorkbenchSheet({
                       className="inline-flex items-center gap-1.5 rounded-md bg-[var(--cta)] px-2.5 py-1 text-xs font-medium text-[var(--on-cta)] transition hover:bg-[var(--cta-hover)] cursor-pointer disabled:opacity-40"
                     >
                       {isStartingThis && <Loader2 className="h-3 w-3 animate-spin" />}
-                      {isStartingThis ? t("workbench.loadingBtn") : t("workbench.loadBtn")}
+                      {isStartingThis
+                        ? engineBootstrapPercent !== null
+                          ? t("planner.autoInstallingEngine", { percent: engineBootstrapPercent })
+                          : t("workbench.loadingBtn")
+                        : t("workbench.loadBtn")}
                     </button>
                     <button
                       type="button"

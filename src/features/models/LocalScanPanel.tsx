@@ -128,6 +128,11 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
       });
     void tauriClient
       .listen<EngineInstallProgressEvent>("engine://install-progress", (evt) => {
+        if (evt.phase === "done") {
+          setInstallProgress(null);
+          void loadData();
+          return;
+        }
         const pct =
           evt.totalBytes > 0 ? Math.min(99, (evt.downloadedBytes / evt.totalBytes) * 100) : 0;
         const label =
@@ -141,10 +146,19 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
       .then((fn) => {
         unlistenProgress = fn;
       });
+    let unlistenEngineUpdated: (() => void) | undefined;
+    void tauriClient
+      .listen("engine://updated", () => {
+        void loadData();
+      })
+      .then((fn) => {
+        unlistenEngineUpdated = fn;
+      });
     return () => {
       unlistenModels?.();
       unlistenProgress?.();
       unlistenAccel?.();
+      unlistenEngineUpdated?.();
     };
   }, [loadData, t]);
 

@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+static SDCPP_BOOTSTRAP_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
 use openloka_core::{
     AppError, DownloadStatus, HardwareSnapshot, MirrorId, StudioDownloadTask,
@@ -310,6 +312,37 @@ impl StudioService {
 
         let svc = self.clone();
         let jid = job_id.clone();
+
+        // Pre-warm sd.cpp in the background on first Studio model download when missing.
+        if !crate::studio::sdcpp::get_sdcpp_status(&crate::studio::sdcpp::resolve_sdcpp_dir()).installed {
+            let sink_bg = Arc::clone(&sink);
+            let jid_bg = format!("{job_id}-sdcpp-boot");
+            tokio::spawn(async move {
+                let lock = SDCPP_BOOTSTRAP_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
+                let _guard = lock.lock().await;
+                let dir = crate::studio::sdcpp::resolve_sdcpp_dir();
+                if crate::studio::sdcpp::get_sdcpp_status(&dir).installed {
+                    return;
+                }
+                if let Ok(hw) = crate::hardware::create_hardware_probe().snapshot().await {
+                    if let Err(err) = crate::studio::sdcpp::install_sdcpp_release(
+                        &dir,
+                        hw.recommended_backend,
+                        &jid_bg,
+                        &sink_bg,
+                    )
+                    .await
+                    {
+                        tracing::warn!(error = %err, "Background sd.cpp auto-bootstrap skipped");
+                    } else {
+                        sink_bg.emit_json(
+                            "studio://engine-updated",
+                            json!({ "kind": "sd.cpp" }),
+                        );
+                    }
+                }
+            });
+        }
 
         tokio::spawn(async move {
             let managed = store

@@ -324,6 +324,8 @@ mod tests {
             image_max_tokens: None,
             chat_template_override: None,
             no_warmup: true,
+            ctx_checkpoints: Some(2),
+            cache_ram_mib: Some(0),
             cli_args: Vec::new(),
         };
 

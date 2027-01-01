@@ -642,3 +642,58 @@ use super::*;
         assert!(plan.cli_args.windows(2).any(|w| w == ["-ctk", "q8_0"]));
         assert!(plan.cli_args.windows(2).any(|w| w == ["-ctv", "iq4_nl"]));
     }
+
+    #[test]
+    fn t14_laptop_host_ram_guardrails_bound_ctx_checkpoints_and_cache_ram() {
+        // 1. Standard dense non-SWA model on 32 GB UMA laptop: caps --cache-ram, omits --ctx-checkpoints
+        let dense = meta_dense(5 * GIB, 36);
+        let plan_dense = compute_launch_plan(&hw_ultra9_arc(20), &dense, None);
+        assert_eq!(plan_dense.ctx_checkpoints, None);
+        assert_eq!(plan_dense.cache_ram_mib, Some(1024));
+        assert!(plan_dense
+            .cli_args
+            .windows(2)
+            .any(|w| w == ["--cache-ram", "1024"]));
+        assert!(!plan_dense
+            .cli_args
+            .contains(&"--ctx-checkpoints".to_string()));
+
+        // 2. Hybrid recurrent/SWA model on 32 GB UMA laptop: caps --ctx-checkpoints to 4 (or 2 when tight)
+        let mut hybrid = meta_dense(8 * GIB, 40);
+        hybrid.kv_attention_layers = Some(10);
+        let plan_hybrid = compute_launch_plan(&hw_ultra9_arc(20), &hybrid, None);
+        assert_eq!(plan_hybrid.ctx_checkpoints, Some(4));
+        assert!(plan_hybrid
+            .cli_args
+            .windows(2)
+            .any(|w| w == ["--ctx-checkpoints", "4"]));
+
+        // Tight RAM (< 1 GiB host headroom left): disables extra cache_ram (0) and clamps checkpoints to 2
+        let plan_tight = compute_launch_plan(&hw_ultra9_arc(13), &hybrid, None);
+        assert_eq!(plan_tight.ctx_checkpoints, Some(2));
+        assert_eq!(plan_tight.cache_ram_mib, Some(0));
+
+        // OOM downgrade also drops cache_ram_mib to 0 and clamps ctx_checkpoints <= 2
+        let downgraded = downgrade_plan(&plan_hybrid, &hybrid).expect("level 1 downgrade");
+        assert_eq!(downgraded.cache_ram_mib, Some(0));
+        assert_eq!(downgraded.ctx_checkpoints, Some(2));
+
+        // 3. 64 GB discrete CUDA workstation with generous host RAM headroom: keeps native defaults (None)
+        let mut hw_workstation = hw_rtx_4060_laptop();
+        hw_workstation.total_ram_bytes = 64 * GIB;
+        hw_workstation.free_ram_bytes = 48 * GIB;
+        hw_workstation.gpus[0].dedicated_vram_bytes = 24 * GIB;
+        let plan_ws = compute_launch_plan(&hw_workstation, &hybrid, None);
+        assert_eq!(plan_ws.ctx_checkpoints, None);
+        assert_eq!(plan_ws.cache_ram_mib, None);
+
+        // 4. Explicit PlanOverrides win
+        let ov = PlanOverrides {
+            ctx_checkpoints: Some(16),
+            cache_ram_mib: Some(4096),
+            ..Default::default()
+        };
+        let plan_ov = compute_launch_plan(&hw_workstation, &hybrid, Some(&ov));
+        assert_eq!(plan_ov.ctx_checkpoints, Some(16));
+        assert_eq!(plan_ov.cache_ram_mib, Some(4096));
+    }

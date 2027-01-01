@@ -29,9 +29,12 @@ pub async fn run_hardware_calibration(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<HardwareCalibrationProfile, AppError> {
-    let engine = state.store.get_active_engine()?.ok_or_else(|| {
-        AppError::EngineNotFound("No active inference engine installed".to_string())
-    })?;
+    let hw_boot = create_hardware_probe().snapshot().await?;
+    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
+    let engine = state
+        .engine_manager
+        .ensure_recommended_llama_engine(&state.store, &hw_boot, Arc::clone(&sink))
+        .await?;
     let (model_path, model_name) = if let Some(id) = model_id.as_deref().filter(|s| !s.trim().is_empty()) {
         let m = state.store.get_model(id)?;
         (PathBuf::from(m.path), m.display_name)
@@ -60,7 +63,6 @@ pub async fn run_hardware_calibration(
         }
     };
 
-    let sink: Arc<dyn openloka_runtime::EventSink> = Arc::new(TauriEventSink::new(app));
     state.studio.unload_runtime(&sink).await;
     let _ = state.runtime.stop_model(sink).await;
 
