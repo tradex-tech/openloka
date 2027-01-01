@@ -319,6 +319,7 @@ mod tests {
             tensor_overrides: Vec::new(),
             kv_cache_type_v: Some(KvCacheType::Q4_0),
             load_mode: Some("mmap".to_string()),
+            lazy_mode: None,
             mmproj_path: None,
             image_max_tokens: None,
             chat_template_override: None,

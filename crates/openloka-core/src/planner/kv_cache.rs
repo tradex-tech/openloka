@@ -10,7 +10,10 @@ pub fn estimate_kv_cache_bytes(
 ) -> u64 {
     let ctx = context_length as f64;
     if let Some(head_kv) = meta.head_count_kv.filter(|&h| h > 0) {
-        let blocks = meta.block_count as f64;
+        let blocks = meta
+            .kv_attention_layers
+            .filter(|&n| n > 0)
+            .unwrap_or(meta.block_count) as f64;
         let head_dim_fallback = meta
             .head_count
             .filter(|&h| h > 0)
@@ -26,7 +29,7 @@ pub fn estimate_kv_cache_bytes(
     }
 
     // Conservative fallback when head_count_kv is missing.
-    let base = (meta.total_file_bytes / 16).max(MIN_FALLBACK_KV_BYTES) as f64;
+    let base = (meta.resident_model_bytes() / 16).max(MIN_FALLBACK_KV_BYTES) as f64;
     (base * (ctx / 8192.0)).ceil() as u64
 }
 
@@ -65,6 +68,13 @@ mod tests {
             per_layer_total_bytes: 125_000_000,
             tokenizer_model: None,
             vocab_size: None,
+            metadata_schema_version: 0,
+            per_layer_embd_bytes: 0,
+            kv_attention_layers: None,
+            sliding_window: None,
+            nextn_predict_layers: None,
+            general_type: None,
+            sampling_defaults: None,
         }
     }
 

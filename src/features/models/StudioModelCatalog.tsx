@@ -6,11 +6,13 @@ import {
   ChevronUp,
   Download,
   FolderSearch,
+  Loader2,
   Search,
   Star,
   Trash2,
   Upload,
   X,
+  Zap,
 } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
@@ -32,9 +34,9 @@ import type {
   StudioRemoteModelResult,
 } from "@/core/types/ipc";
 import { useAppStore } from "@/features/settings/useAppStore";
+import { findAcceleratorPackForFamily } from "@/features/studio/acceleratorMatch";
 import { formatBytesCompact, isTauriRuntime } from "@/features/studio/studioUtils";
 import { ActiveDownloadButton, findActiveStudioTask } from "./downloadMatch";
-import { AcceleratorPacksCard } from "./AcceleratorPacksCard";
 import { EngineStatusToolbar } from "./EngineStatusToolbar";
 import { ImageRankingsBoard, VideoRankingsBoard } from "./ModelRankingsBoard";
 import { basenameOf, formatDownloads } from "./groupResults";
@@ -425,7 +427,11 @@ export function StudioModelCatalog({
               </p>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)]">
-                {domainInstalled.map((m) => (
+                {domainInstalled.map((m) => {
+                  const matchedPack = findAcceleratorPackForFamily(acceleratorPacks, m.family);
+                  const isEnablingAccel =
+                    matchedPack !== undefined && installingPackId === matchedPack.id;
+                  return (
                   <div
                     key={m.id}
                     className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs transition hover:bg-[var(--bg-muted)]/45"
@@ -440,6 +446,14 @@ export function StudioModelCatalog({
                           capability={getStudioModelCapability(m.family, m.role)}
                         />
                         {m.quantLabel && <QuantBadge label={m.quantLabel} />}
+                        {matchedPack?.installed && (
+                          <span title={t("models.autoAcceleratedHint")} className="shrink-0">
+                            <Badge className="border-emerald-500/25 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300">
+                              <Zap className="mr-1 h-3 w-3" />
+                              {t("models.autoAccelerated")}
+                            </Badge>
+                          </span>
+                        )}
                         <span className="tabular-nums text-[var(--text-muted)]">
                           {formatBytesCompact(Number(m.totalSizeBytes))}
                         </span>
@@ -451,36 +465,47 @@ export function StudioModelCatalog({
                         {m.primaryPath}
                       </div>
                     </div>
-                    <Button variant="ghost" size="sm" onClick={() => void handleDelete(m.id)}>
-                      <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                      <span>{t("common.remove")}</span>
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {matchedPack && !matchedPack.installed && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={installingPackId !== null}
+                          onClick={() => {
+                            setInstallingPackId(matchedPack.id);
+                            setErrorMsg(null);
+                            void tauriClient
+                              .studioInstallAcceleratorPack(matchedPack.id, mirror)
+                              .then(() => reload())
+                              .catch((err) => {
+                                setInstallingPackId(null);
+                                setErrorMsg(isAppErrorPayload(err) ? err.message : String(err));
+                              });
+                          }}
+                        >
+                          {isEnablingAccel ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          )}
+                          <span>
+                            {isEnablingAccel
+                              ? t("models.enablingAcceleration")
+                              : t("models.enableAcceleration")}
+                          </span>
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => void handleDelete(m.id)}>
+                        <Trash2 className="h-3.5 w-3.5 text-red-500" />
+                        <span>{t("common.remove")}</span>
+                      </Button>
+                    </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Card>
-
-          <AcceleratorPacksCard
-            packs={acceleratorPacks}
-            domain={domain}
-            installingPackId={installingPackId}
-            busyJob={busyJob}
-            onInstall={(packId) => {
-              setInstallingPackId(packId);
-              setErrorMsg(null);
-              void tauriClient.studioInstallAcceleratorPack(packId, mirror).catch((err) => {
-                setInstallingPackId(null);
-                setErrorMsg(isAppErrorPayload(err) ? err.message : String(err));
-              });
-            }}
-            onRemove={(packId) => {
-              void tauriClient
-                .studioRemoveAcceleratorPack(packId)
-                .then(() => reload())
-                .catch((err) => setErrorMsg(isAppErrorPayload(err) ? err.message : String(err)));
-            }}
-          />
         </div>
       ) : (
         <div className="space-y-4">

@@ -34,6 +34,8 @@ pub struct PlanOverrides {
     #[serde(default)]
     pub load_mode: Option<String>,
     #[serde(default)]
+    pub lazy_mode: Option<String>,
+    #[serde(default)]
     pub mmproj_path: Option<String>,
     #[serde(default)]
     pub image_max_tokens: Option<u32>,
@@ -108,6 +110,8 @@ pub struct LaunchPlan {
     pub kv_cache_type_v: Option<KvCacheType>,
     #[serde(default)]
     pub load_mode: Option<String>,
+    #[serde(default)]
+    pub lazy_mode: Option<String>,
     #[serde(default)]
     pub mmproj_path: Option<String>,
     #[serde(default)]

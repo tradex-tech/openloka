@@ -180,6 +180,13 @@ mod tests {
             per_layer_total_bytes: total_bytes / 36,
             tokenizer_model: Some("gpt2".to_string()),
             vocab_size: Some(151936),
+            metadata_schema_version: 0,
+            per_layer_embd_bytes: 0,
+            kv_attention_layers: None,
+            sliding_window: None,
+            nextn_predict_layers: None,
+            general_type: None,
+            sampling_defaults: None,
         }
     }
 

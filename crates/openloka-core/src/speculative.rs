@@ -105,7 +105,6 @@ pub fn classify_drafter_method(path: &str, architecture: &str) -> Option<Specula
         || filename.starts_with("mtp_")
         || filename.contains("-mtp-")
         || filename.contains("_mtp_")
-        || arch == "qwen4exp"
     {
         return Some(SpeculativeMethod::DraftMtp);
     }

@@ -78,7 +78,31 @@ impl StudioService {
     }
 
     pub fn delete_model(&self, store: &Store, model_id: &str) -> Result<(), AppError> {
-        store.delete_studio_model(model_id)
+        let deleted_family = store
+            .list_studio_models(None)
+            .ok()
+            .and_then(|list| {
+                list.into_iter()
+                    .find(|m| m.id == model_id)
+                    .map(|m| m.family)
+            });
+        store.delete_studio_model(model_id)?;
+        if let Some(pack) = deleted_family
+            .as_deref()
+            .and_then(openloka_core::find_recommended_studio_accelerator)
+        {
+            let remaining = store.list_studio_models(None).unwrap_or_default();
+            let still_used = remaining.iter().any(|m| {
+                openloka_core::accelerator_pack_matches_family(&pack.target_family, &m.family)
+            });
+            if !still_used {
+                let _ = crate::studio::accelerators::remove_accelerator_pack(
+                    &crate::studio::lora::resolve_studio_loras_dir(),
+                    &pack.id,
+                );
+            }
+        }
+        Ok(())
     }
 
     pub fn get_sdcpp_engine_status(&self) -> StudioEngineStatus {

@@ -31,6 +31,13 @@ fn target_qwen3_14b() -> GgufMetadata {
         per_layer_total_bytes: 200_000_000,
         tokenizer_model: Some("gpt2".to_string()),
         vocab_size: Some(151936),
+        metadata_schema_version: 0,
+        per_layer_embd_bytes: 0,
+        kv_attention_layers: None,
+        sliding_window: None,
+        nextn_predict_layers: None,
+        general_type: None,
+        sampling_defaults: None,
     }
 }
 
@@ -51,6 +58,14 @@ fn classifies_auxiliary_drafters() {
     assert_eq!(
         classify_drafter_method("mtp-Qwen3-14B-Q8_0.gguf", "qwen3"),
         Some(SpeculativeMethod::DraftMtp)
+    );
+    assert_eq!(
+        classify_drafter_method("mtp-Qwen4-35B-A3B-Q8_0.gguf", "qwen4exp"),
+        Some(SpeculativeMethod::DraftMtp)
+    );
+    assert_eq!(
+        classify_drafter_method("Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", "qwen4exp"),
+        None
     );
     assert_eq!(classify_drafter_method("Qwen3-0.6B-Q8_0.gguf", "qwen3"), None);
 }

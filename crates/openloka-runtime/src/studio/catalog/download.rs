@@ -5,14 +5,16 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use openloka_core::{
-    match_studio_model_profile, AppError, MirrorId, StudioCatalogComponent, StudioEngineKind,
-    StudioModelRecord, StudioModelSource,
+    find_recommended_studio_accelerator, match_studio_model_profile, AppError, MirrorId,
+    StudioCatalogComponent, StudioEngineKind, StudioModelRecord, StudioModelSource,
 };
 use serde_json::json;
 
 use crate::events::EventSink;
 use crate::hardware::current_timestamp_ms;
 use crate::hub::build_remote_file_url;
+use crate::studio::accelerators::{is_accelerator_pack_installed, verify_and_finalize_lora_file};
+use crate::studio::lora::resolve_studio_loras_dir;
 use crate::studio::onnx_runtime::download_stream_to_file_controllable;
 
 use super::cleanup::{shared_companions_dir, RemoteDownloadManifest, REMOTE_MANIFEST_FILENAME};
@@ -83,6 +85,140 @@ pub struct StudioFileProgress {
 }
 
 
+/// Best-effort download and SHA-256 verification of the recommended 4-step accelerator
+/// LoRA pack for `family` so users get fast generation out of the box without manual pairing.
+/// Propagates Pause/Cancel immediately; logs and skips non-fatal network/hash errors so the
+/// already-downloaded primary model remains usable.
+#[allow(clippy::too_many_arguments)]
+async fn download_recommended_studio_accelerator_best_effort<F>(
+    family: &str,
+    mirror: MirrorId,
+    auth: Option<&str>,
+    job_id: &str,
+    cancel: &Arc<AtomicBool>,
+    pause: Option<&Arc<AtomicBool>>,
+    concurrency: usize,
+    sink: &Arc<dyn EventSink>,
+    on_progress_shared: &Arc<std::sync::Mutex<F>>,
+    completed_files_before: u32,
+    total_files: u32,
+    done_bytes_before: u64,
+    total_planned_bytes: u64,
+) -> Result<(), AppError>
+where
+    F: FnMut(StudioFileProgress) + Send + Sync + 'static,
+{
+    let Some(pack) = find_recommended_studio_accelerator(family) else {
+        return Ok(());
+    };
+    let loras_dir = resolve_studio_loras_dir();
+    if is_accelerator_pack_installed(&loras_dir, &pack) {
+        return Ok(());
+    }
+    if let Err(e) = fs::create_dir_all(&loras_dir) {
+        tracing::warn!(family = %family, error = %e, "Failed creating Studio loras dir for auto accelerator");
+        return Ok(());
+    }
+
+    let mut cum_done = done_bytes_before;
+    let mut done_files = completed_files_before;
+    for file in &pack.files {
+        let final_path = loras_dir.join(&file.local_filename);
+        if fs::metadata(&final_path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+            done_files = done_files.saturating_add(1);
+            cum_done = cum_done.saturating_add(file.size_bytes);
+            continue;
+        }
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(AppError::Internal("Download cancelled".to_string()));
+        }
+        if pause.is_some_and(|p| p.load(std::sync::atomic::Ordering::SeqCst)) {
+            return Err(AppError::Internal("Download paused".to_string()));
+        }
+        let part_path = loras_dir.join(format!("{}.part", file.local_filename));
+        let url = build_remote_file_url(mirror, &file.repo_id, &file.remote_path);
+        let label = file.local_filename.clone();
+        let cb_shared = Arc::clone(on_progress_shared);
+        let done_so_far = cum_done;
+        let files_so_far = done_files;
+        let res = download_stream_to_file_controllable(
+            &url,
+            &part_path,
+            auth,
+            job_id,
+            "downloading_companion",
+            Some(cancel),
+            pause,
+            concurrency,
+            sink,
+            move |dl, _tot, speed| {
+                if let Ok(mut cb) = cb_shared.lock() {
+                    cb(StudioFileProgress {
+                        current_file: label.clone(),
+                        completed_files: files_so_far,
+                        total_files,
+                        downloaded_bytes: done_so_far.saturating_add(dl),
+                        total_bytes: total_planned_bytes.max(done_so_far.saturating_add(dl)),
+                        speed_bps: speed,
+                    });
+                }
+            },
+        )
+        .await;
+        match res {
+            Ok(_) => {
+                if let Err(err) =
+                    verify_and_finalize_lora_file(&part_path, &final_path, &file.expected_sha256)
+                {
+                    tracing::warn!(
+                        pack = %pack.id,
+                        file = %file.local_filename,
+                        error = %err,
+                        "Auto accelerator verification failed; keeping primary model usable"
+                    );
+                    return Ok(());
+                }
+                done_files = done_files.saturating_add(1);
+                cum_done = cum_done.saturating_add(file.size_bytes);
+            }
+            Err(err) => {
+                let msg = err.to_string().to_ascii_lowercase();
+                if msg.contains("cancel") || msg.contains("pause") {
+                    return Err(err);
+                }
+                tracing::warn!(
+                    pack = %pack.id,
+                    file = %file.local_filename,
+                    error = %err,
+                    "Auto accelerator download failed; keeping primary model usable"
+                );
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn missing_accelerator_totals(family: &str) -> (u32, u64) {
+    let Some(pack) = find_recommended_studio_accelerator(family) else {
+        return (0, 0);
+    };
+    let loras_dir = resolve_studio_loras_dir();
+    if is_accelerator_pack_installed(&loras_dir, &pack) {
+        return (0, 0);
+    }
+    let mut count = 0u32;
+    let mut bytes = 0u64;
+    for file in &pack.files {
+        let p = loras_dir.join(&file.local_filename);
+        if !fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0) {
+            count = count.saturating_add(1);
+            bytes = bytes.saturating_add(file.size_bytes);
+        }
+    }
+    (count, bytes)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn download_catalog_model<F>(
     managed_models_dir: &Path,
@@ -110,8 +246,14 @@ where
     fs::create_dir_all(&target_dir)?;
     fs::create_dir_all(&shared_dir)?;
 
-    let total_files = bp.components.len() as u32;
-    let total_planned_bytes: u64 = bp.components.iter().map(|c| c.size_bytes).sum();
+    let (accel_file_count, accel_est_bytes) = missing_accelerator_totals(bp.family);
+    let total_files = bp.components.len() as u32 + accel_file_count;
+    let total_planned_bytes: u64 = bp
+        .components
+        .iter()
+        .map(|c| c.size_bytes)
+        .sum::<u64>()
+        .saturating_add(accel_est_bytes);
     let mut cumulative_done = 0u64;
     let mut primary_path: Option<PathBuf> = None;
     let mut components_map: HashMap<String, String> = HashMap::new();
@@ -177,6 +319,25 @@ where
         } else {
             components_map.insert(comp.role.clone(), dest.to_string_lossy().into_owned());
         }
+    }
+
+    if accel_file_count > 0 {
+        download_recommended_studio_accelerator_best_effort(
+            bp.family,
+            mirror,
+            auth,
+            job_id,
+            cancel,
+            pause,
+            concurrency,
+            sink,
+            &on_progress_shared,
+            bp.components.len() as u32,
+            total_files,
+            cumulative_done,
+            total_planned_bytes,
+        )
+        .await?;
     }
 
     if let Ok(mut cb) = on_progress_shared.lock() {
@@ -299,9 +460,14 @@ where
     } else {
         hf_token
     };
+    let (accel_file_count, accel_est_bytes) = missing_accelerator_totals(&profile.family);
     let dest = target_dir.join(basename);
-    let total_files = 1 + missing_companions.len() as u32;
-    let total_est_bytes: u64 = missing_companions.iter().map(|c| c.size_bytes).sum();
+    let total_files = 1 + missing_companions.len() as u32 + accel_file_count;
+    let total_est_bytes: u64 = missing_companions
+        .iter()
+        .map(|c| c.size_bytes)
+        .sum::<u64>()
+        .saturating_add(accel_est_bytes);
     let mut cumulative_done = 0u64;
 
     if !dest.exists() {
@@ -403,6 +569,25 @@ where
     }
 
     discover_sibling_components(&dest, &mut components_map);
+
+    if accel_file_count > 0 {
+        download_recommended_studio_accelerator_best_effort(
+            &profile.family,
+            mirror,
+            auth,
+            job_id,
+            cancel,
+            pause,
+            concurrency,
+            sink,
+            &on_progress_shared,
+            1 + missing_companions.len() as u32,
+            total_files,
+            cumulative_done,
+            total_planned,
+        )
+        .await?;
+    }
 
     if let Ok(mut cb) = on_progress_shared.lock() {
         cb(StudioFileProgress {

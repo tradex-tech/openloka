@@ -282,6 +282,7 @@ export function applyChatWorkbenchPreview(state: string): boolean {
         tensorOverrides: [],
         kvCacheTypeV: null,
         loadMode: "none",
+        lazyMode: null,
         mmprojPath: null,
         imageMaxTokens: null,
         chatTemplateOverride: null,

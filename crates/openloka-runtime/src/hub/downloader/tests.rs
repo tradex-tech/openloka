@@ -207,3 +207,180 @@ use super::sidecar::{part_path_for, sidecar_path_for, write_sidecar, PartSidecar
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[tokio::test]
+    async fn stale_progress_cannot_overwrite_completed_status() {
+        let dir = std::env::temp_dir().join(format!("openloka_stale_dl_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("model.gguf");
+        let sink: Arc<dyn EventSink> = Arc::new(RecordingEventSink::new());
+        let recorder = RecordingEventSink::new();
+        let sink_rec: Arc<dyn EventSink> = Arc::new(recorder.clone());
+        let mgr = DownloadManager::new();
+
+        let (ctrl_tx, _ctrl_rx) = watch::channel(ControlSignal::Run);
+        let task_id = Uuid::new_v4().to_string();
+        let run_gen = 1u64;
+        mgr.tasks.lock().await.insert(
+            task_id.clone(),
+            TaskEntry {
+                task: DownloadTask {
+                    task_id: task_id.clone(),
+                    repo_id: "org/repo".to_string(),
+                    filename: "model.gguf".to_string(),
+                    mirror: MirrorId::HuggingFace,
+                    url: "http://example.invalid/model.gguf".to_string(),
+                    dest_path: dest.to_string_lossy().into_owned(),
+                    downloaded_bytes: 90,
+                    total_bytes: 100,
+                    speed_bps: 10,
+                    status: DownloadStatus::Downloading,
+                    error: None,
+                },
+                control: ctrl_tx,
+                shards: vec![("model.gguf".to_string(), "http://example.invalid/model.gguf".to_string())],
+                hf_token: None,
+                on_complete_store: None,
+                concurrency: 4,
+                expected_sha256: None,
+                include_accelerator: false,
+                run_generation: run_gen,
+                last_sink: Some(Arc::clone(&sink)),
+            },
+        );
+
+        mgr.update_status(
+            &task_id,
+            100,
+            100,
+            0,
+            DownloadStatus::Completed,
+            None,
+            &sink,
+        )
+        .await;
+
+        mgr.update_progress_if_active(&task_id, run_gen, 95, 100, 50, &sink_rec)
+            .await;
+
+        let t = mgr.get_task(&task_id).await.unwrap();
+        assert_eq!(t.status, DownloadStatus::Completed);
+        assert_eq!(t.downloaded_bytes, 100);
+        assert_eq!(t.speed_bps, 0);
+        assert!(recorder.events_named("hub://download-progress").is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn pause_and_cancel_reconcile_exited_worker_tasks() {
+        let dir = std::env::temp_dir().join(format!("openloka_reconcile_dl_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+
+        // Subcase A: Finalized shard files exist on disk (no .part), ctrl_rx dropped
+        let fin_dest = dir.join("finalized.gguf");
+        fs::write(&fin_dest, b"complete-model").unwrap();
+        let rec_a = RecordingEventSink::new();
+        let sink_a: Arc<dyn EventSink> = Arc::new(rec_a.clone());
+        let mgr = DownloadManager::new();
+
+        let (ctrl_tx_a, ctrl_rx_a) = watch::channel(ControlSignal::Run);
+        drop(ctrl_rx_a);
+        let tid_a = Uuid::new_v4().to_string();
+        mgr.tasks.lock().await.insert(
+            tid_a.clone(),
+            TaskEntry {
+                task: DownloadTask {
+                    task_id: tid_a.clone(),
+                    repo_id: "org/repo".to_string(),
+                    filename: "finalized.gguf".to_string(),
+                    mirror: MirrorId::HuggingFace,
+                    url: "http://example.invalid/finalized.gguf".to_string(),
+                    dest_path: fin_dest.to_string_lossy().into_owned(),
+                    downloaded_bytes: 100,
+                    total_bytes: 100,
+                    speed_bps: 5,
+                    status: DownloadStatus::Downloading,
+                    error: None,
+                },
+                control: ctrl_tx_a,
+                shards: vec![("finalized.gguf".to_string(), "http://example.invalid/finalized.gguf".to_string())],
+                hf_token: None,
+                on_complete_store: None,
+                concurrency: 4,
+                expected_sha256: None,
+                include_accelerator: false,
+                run_generation: 1,
+                last_sink: Some(Arc::clone(&sink_a)),
+            },
+        );
+        mgr.pause_download(&tid_a).await.unwrap();
+        let ta = mgr.get_task(&tid_a).await.unwrap();
+        assert_eq!(ta.status, DownloadStatus::Completed);
+        assert_eq!(ta.speed_bps, 0);
+        assert!(!rec_a.events_named("hub://download-progress").is_empty());
+        assert!(fin_dest.exists());
+
+        // Calling cancel on finalized exited task must NOT delete the finalized file
+        mgr.cancel_download(&tid_a).await.unwrap();
+        let ta2 = mgr.get_task(&tid_a).await.unwrap();
+        assert_eq!(ta2.status, DownloadStatus::Completed);
+        assert!(fin_dest.exists());
+
+        // Subcase B: Incomplete .part exists on disk, ctrl_rx dropped
+        let part_dest = dir.join("incomplete.gguf");
+        let part_file = part_path_for(&part_dest);
+        let sidecar_file = sidecar_path_for(&part_dest);
+        fs::write(&part_file, b"partial").unwrap();
+        fs::write(&sidecar_file, b"{}").unwrap();
+        let rec_b = RecordingEventSink::new();
+        let sink_b: Arc<dyn EventSink> = Arc::new(rec_b.clone());
+
+        let (ctrl_tx_b, ctrl_rx_b) = watch::channel(ControlSignal::Run);
+        drop(ctrl_rx_b);
+        let tid_b = Uuid::new_v4().to_string();
+        mgr.tasks.lock().await.insert(
+            tid_b.clone(),
+            TaskEntry {
+                task: DownloadTask {
+                    task_id: tid_b.clone(),
+                    repo_id: "org/repo".to_string(),
+                    filename: "incomplete.gguf".to_string(),
+                    mirror: MirrorId::HuggingFace,
+                    url: "http://example.invalid/incomplete.gguf".to_string(),
+                    dest_path: part_dest.to_string_lossy().into_owned(),
+                    downloaded_bytes: 7,
+                    total_bytes: 100,
+                    speed_bps: 10,
+                    status: DownloadStatus::Downloading,
+                    error: None,
+                },
+                control: ctrl_tx_b,
+                shards: vec![("incomplete.gguf".to_string(), "http://example.invalid/incomplete.gguf".to_string())],
+                hf_token: None,
+                on_complete_store: None,
+                concurrency: 4,
+                expected_sha256: None,
+                include_accelerator: false,
+                run_generation: 1,
+                last_sink: Some(Arc::clone(&sink_b)),
+            },
+        );
+
+        mgr.pause_download(&tid_b).await.unwrap();
+        let tb = mgr.get_task(&tid_b).await.unwrap();
+        assert_eq!(tb.status, DownloadStatus::Paused);
+        assert_eq!(tb.speed_bps, 0);
+        assert_eq!(rec_b.events_named("hub://download-progress").len(), 1);
+        assert!(part_file.exists());
+
+        mgr.cancel_download(&tid_b).await.unwrap();
+        let tb2 = mgr.get_task(&tid_b).await.unwrap();
+        assert_eq!(tb2.status, DownloadStatus::Cancelled);
+        assert_eq!(tb2.speed_bps, 0);
+        assert_eq!(rec_b.events_named("hub://download-progress").len(), 2);
+        assert!(!part_file.exists());
+        assert!(!sidecar_file.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }

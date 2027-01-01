@@ -34,6 +34,13 @@ fn sample_meta_moe() -> GgufMetadata {
         per_layer_total_bytes: 17_000_000_000 / 48,
         tokenizer_model: None,
         vocab_size: None,
+        metadata_schema_version: 0,
+        per_layer_embd_bytes: 0,
+        kv_attention_layers: None,
+        sliding_window: None,
+        nextn_predict_layers: None,
+        general_type: None,
+        sampling_defaults: None,
     }
 }
 
@@ -240,4 +247,82 @@ fn resolve_startup_timeout_widens_only_default_for_no_warmup() {
     );
     let custom = Duration::from_secs(10);
     assert_eq!(resolve_startup_timeout(custom, &no_warmup), custom);
+}
+
+#[test]
+fn classify_failure_detects_unsupported_architecture() {
+    let eng = LlamaCppEngine::new();
+    let kind = eng.classify_failure("llama_model_load: error loading model: unknown model architecture: 'qwen5'");
+    assert!(matches!(kind, FailureKind::UnsupportedArchitecture(_)));
+    let kind2 = eng.classify_failure("error loading model vocabulary: unsupported gguf format");
+    assert!(matches!(kind2, FailureKind::UnsupportedArchitecture(_)));
+}
+
+struct MockDraftFailEngine {
+    attempts: AtomicUsize,
+    saw_no_draft: Arc<Mutex<bool>>,
+}
+
+#[async_trait]
+impl ExecutionBackend for MockDraftFailEngine {
+    fn kind(&self) -> EngineKind {
+        EngineKind::LlamaCpp
+    }
+    fn capabilities(&self, _: &Path, backend: BackendKind) -> BackendCapabilities {
+        BackendCapabilities::from_llama_cli(&openloka_core::LlamaCliCapabilities::all_enabled(), backend)
+    }
+    fn build_args(&self, plan: &LaunchPlan, model_path: &str, host: &str, port: u16) -> Vec<String> {
+        openloka_core::planner::build_llama_cli_args(plan, model_path, host, port)
+    }
+    async fn start(
+        &self,
+        _: &Path,
+        args: &[String],
+        _: u16,
+        _: Arc<dyn EventSink>,
+    ) -> Result<RunningEngineProcess, AppError> {
+        let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+        if attempt == 0 {
+            assert!(args.contains(&"--spec-type".to_string()));
+            return Err(AppError::EngineStartFailed(
+                "failed to load draft model: incompatible vocab size".to_string(),
+            ));
+        }
+        *self.saw_no_draft.lock().unwrap() =
+            !args.contains(&"--spec-type".to_string()) && !args.contains(&"-md".to_string());
+        Err(AppError::Internal("REACHED_BASE_RETRY".to_string()))
+    }
+    fn classify_failure(&self, stderr_tail: &str) -> FailureKind {
+        LlamaCppEngine::new().classify_failure(stderr_tail)
+    }
+}
+
+#[tokio::test]
+async fn speculative_drafter_failure_retries_base_model_cleanly() {
+    let meta = sample_meta_moe();
+    let mut plan = compute_launch_plan(&sample_hw(), &meta, None);
+    plan.draft_model_path = Some("bad_draft.gguf".to_string());
+    plan.spec_type = Some("draft-simple".to_string());
+    plan.spec_draft_n_max = Some(6);
+    plan.spec_draft_p_min = Some(0.5);
+    plan.spec_draft_kv_type = Some(openloka_core::KvCacheType::Q4_0);
+    let sink = Arc::new(RecordingEventSink::new());
+    let flag = Arc::new(Mutex::new(false));
+    let engine = MockDraftFailEngine {
+        attempts: AtomicUsize::new(0),
+        saw_no_draft: flag.clone(),
+    };
+    let res = start_with_oom_fallback(
+        &engine,
+        Path::new("llama-server.exe"),
+        "m.gguf",
+        &meta,
+        &plan,
+        "127.0.0.1",
+        11436,
+        sink,
+    )
+    .await;
+    assert!(*flag.lock().unwrap());
+    assert!(matches!(res, Err(AppError::Internal(s)) if s == "REACHED_BASE_RETRY"));
 }

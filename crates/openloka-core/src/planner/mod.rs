@@ -15,7 +15,7 @@ use crate::planner::moe_tier::{
     check_commit_guard, compute_moe_hybrid_cache, plan_moe_tiering_for_uma,
 };
 use crate::planner::placement::{compute_layer_placement, PlacementInputs, PlacementOutcome};
-use crate::profiles::match_model_profile;
+use crate::profiles::resolve_model_profile;
 use crate::speculative::{classify_drafter_method, SpeculativeMethod};
 use crate::types::{
     BackendKind, GgufMetadata, GpuAdapter, HardwareSnapshot, KvCacheType, LaunchPlan, PlanOverrides,
@@ -95,13 +95,39 @@ pub fn compute_launch_plan(
         safe_gpu
     };
 
+    let effective_gpu_ceiling = safe_gpu.max(if is_unified_memory {
+        uma_wddm_gpu_budget.min(uma_direct_ram)
+    } else {
+        0
+    });
+    let prelim_need = meta.total_file_bytes.saturating_add(COMPUTE_BUFFER_OVERHEAD);
+    let auto_lazy_per_layer_embd =
+        meta.per_layer_embd_bytes > 0 && prelim_need > effective_gpu_ceiling;
+    let lazy_mode = overrides
+        .and_then(|o| o.lazy_mode.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| auto_lazy_per_layer_embd.then(|| "on".to_string()));
+    let lazy_embd_offloaded = meta.per_layer_embd_bytes > 0
+        && lazy_mode
+            .as_deref()
+            .is_some_and(|m| !m.eq_ignore_ascii_case("off") && !m.eq_ignore_ascii_case("none"));
+    let effective_model_bytes = if lazy_embd_offloaded {
+        meta.resident_model_bytes()
+    } else {
+        meta.total_file_bytes
+    };
+
     let context_length = overrides
         .and_then(|o| o.context_length)
-        .unwrap_or_else(|| choose_default_context(meta, kv_cache_type, primary_budget));
+        .unwrap_or_else(|| {
+            choose_default_context(meta, effective_model_bytes, kv_cache_type, primary_budget)
+        });
 
     let kv_bytes = estimate_kv_cache_bytes(meta, context_length, kv_cache_type);
     let fixed_gpu_cost = kv_bytes.saturating_add(COMPUTE_BUFFER_OVERHEAD);
-    let full_need = meta.total_file_bytes.saturating_add(fixed_gpu_cost);
+    let full_need = effective_model_bytes.saturating_add(fixed_gpu_cost);
 
     let PlacementOutcome {
         mut gpu_layers,
@@ -157,12 +183,12 @@ pub fn compute_launch_plan(
         }
     }
 
-    let profile_name = meta.general_name.as_deref().unwrap_or(&meta.file_path);
-    let profile = match_model_profile(&meta.architecture, profile_name);
+    let profile = resolve_model_profile(meta);
 
     let hw_class = classify_hardware(hw, backend);
     let default_batch = default_batch_for_hardware(hw_class);
-    let swa_full = is_swa_architecture(&meta.architecture);
+    let swa_full = meta.sliding_window.is_some_and(|w| w > 0)
+        || is_swa_architecture(&meta.architecture);
     let has_cpu_moe = (cpu_moe_all || n_cpu_moe.is_some_and(|n| n > 0)) && !nvme_stretch_active;
     let auto_moe_cache =
         compute_moe_hybrid_cache(hw_class, safe_gpu, estimated_gpu_bytes, has_cpu_moe);
@@ -185,19 +211,25 @@ pub fn compute_launch_plan(
     if let Some(commit_warn) = check_commit_guard(hw, commit_need) {
         warnings.push(commit_warn.to_string());
     }
-    let (memory_tier_mode, tensor_overrides, kv_cache_type_v, default_load_mode) =
+    let (memory_tier_mode, mut tensor_overrides, kv_cache_type_v, mut default_load_mode) =
         plan_moe_tiering_for_uma(
             meta.is_moe,
             is_unified_memory,
             gpu_layers,
             nvme_stretch_active,
             full_need,
-            safe_gpu.max(if is_unified_memory {
-                uma_wddm_gpu_budget.min(uma_direct_ram)
-            } else {
-                0
-            }),
+            effective_gpu_ceiling,
         );
+    if lazy_embd_offloaded {
+        if !tensor_overrides
+            .iter()
+            .any(|o| o.contains("per_layer_token_embd"))
+        {
+            tensor_overrides.push("per_layer_token_embd=CPU".to_string());
+        }
+        // `--lazy-mode on` requires file-backed mmap loading rather than `--load-mode none`.
+        default_load_mode = Some("mmap".to_string());
+    }
     let moe_cache_fit = is_unified_memory
         && meta.is_moe
         && gpu_layers > 0
@@ -326,6 +358,7 @@ pub fn compute_launch_plan(
         tensor_overrides,
         kv_cache_type_v: effective_ctv,
         load_mode,
+        lazy_mode,
         mmproj_path,
         image_max_tokens,
         chat_template_override,
@@ -336,23 +369,26 @@ pub fn compute_launch_plan(
     plan
 }
 
-fn choose_default_context(meta: &GgufMetadata, kv_type: KvCacheType, primary_budget: u64) -> u32 {
+fn choose_default_context(
+    meta: &GgufMetadata,
+    effective_model_bytes: u64,
+    kv_type: KvCacheType,
+    primary_budget: u64,
+) -> u32 {
     let model_max = if meta.context_length > 0 {
         meta.context_length
     } else {
         8192
     };
 
-    let need_16k = meta
-        .total_file_bytes
+    let need_16k = effective_model_bytes
         .saturating_add(estimate_kv_cache_bytes(meta, 16384, kv_type))
         .saturating_add(COMPUTE_BUFFER_OVERHEAD);
     if model_max >= 16384 && primary_budget >= (need_16k as f64 * 1.25) as u64 {
         return 16384;
     }
 
-    let need_8k = meta
-        .total_file_bytes
+    let need_8k = effective_model_bytes
         .saturating_add(estimate_kv_cache_bytes(meta, 8192, kv_type))
         .saturating_add(COMPUTE_BUFFER_OVERHEAD);
     if model_max >= 8192 && primary_budget >= need_8k {

@@ -62,6 +62,31 @@ pub fn resolve_thinking_directive(
     }
 }
 
+/// Resolves sampling profile from GGUF-embedded `general.sampling.*` defaults first,
+/// falling back to architecture/name heuristics for any unset parameter.
+pub fn resolve_model_profile(meta: &crate::types::GgufMetadata) -> ModelProfile {
+    let profile_name = meta.general_name.as_deref().unwrap_or(&meta.file_path);
+    let mut profile = match_model_profile(&meta.architecture, profile_name);
+    if let Some(s) = &meta.sampling_defaults {
+        if let Some(t) = s.temperature {
+            profile.temperature = t;
+        }
+        if let Some(p) = s.top_p {
+            profile.top_p = p;
+        }
+        if let Some(k) = s.top_k {
+            profile.top_k = k;
+        }
+        if let Some(mp) = s.min_p {
+            profile.min_p = mp;
+        }
+        if let Some(rp) = s.repeat_penalty {
+            profile.repeat_penalty = rp;
+        }
+    }
+    profile
+}
+
 /// Matches a model's architecture and name/filename to golden sampling parameters.
 /// Follows `docs/03-AUTO-TIERING-SPEC.md` §4.1.
 pub fn match_model_profile(architecture: &str, name_or_filename: &str) -> ModelProfile {

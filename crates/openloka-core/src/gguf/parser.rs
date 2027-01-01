@@ -5,23 +5,31 @@ use std::path::{Path, PathBuf};
 
 use crate::error::AppError;
 use crate::quant::{classify_quant_tier, extract_quant_label};
-use crate::types::GgufMetadata;
+use crate::types::{GgufMetadata, GgufSamplingDefaults, GGUF_METADATA_SCHEMA_VERSION};
 
 const GGUF_MAGIC: &[u8; 4] = b"GGUF";
 
 #[derive(Debug, Clone)]
 enum MetaValue {
     UInt(u64),
+    Float(f32),
     String(String),
-    UIntArrayAvg(u32),
+    UIntArrayStats {
+        non_zero_avg: u32,
+        non_zero_count: u32,
+        total_count: u32,
+    },
+    BoolArrayFalseCount(u32),
     Ignored,
 }
 
-#[derive(Default)]
-struct TensorStats {
-    non_expert_bytes: u64,
-    expert_bytes_total: u64,
-    embedding_and_output_bytes: u64,
+/// Byte totals classified by generic tensor role from GGUF tensor descriptors.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TensorStats {
+    pub non_expert_bytes: u64,
+    pub expert_bytes_total: u64,
+    pub embedding_and_output_bytes: u64,
+    pub per_layer_embd_bytes: u64,
 }
 
 /// Parses a GGUF v2/v3 file header and tensor descriptors without loading weights into RAM.
@@ -54,11 +62,6 @@ pub fn parse_gguf_file(path: &Path) -> Result<GgufMetadata, AppError> {
 
     // For sharded models, accumulate tensor descriptor bytes across sibling shards too.
     if shards.len() > 1 {
-        let mut total_stats = TensorStats {
-            non_expert_bytes: meta.non_expert_bytes,
-            expert_bytes_total: meta.expert_bytes_total,
-            embedding_and_output_bytes: meta.embedding_and_output_bytes,
-        };
         let canonical_self = fs::canonicalize(path).ok();
         for shard in &shards {
             if canonical_self.is_some() && fs::canonicalize(shard).ok() == canonical_self {
@@ -66,20 +69,11 @@ pub fn parse_gguf_file(path: &Path) -> Result<GgufMetadata, AppError> {
             }
             if let Ok(f) = File::open(shard) {
                 let mut r = BufReader::with_capacity(64 * 1024, f);
-                if let Ok(s) = parse_tensor_stats_only(&mut r) {
-                    total_stats.non_expert_bytes = total_stats
-                        .non_expert_bytes
-                        .saturating_add(s.non_expert_bytes);
-                    total_stats.expert_bytes_total = total_stats
-                        .expert_bytes_total
-                        .saturating_add(s.expert_bytes_total);
-                    total_stats.embedding_and_output_bytes = total_stats
-                        .embedding_and_output_bytes
-                        .saturating_add(s.embedding_and_output_bytes);
+                if let Ok(s) = parse_gguf_tensor_stats_reader(&mut r) {
+                    merge_gguf_tensor_stats(&mut meta, s);
                 }
             }
         }
-        apply_tensor_stats(&mut meta, total_stats);
     }
 
     Ok(meta)
@@ -109,6 +103,7 @@ pub fn parse_gguf_reader<R: Read + Seek>(
 
     let architecture = get_string(&kv_map, "general.architecture").unwrap_or_default();
     let general_name = get_string(&kv_map, "general.name");
+    let general_type = get_string(&kv_map, "general.type");
     let file_type = get_u64(&kv_map, "general.file_type").map(|v| v as u32);
 
     let block_count = get_u64(&kv_map, &format!("{architecture}.block_count"))
@@ -119,8 +114,8 @@ pub fn parse_gguf_reader<R: Read + Seek>(
         .unwrap_or(0) as u32;
     let head_count =
         get_u64(&kv_map, &format!("{architecture}.attention.head_count")).map(|v| v as u32);
-    let head_count_kv =
-        get_u32_or_avg(&kv_map, &format!("{architecture}.attention.head_count_kv"));
+    let head_count_kv_key = format!("{architecture}.attention.head_count_kv");
+    let head_count_kv = get_u32_or_avg(&kv_map, &head_count_kv_key);
 
     let fallback_head_dim = match (embedding_length, head_count) {
         (emb, Some(hc)) if emb > 0 && hc > 0 => Some(emb / hc),
@@ -139,6 +134,49 @@ pub fn parse_gguf_reader<R: Read + Seek>(
         get_u64(&kv_map, &format!("{architecture}.expert_used_count")).map(|v| v as u32);
     let tokenizer_model = get_string(&kv_map, "tokenizer.ggml.model");
     let vocab_size = get_u64(&kv_map, "tokenizer.ggml.tokens").map(|v| v as u32);
+    let sliding_window = get_u64(&kv_map, &format!("{architecture}.attention.sliding_window"))
+        .map(|v| v as u32)
+        .filter(|&w| w > 0);
+    let nextn_predict_layers =
+        get_u64(&kv_map, &format!("{architecture}.nextn_predict_layers"))
+            .map(|v| v as u32)
+            .filter(|&n| n > 0);
+
+    let kv_attention_layers = match kv_map.get(&format!("{architecture}.attention.recurrent_layers")) {
+        Some(MetaValue::BoolArrayFalseCount(n)) if *n > 0 => Some(*n),
+        _ => match kv_map.get(&head_count_kv_key) {
+            Some(MetaValue::UIntArrayStats {
+                non_zero_count,
+                total_count,
+                ..
+            }) if *non_zero_count > 0 && *non_zero_count < *total_count => Some(*non_zero_count),
+            _ => get_u64(&kv_map, &format!("{architecture}.full_attention_interval"))
+                .filter(|&interval| interval > 1 && block_count > 0)
+                .map(|interval| block_count.div_ceil(interval as u32)),
+        },
+    };
+
+    let sd_temp = get_f32(&kv_map, "general.sampling.temp");
+    let sd_top_p = get_f32(&kv_map, "general.sampling.top_p");
+    let sd_top_k = get_u64(&kv_map, "general.sampling.top_k").map(|v| v as u32);
+    let sd_min_p = get_f32(&kv_map, "general.sampling.min_p");
+    let sd_repeat = get_f32(&kv_map, "general.sampling.penalty_repeat");
+    let sampling_defaults = if sd_temp.is_some()
+        || sd_top_p.is_some()
+        || sd_top_k.is_some()
+        || sd_min_p.is_some()
+        || sd_repeat.is_some()
+    {
+        Some(GgufSamplingDefaults {
+            temperature: sd_temp,
+            top_p: sd_top_p,
+            top_k: sd_top_k,
+            min_p: sd_min_p,
+            repeat_penalty: sd_repeat,
+        })
+    } else {
+        None
+    };
 
     let filename = Path::new(file_path)
         .file_name()
@@ -176,16 +214,41 @@ pub fn parse_gguf_reader<R: Read + Seek>(
         per_layer_total_bytes: 0,
         tokenizer_model,
         vocab_size,
+        metadata_schema_version: GGUF_METADATA_SCHEMA_VERSION,
+        per_layer_embd_bytes: 0,
+        kv_attention_layers,
+        sliding_window,
+        nextn_predict_layers,
+        general_type,
+        sampling_defaults,
     };
 
     apply_tensor_stats(&mut meta, stats);
     Ok(meta)
 }
 
+/// Accumulates tensor role byte counts from a sibling GGUF shard into `meta`.
+pub fn merge_gguf_tensor_stats(meta: &mut GgufMetadata, extra: TensorStats) {
+    let combined = TensorStats {
+        non_expert_bytes: meta.non_expert_bytes.saturating_add(extra.non_expert_bytes),
+        expert_bytes_total: meta
+            .expert_bytes_total
+            .saturating_add(extra.expert_bytes_total),
+        embedding_and_output_bytes: meta
+            .embedding_and_output_bytes
+            .saturating_add(extra.embedding_and_output_bytes),
+        per_layer_embd_bytes: meta
+            .per_layer_embd_bytes
+            .saturating_add(extra.per_layer_embd_bytes),
+    };
+    apply_tensor_stats(meta, combined);
+}
+
 fn apply_tensor_stats(meta: &mut GgufMetadata, stats: TensorStats) {
     meta.non_expert_bytes = stats.non_expert_bytes;
     meta.expert_bytes_total = stats.expert_bytes_total;
     meta.embedding_and_output_bytes = stats.embedding_and_output_bytes;
+    meta.per_layer_embd_bytes = stats.per_layer_embd_bytes;
     meta.is_moe = meta.expert_count.unwrap_or(0) > 1 || meta.expert_bytes_total > 0;
 
     if meta.block_count > 0 {
@@ -196,13 +259,17 @@ fn apply_tensor_stats(meta: &mut GgufMetadata, stats: TensorStats) {
             tensor_total
         } else {
             meta.total_file_bytes
+                .saturating_sub(meta.per_layer_embd_bytes)
         };
         meta.per_layer_total_bytes =
             base_total.saturating_sub(meta.embedding_and_output_bytes) / blocks;
     }
 }
 
-fn parse_tensor_stats_only<R: Read + Seek>(reader: &mut R) -> Result<TensorStats, AppError> {
+/// Parses only tensor role byte statistics from a seekable GGUF shard reader.
+pub fn parse_gguf_tensor_stats_reader<R: Read + Seek>(
+    reader: &mut R,
+) -> Result<TensorStats, AppError> {
     let (_version, tensor_count, metadata_kv_count) = read_header(reader)?;
     for _ in 0..metadata_kv_count {
         skip_string(reader)?;
@@ -282,18 +349,20 @@ fn read_tensor_descriptors<R: Read + Seek>(
 
         let byte_size = estimate_tensor_bytes(elem_count, ggml_type);
         let lower = name.to_ascii_lowercase();
-        if lower.contains("_exps") || lower.contains(".experts.") {
+        if lower.contains("per_layer_token_embd") {
+            stats.per_layer_embd_bytes = stats.per_layer_embd_bytes.saturating_add(byte_size);
+        } else if lower.contains("_exps") || lower.contains(".experts.") {
             stats.expert_bytes_total = stats.expert_bytes_total.saturating_add(byte_size);
         } else {
             stats.non_expert_bytes = stats.non_expert_bytes.saturating_add(byte_size);
-        }
-        if lower.contains("token_embd")
-            || lower == "output.weight"
-            || lower == "output_norm.weight"
-        {
-            stats.embedding_and_output_bytes = stats
-                .embedding_and_output_bytes
-                .saturating_add(byte_size);
+            if lower.contains("token_embd")
+                || lower == "output.weight"
+                || lower == "output_norm.weight"
+            {
+                stats.embedding_and_output_bytes = stats
+                    .embedding_and_output_bytes
+                    .saturating_add(byte_size);
+            }
         }
     }
     Ok(stats)
@@ -303,8 +372,14 @@ fn is_wanted_key(key: &str) -> bool {
     matches!(
         key,
         "general.name"
+            | "general.type"
             | "general.architecture"
             | "general.file_type"
+            | "general.sampling.temp"
+            | "general.sampling.top_p"
+            | "general.sampling.top_k"
+            | "general.sampling.min_p"
+            | "general.sampling.penalty_repeat"
             | "tokenizer.ggml.model"
             | "tokenizer.ggml.tokens"
     ) || key.ends_with(".block_count")
@@ -314,6 +389,10 @@ fn is_wanted_key(key: &str) -> bool {
         || key.ends_with(".attention.head_count_kv")
         || key.ends_with(".attention.key_length")
         || key.ends_with(".attention.value_length")
+        || key.ends_with(".attention.sliding_window")
+        || key.ends_with(".attention.recurrent_layers")
+        || key.ends_with(".full_attention_interval")
+        || key.ends_with(".nextn_predict_layers")
         || key.ends_with(".expert_count")
         || key.ends_with(".expert_used_count")
 }
@@ -357,8 +436,14 @@ fn read_or_skip_value<R: Read + Seek>(
         }
         // FLOAT32
         6 => {
-            skip_bytes(reader, 4)?;
-            Ok(MetaValue::Ignored)
+            if wanted {
+                let mut b = [0u8; 4];
+                reader.read_exact(&mut b)?;
+                Ok(MetaValue::Float(f32::from_le_bytes(b)))
+            } else {
+                skip_bytes(reader, 4)?;
+                Ok(MetaValue::Ignored)
+            }
         }
         // STRING
         8 => {
@@ -375,11 +460,34 @@ fn read_or_skip_value<R: Read + Seek>(
             let count = read_u64(reader)?;
             if wanted && matches!(elem_type, 4 | 5) && count > 0 {
                 let mut sum: u128 = 0;
+                let mut non_zero_count: u32 = 0;
                 for _ in 0..count {
-                    sum += read_u32(reader)? as u128;
+                    let val = read_u32(reader)?;
+                    if val > 0 {
+                        sum += val as u128;
+                        non_zero_count = non_zero_count.saturating_add(1);
+                    }
                 }
-                let avg = (sum / count as u128) as u32;
-                Ok(MetaValue::UIntArrayAvg(avg))
+                let non_zero_avg = if non_zero_count > 0 {
+                    (sum / non_zero_count as u128) as u32
+                } else {
+                    0
+                };
+                Ok(MetaValue::UIntArrayStats {
+                    non_zero_avg,
+                    non_zero_count,
+                    total_count: count as u32,
+                })
+            } else if wanted && elem_type == 7 && count > 0 {
+                let mut false_count: u32 = 0;
+                let mut b = [0u8; 1];
+                for _ in 0..count {
+                    reader.read_exact(&mut b)?;
+                    if b[0] == 0 {
+                        false_count = false_count.saturating_add(1);
+                    }
+                }
+                Ok(MetaValue::BoolArrayFalseCount(false_count))
             } else if elem_type == 8 {
                 for _ in 0..count {
                     skip_string(reader)?;
@@ -538,10 +646,19 @@ fn get_u64(map: &HashMap<String, MetaValue>, key: &str) -> Option<u64> {
     }
 }
 
+fn get_f32(map: &HashMap<String, MetaValue>, key: &str) -> Option<f32> {
+    match map.get(key) {
+        Some(MetaValue::Float(v)) => Some(*v),
+        _ => None,
+    }
+}
+
 fn get_u32_or_avg(map: &HashMap<String, MetaValue>, key: &str) -> Option<u32> {
     match map.get(key) {
         Some(MetaValue::UInt(v)) => Some(*v as u32),
-        Some(MetaValue::UIntArrayAvg(v)) => Some(*v),
+        Some(MetaValue::UIntArrayStats { non_zero_avg, .. }) if *non_zero_avg > 0 => {
+            Some(*non_zero_avg)
+        }
         _ => None,
     }
 }
@@ -746,5 +863,78 @@ mod tests {
         assert_eq!(meta.total_file_bytes, (data1.len() + data2.len()) as u64);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_self_describing_v2_fields_and_separates_per_layer_embd() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"GGUF");
+        buf.extend_from_slice(&3u32.to_le_bytes());
+        buf.extend_from_slice(&3u64.to_le_bytes()); // tensor_count
+        buf.extend_from_slice(&14u64.to_le_bytes()); // kv_count
+
+        let write_kv_f32 = |b: &mut Vec<u8>, key: &str, val: f32| {
+            write_str(b, key);
+            b.extend_from_slice(&6u32.to_le_bytes());
+            b.extend_from_slice(&val.to_le_bytes());
+        };
+        let write_kv_bool_array = |b: &mut Vec<u8>, key: &str, vals: &[bool]| {
+            write_str(b, key);
+            b.extend_from_slice(&9u32.to_le_bytes()); // ARRAY
+            b.extend_from_slice(&7u32.to_le_bytes()); // BOOL
+            b.extend_from_slice(&(vals.len() as u64).to_le_bytes());
+            for &v in vals {
+                b.push(u8::from(v));
+            }
+        };
+
+        write_kv_str(&mut buf, "general.architecture", "neomoe");
+        write_kv_str(&mut buf, "general.type", "model");
+        write_kv_f32(&mut buf, "general.sampling.temp", 1.0);
+        write_kv_f32(&mut buf, "general.sampling.top_p", 0.95);
+        write_kv_u32(&mut buf, "general.sampling.top_k", 20);
+        write_kv_u32(&mut buf, "neomoe.block_count", 8);
+        write_kv_u32(&mut buf, "neomoe.context_length", 131072);
+        write_kv_u32(&mut buf, "neomoe.embedding_length", 2048);
+        write_kv_u32(&mut buf, "neomoe.attention.head_count", 16);
+        write_kv_u32(&mut buf, "neomoe.attention.head_count_kv", 2);
+        write_kv_u32(&mut buf, "neomoe.attention.sliding_window", 4096);
+        write_kv_u32(&mut buf, "neomoe.nextn_predict_layers", 1);
+        write_kv_bool_array(
+            &mut buf,
+            "neomoe.attention.recurrent_layers",
+            &[true, true, true, false, true, true, true, false],
+        );
+        write_kv_u32(&mut buf, "neomoe.expert_count", 64);
+
+        write_tensor(&mut buf, "token_embd.weight", &[2048, 1024], 12);
+        write_tensor(&mut buf, "blk.0.ffn_gate_exps.weight", &[2048, 512, 64], 12);
+        write_tensor(&mut buf, "per_layer_token_embd.weight", &[128, 1024 * 64], 20);
+
+        let meta = parse_gguf_reader(&mut Cursor::new(&buf), "neomoe.gguf", 5_000_000, 1)
+            .expect("v2 parse should succeed");
+
+        assert_eq!(meta.metadata_schema_version, GGUF_METADATA_SCHEMA_VERSION);
+        assert_eq!(meta.general_type.as_deref(), Some("model"));
+        assert_eq!(meta.kv_attention_layers, Some(2));
+        assert_eq!(meta.sliding_window, Some(4096));
+        assert_eq!(meta.nextn_predict_layers, Some(1));
+        assert_eq!(
+            meta.sampling_defaults,
+            Some(GgufSamplingDefaults {
+                temperature: Some(1.0),
+                top_p: Some(0.95),
+                top_k: Some(20),
+                min_p: None,
+                repeat_penalty: None,
+            })
+        );
+        let expected_ple = estimate_tensor_bytes(128 * 1024 * 64, 20);
+        let expected_emb = estimate_tensor_bytes(2048 * 1024, 12);
+        assert_eq!(meta.per_layer_embd_bytes, expected_ple);
+        assert_eq!(meta.non_expert_bytes, expected_emb);
+        assert_eq!(meta.embedding_and_output_bytes, expected_emb);
+        assert!(meta.expert_bytes_total > 0);
+        assert!(meta.has_lazy_offloadable_embd());
     }
 }

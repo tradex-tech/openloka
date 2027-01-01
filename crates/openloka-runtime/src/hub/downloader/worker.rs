@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -26,6 +27,7 @@ impl DownloadManager {
     pub(super) async fn run_download_loop(
         &self,
         task_id: String,
+        run_gen: u64,
         mut ctrl_rx: watch::Receiver<ControlSignal>,
         sink: Arc<dyn EventSink>,
     ) {
@@ -39,6 +41,7 @@ impl DownloadManager {
             on_complete_store,
             concurrency,
             expected_sha256,
+            include_accelerator,
         ) = {
             let guard = self.tasks.lock().await;
             let Some(entry) = guard.get(&task_id) else {
@@ -54,6 +57,7 @@ impl DownloadManager {
                 entry.on_complete_store.clone(),
                 entry.concurrency,
                 entry.expected_sha256.clone(),
+                entry.include_accelerator,
             )
         };
 
@@ -99,9 +103,41 @@ impl DownloadManager {
                 });
 
             if concurrency > 1 && !sidecar_is_legacy_small {
-                if let Ok(probe) =
-                    probe_remote_file(&client, shard_url, hf_token.as_deref()).await
-                {
+                let probe_res = tokio::select! {
+                    biased;
+                    _ = ctrl_rx.changed() => {
+                        let sig = *ctrl_rx.borrow();
+                        if sig == ControlSignal::Pause {
+                            self.update_status(
+                                &task_id,
+                                completed_prefix_bytes,
+                                estimated_total_bytes,
+                                0,
+                                DownloadStatus::Paused,
+                                None,
+                                &sink,
+                            )
+                            .await;
+                            return;
+                        } else if sig == ControlSignal::Cancel {
+                            cleanup_incomplete_shards(&dest_path, &shards);
+                            self.update_status(
+                                &task_id,
+                                completed_prefix_bytes,
+                                estimated_total_bytes,
+                                0,
+                                DownloadStatus::Cancelled,
+                                None,
+                                &sink,
+                            )
+                            .await;
+                            return;
+                        }
+                        Err(openloka_core::AppError::Network("Control signal received during probe".to_string()))
+                    }
+                    res = probe_remote_file(&client, shard_url, hf_token.as_deref()) => res,
+                };
+                if let Ok(probe) = probe_res {
                     if probe.supports_range && probe.total_bytes >= MULTI_CONN_MIN_BYTES {
                         let display_total = if shards.len() == 1 {
                             probe.total_bytes
@@ -134,6 +170,8 @@ impl DownloadManager {
                         let repo_id_persist = repo_id.clone();
                         let primary_name_persist = primary_filename.clone();
                         let probe_total = probe.total_bytes;
+                        let chunked_active = Arc::new(AtomicBool::new(true));
+                        let chunked_active_cb = Arc::clone(&chunked_active);
 
                         let rt_handle = tokio::runtime::Handle::current();
                         let outcome = download_chunked_to_part(
@@ -154,18 +192,24 @@ impl DownloadManager {
                                 ControlSignal::Cancel => ChunkedControl::Cancel,
                             },
                             move |done, _tot, speed| {
+                                if !chunked_active_cb.load(Ordering::Acquire) {
+                                    return;
+                                }
                                 let mgr = mgr_prog.clone();
                                 let tid = tid_prog.clone();
                                 let sink = Arc::clone(&sink_prog);
+                                let active = Arc::clone(&chunked_active_cb);
                                 let abs_done = completed_prefix_bytes.saturating_add(done);
                                 rt_handle.spawn(async move {
-                                    mgr.update_status(
+                                    if !active.load(Ordering::Acquire) {
+                                        return;
+                                    }
+                                    mgr.update_progress_if_active(
                                         &tid,
+                                        run_gen,
                                         abs_done,
                                         display_total,
                                         speed,
-                                        DownloadStatus::Downloading,
-                                        None,
                                         &sink,
                                     )
                                     .await;
@@ -189,6 +233,7 @@ impl DownloadManager {
                             },
                         )
                         .await;
+                        chunked_active.store(false, Ordering::Release);
 
                         match outcome {
                             Ok(ChunkedOutcome::Completed { total_bytes }) => {
@@ -261,12 +306,60 @@ impl DownloadManager {
                 }
             }
 
-            let resp = match req.send().await {
-                Ok(r) => r,
-                Err(e) => {
-                    self.finish_error(&task_id, format!("Download request failed: {e}"), &sink)
-                        .await;
-                    return;
+            let resp = {
+                let send_fut = req.send();
+                tokio::pin!(send_fut);
+                loop {
+                    tokio::select! {
+                        biased;
+                        changed = ctrl_rx.changed() => {
+                            if changed.is_err() {
+                                match send_fut.await {
+                                    Ok(r) => break r,
+                                    Err(e) => {
+                                        self.finish_error(&task_id, format!("Download request failed: {e}"), &sink)
+                                            .await;
+                                        return;
+                                    }
+                                }
+                            }
+                            let sig = *ctrl_rx.borrow();
+                            if sig == ControlSignal::Pause {
+                                self.update_status(
+                                    &task_id,
+                                    completed_prefix_bytes.saturating_add(offset),
+                                    estimated_total_bytes,
+                                    0,
+                                    DownloadStatus::Paused,
+                                    None,
+                                    &sink,
+                                )
+                                .await;
+                                return;
+                            } else if sig == ControlSignal::Cancel {
+                                cleanup_incomplete_shards(&dest_path, &shards);
+                                self.update_status(
+                                    &task_id,
+                                    completed_prefix_bytes.saturating_add(offset),
+                                    estimated_total_bytes,
+                                    0,
+                                    DownloadStatus::Cancelled,
+                                    None,
+                                    &sink,
+                                )
+                                .await;
+                                return;
+                            }
+                        }
+                        res = &mut send_fut => match res {
+                            Ok(r) => break r,
+                            Err(e) => {
+                                self.finish_error(&task_id, format!("Download request failed: {e}"), &sink)
+                                    .await;
+                                return;
+                            }
+                        }
+                    }
                 }
             };
 
@@ -475,15 +568,30 @@ impl DownloadManager {
         // BEFORE indexing into SQLite. Tampered files are quarantined/deleted immediately.
         let mut verified_report = None;
         if shards.len() <= 1 || expected_sha256.is_some() {
-            match crate::hub::security::SecurityGate::verify_finalized_artifact(
-                &dest_path,
-                expected_sha256.as_deref(),
-                openloka_core::security::ModelArtifactKind::Llm,
-                "",
-            ) {
-                Ok(rep) => verified_report = Some(rep),
-                Err(sec_err) => {
+            let verify_path = dest_path.clone();
+            let verify_sha = expected_sha256.clone();
+            let verify_join = tokio::task::spawn_blocking(move || {
+                crate::hub::security::SecurityGate::verify_finalized_artifact(
+                    &verify_path,
+                    verify_sha.as_deref(),
+                    openloka_core::security::ModelArtifactKind::Llm,
+                    "",
+                )
+            })
+            .await;
+            match verify_join {
+                Ok(Ok(rep)) => verified_report = Some(rep),
+                Ok(Err(sec_err)) => {
                     self.finish_error(&task_id, sec_err.to_string(), &sink).await;
+                    return;
+                }
+                Err(join_err) => {
+                    self.finish_error(
+                        &task_id,
+                        format!("Artifact verification task failed: {join_err}"),
+                        &sink,
+                    )
+                    .await;
                     return;
                 }
             }
@@ -503,7 +611,7 @@ impl DownloadManager {
                     path: path_str.clone(),
                     source_type: ModelSourceType::Downloaded,
                     directory_id: None,
-                    metadata: meta,
+                    metadata: meta.clone(),
                 };
                 if store.upsert_scanned_models(&[rec]).is_ok() {
                     let repo_sec = crate::hub::security::SecurityGate::evaluate_remote(
@@ -528,6 +636,55 @@ impl DownloadManager {
                         );
                     }
                     sink.emit_json("hub://models-updated", json!({ "taskId": task_id }));
+                }
+                if include_accelerator {
+                    if let Some(pack) = openloka_core::find_recommended_llm_accelerator(&meta) {
+                        let drafters_dir =
+                            crate::engine::llm_accelerators::resolve_llm_drafters_dir();
+                        if !crate::engine::llm_accelerators::is_llm_accelerator_installed(
+                            &drafters_dir,
+                            &pack,
+                        ) {
+                            let cancel = Arc::new(AtomicBool::new(false));
+                            let cancel_watch = Arc::clone(&cancel);
+                            let mut rx_watch = ctrl_rx.clone();
+                            let watcher = tokio::spawn(async move {
+                                while rx_watch.changed().await.is_ok() {
+                                    if *rx_watch.borrow() == ControlSignal::Cancel {
+                                        cancel_watch.store(true, Ordering::SeqCst);
+                                        break;
+                                    }
+                                }
+                            });
+                            let res =
+                                crate::engine::llm_accelerators::install_llm_accelerator_pack(
+                                    &drafters_dir,
+                                    &pack.id,
+                                    mirror,
+                                    hf_token.as_deref(),
+                                    concurrency,
+                                    &cancel,
+                                    &sink,
+                                )
+                                .await;
+                            watcher.abort();
+                            match res {
+                                Ok(_) => {
+                                    sink.emit_json(
+                                        "hub://models-updated",
+                                        json!({ "taskId": task_id, "acceleratorPackId": pack.id }),
+                                    );
+                                }
+                                Err(err) => {
+                                    tracing::warn!(
+                                        pack = %pack.id,
+                                        error = %err,
+                                        "Best-effort LLM accelerator companion download failed"
+                                    );
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/core/components/SegmentedControl";
 import { tauriClient } from "@/core/ipc/tauriClient";
@@ -11,7 +11,6 @@ import type {
 import { DownloadQueue } from "./DownloadQueue";
 import { findActiveLlmTask } from "./downloadMatch";
 import { HardwareBudgetBanner } from "./HardwareBudgetBanner";
-import { LlmAcceleratorPacksPanel } from "./LlmAcceleratorPacksPanel";
 import { LocalScanPanel } from "./LocalScanPanel";
 import { PreFlightPreviewModal } from "./PreFlightPreviewModal";
 import { RemoteSearch } from "./RemoteSearch";
@@ -37,6 +36,8 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
   const [previewItem, setPreviewItem] = useState<RemoteModelResult | null>(null);
   const [downloads, setDownloads] = useState<DownloadTask[]>([]);
   const [studioDownloads, setStudioDownloads] = useState<StudioDownloadTask[]>([]);
+  const downloadsRef = useRef<DownloadTask[]>(downloads);
+  downloadsRef.current = downloads;
 
   useEffect(() => {
     setDomain(initialDomain);
@@ -63,6 +64,7 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
 
     void tauriClient
       .listen<DownloadProgressEvent>("hub://download-progress", (evt) => {
+        const found = downloadsRef.current.some((d) => d.taskId === evt.taskId);
         setDownloads((prev) =>
           prev.map((d) =>
             d.taskId === evt.taskId
@@ -76,7 +78,13 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
               : d,
           ),
         );
-        if (evt.status === "error" || evt.status === "completed") {
+        if (
+          !found ||
+          evt.status === "error" ||
+          evt.status === "completed" ||
+          evt.status === "paused" ||
+          evt.status === "cancelled"
+        ) {
           void syncDownloads();
         }
       })
@@ -102,13 +110,14 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
     };
   }, [syncDownloads]);
 
-  const handleStartDownload = async (item: RemoteModelResult) => {
+  const handleStartDownload = async (item: RemoteModelResult, includeAccelerator = true) => {
     try {
       const task = await tauriClient.startDownload(
         item.repoId,
         item.filename,
         item.mirror,
         item.expectedSha256 ?? null,
+        includeAccelerator,
       );
       setDownloads((prev) => [task, ...prev.filter((p) => p.taskId !== task.taskId)]);
       setTab("downloads");
@@ -169,9 +178,9 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
           tasks={downloads}
           studioTasks={studioDownloads}
           onGoToDiscover={() => setTab("discover")}
-          onPause={(id) => void tauriClient.pauseDownload(id)}
-          onResume={(id) => void tauriClient.resumeDownload(id)}
-          onCancel={(id) => void tauriClient.cancelDownload(id)}
+          onPause={(id) => void tauriClient.pauseDownload(id).finally(() => void syncDownloads())}
+          onResume={(id) => void tauriClient.resumeDownload(id).finally(() => void syncDownloads())}
+          onCancel={(id) => void tauriClient.cancelDownload(id).finally(() => void syncDownloads())}
           onRemove={(id) => {
             setDownloads((prev) => prev.filter((d) => d.taskId !== id));
             void tauriClient.removeDownload(id).finally(() => void syncDownloads());
@@ -221,7 +230,6 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
         />
       ) : (
         <>
-          <LlmAcceleratorPacksPanel />
           {tab === "local" && <LocalScanPanel onSelectModelToLaunch={onLaunchModel} />}
           {tab === "discover" && (
             <RemoteSearch
@@ -244,7 +252,9 @@ export function ModelsPage({ onLaunchModel, initialDomain = "llm" }: ModelsPageP
               setTab("downloads");
             }}
             onClose={() => setPreviewItem(null)}
-            onConfirmDownload={(item) => void handleStartDownload(item)}
+            onConfirmDownload={(item, includeAccelerator) =>
+              void handleStartDownload(item, includeAccelerator)
+            }
           />
         </>
       )}

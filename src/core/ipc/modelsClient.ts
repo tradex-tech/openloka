@@ -67,12 +67,14 @@ export const modelsClient = {
     filename: string,
     mirror: MirrorId,
     expectedSha256?: string | null,
+    includeAccelerator = true,
   ): Promise<DownloadTask> {
     return callIpc<DownloadTask>("start_download", {
       repoId,
       filename,
       mirror,
       expectedSha256: expectedSha256 ?? null,
+      includeAccelerator,
     });
   },
   getSecuritySettings(): Promise<SecuritySettings> {

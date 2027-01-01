@@ -239,6 +239,13 @@ pub fn accelerator_pack_matches_family(pack_target_family: &str, model_family: &
     }
 }
 
+/// Resolves the recommended verified 4-step accelerator pack for a Studio model family, if any.
+pub fn find_recommended_studio_accelerator(model_family: &str) -> Option<StudioAcceleratorPack> {
+    builtin_studio_accelerator_packs()
+        .into_iter()
+        .find(|pack| accelerator_pack_matches_family(&pack.target_family, model_family))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,5 +289,18 @@ mod tests {
         assert!(!accelerator_pack_matches_family("wan2.2-t2v-a14b", "wan2.2-i2v-a14b"));
         assert!(accelerator_pack_matches_family("wan2.2-i2v-a14b", "wan2.2-i2v-a14b"));
         assert!(!accelerator_pack_matches_family("wan2.2-i2v-a14b", "wan2.2-t2v-a14b"));
+    }
+
+    #[test]
+    fn finds_recommended_studio_accelerator_by_family() {
+        assert_eq!(
+            find_recommended_studio_accelerator("qwen-image-2.1").map(|p| p.id),
+            Some("qwen-image-2.1-lightning-4step".to_string())
+        );
+        assert_eq!(
+            find_recommended_studio_accelerator("wan2.2-t2v-a14b").map(|p| p.id),
+            Some("wan2.2-t2v-a14b-lightning-4step".to_string())
+        );
+        assert!(find_recommended_studio_accelerator("z-image-turbo").is_none());
     }
 }

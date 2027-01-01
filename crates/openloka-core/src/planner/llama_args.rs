@@ -80,6 +80,15 @@ pub fn build_llama_cli_args(
         args.push("--load-mode".to_string());
         args.push(lm.to_string());
     }
+    if let Some(lzm) = plan
+        .lazy_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--lazy-mode".to_string());
+        args.push(lzm.to_string());
+    }
     if let Some(mmproj) = plan
         .mmproj_path
         .as_deref()

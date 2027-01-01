@@ -45,6 +45,13 @@ fn sample_dense_model(id: &str) -> ModelRecord {
         per_layer_total_bytes: 180_000_000,
         tokenizer_model: None,
         vocab_size: None,
+        metadata_schema_version: 0,
+        per_layer_embd_bytes: 0,
+        kv_attention_layers: None,
+        sliding_window: None,
+        nextn_predict_layers: None,
+        general_type: None,
+        sampling_defaults: None,
     };
     ModelRecord {
         id: id.to_string(),
@@ -141,6 +148,13 @@ fn empirical_gate_verdict_persists_and_blocks_low_gain_drafter_auto_attach() {
         per_layer_total_bytes: 10_000_000,
         tokenizer_model: None,
         vocab_size: None,
+        metadata_schema_version: 0,
+        per_layer_embd_bytes: 0,
+        kv_attention_layers: None,
+        sliding_window: None,
+        nextn_predict_layers: None,
+        general_type: None,
+        sampling_defaults: None,
     };
     store
         .upsert_scanned_models(&[openloka_core::ScannedModel {

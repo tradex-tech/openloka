@@ -54,6 +54,11 @@ pub async fn delete_model(
     state: State<'_, AppState>,
 ) -> Result<(), AppError> {
     let active_id = state.runtime.get_status().await.active_model_id;
+    let deleted_meta = state
+        .store
+        .get_model(&model_id)
+        .ok()
+        .and_then(|m| m.metadata);
     let sink: Arc<dyn EventSink> = Arc::new(TauriEventSink::new(app));
     if active_id.as_deref() == Some(model_id.as_str()) {
         let _ = state.runtime.stop_model(Arc::clone(&sink)).await;
@@ -63,6 +68,23 @@ pub async fn delete_model(
     for p in paths {
         if p.exists() {
             let _ = fs::remove_file(&p);
+        }
+    }
+    if let Some(pack) = deleted_meta
+        .as_ref()
+        .and_then(openloka_core::find_recommended_llm_accelerator)
+    {
+        let remaining = state.store.list_models().unwrap_or_default();
+        let still_used = remaining.iter().any(|rec| {
+            rec.metadata
+                .as_ref()
+                .is_some_and(|m| openloka_core::llm_accelerator_matches_model(&pack, m))
+        });
+        if !still_used {
+            let _ = openloka_runtime::engine::llm_accelerators::remove_llm_accelerator_pack(
+                &openloka_runtime::engine::llm_accelerators::resolve_llm_drafters_dir(),
+                &pack.id,
+            );
         }
     }
     sink.emit_json("hub://models-updated", json!({ "deletedModelId": model_id }));
@@ -176,6 +198,7 @@ pub async fn start_download(
     filename: String,
     mirror: MirrorId,
     expected_sha256: Option<String>,
+    include_accelerator: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<DownloadTask, AppError> {
@@ -195,7 +218,7 @@ pub async fn start_download(
     let sink = Arc::new(TauriEventSink::new(app));
     state
         .downloader
-        .start_download_with_security(
+        .start_download_with_security_and_accelerator(
             repo_id,
             filename,
             mirror,
@@ -204,6 +227,7 @@ pub async fn start_download(
             Some(state.store.clone()),
             concurrency,
             expected_sha256,
+            include_accelerator.unwrap_or(true),
             sink,
         )
         .await

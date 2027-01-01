@@ -14,6 +14,7 @@ pub struct LlamaCliCapabilities {
     pub slot_save_path: bool,
     pub tensor_override: bool,
     pub load_mode: bool,
+    pub lazy_mode: bool,
     pub mmproj: bool,
     pub speculative: bool,
     pub draft_kv_quant: bool,
@@ -34,6 +35,7 @@ impl LlamaCliCapabilities {
             slot_save_path: true,
             tensor_override: true,
             load_mode: true,
+            lazy_mode: true,
             mmproj: true,
             speculative: true,
             draft_kv_quant: true,
@@ -94,6 +96,7 @@ pub fn parse_llama_help_capabilities(help: &str) -> LlamaCliCapabilities {
         slot_save_path: lower.contains("--slot-save-path"),
         tensor_override: lower.contains("--override-tensor") || lower.contains(" -ot"),
         load_mode: lower.contains("--load-mode"),
+        lazy_mode: lower.contains("--lazy-mode"),
         mmproj: lower.contains("--mmproj"),
         speculative: lower.contains("--spec-type"),
         draft_kv_quant: lower.contains("-ctkd") || lower.contains("--spec-draft-type-k"),
@@ -152,6 +155,10 @@ pub fn apply_llama_capabilities(
     if !caps.load_mode && plan.load_mode.is_some() {
         plan.load_mode = None;
         gated.push("--load-mode");
+    }
+    if !caps.lazy_mode && plan.lazy_mode.is_some() {
+        plan.lazy_mode = None;
+        gated.push("--lazy-mode");
     }
     if !caps.mmproj && plan.mmproj_path.is_some() {
         plan.mmproj_path = None;
@@ -227,6 +234,13 @@ mod tests {
             per_layer_total_bytes: 120_000_000,
             tokenizer_model: None,
             vocab_size: None,
+            metadata_schema_version: 0,
+            per_layer_embd_bytes: 0,
+            kv_attention_layers: None,
+            sliding_window: None,
+            nextn_predict_layers: None,
+            general_type: None,
+            sampling_defaults: None,
         }
     }
 
@@ -269,6 +283,7 @@ mod tests {
             --slot-save-path DIR
             -ot, --override-tensor EXPR
             --load-mode MODE
+            --lazy-mode MODE
             -mm, --mmproj FILE
             --spec-type none,draft-simple,draft-mtp,draft-dflash
             -ctkd, --spec-draft-type-k TYPE
@@ -288,6 +303,7 @@ mod tests {
         assert!(!caps.slot_save_path);
         assert!(!caps.tensor_override);
         assert!(!caps.load_mode);
+        assert!(!caps.lazy_mode);
         assert!(!caps.mmproj);
         assert!(!caps.speculative);
         assert!(!caps.image_max_tokens);
@@ -314,6 +330,7 @@ mod tests {
         plan.cache_reuse = 256;
         plan.slot_save_path = Some("C:/slots".to_string());
         plan.load_mode = Some("mmap".to_string());
+        plan.lazy_mode = Some("on".to_string());
         plan.mmproj_path = Some("mmproj.gguf".to_string());
         plan.image_max_tokens = Some(1024);
         plan.no_warmup = true;
@@ -330,12 +347,14 @@ mod tests {
         assert!(gated.contains(&"--slot-save-path"));
         assert!(gated.contains(&"-ot"));
         assert!(gated.contains(&"--load-mode"));
+        assert!(gated.contains(&"--lazy-mode"));
         assert!(gated.contains(&"--mmproj"));
         assert!(gated.contains(&"--no-warmup"));
         assert!(gated.contains(&"--spec-type"));
         assert_eq!(plan.cache_reuse, 0);
         assert!(!plan.swa_full);
         assert!(!plan.no_warmup);
+        assert!(plan.lazy_mode.is_none());
         assert!(plan.mmproj_path.is_none());
         assert!(plan.image_max_tokens.is_none());
         assert!(plan.draft_model_path.is_none());

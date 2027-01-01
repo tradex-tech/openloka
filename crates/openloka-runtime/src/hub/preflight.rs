@@ -2,7 +2,9 @@ use std::io::Cursor;
 
 use futures_util::StreamExt;
 use openloka_core::fit::estimate_remote_fit;
-use openloka_core::gguf::parse_gguf_reader;
+use openloka_core::gguf::{
+    merge_gguf_tensor_stats, parse_gguf_reader, parse_gguf_tensor_stats_reader,
+};
 use openloka_core::planner::compute_launch_plan;
 use openloka_core::{HardwareSnapshot, MirrorId, PreFlightResult};
 use reqwest::header::RANGE;
@@ -53,9 +55,19 @@ pub async fn preflight_remote_gguf_with_token(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .filter(|_| matches!(mirror, MirrorId::HuggingFace | MirrorId::HfMirror));
-    let mut res = preflight_remote_gguf_from_url_with_token(
+    let sibling_urls: Vec<String> = if shard_count > 1 && shard_count <= 8 {
+        crate::hub::downloader::expand_shard_filenames(filename)
+            .into_iter()
+            .skip(1)
+            .map(|sf| build_remote_file_url(mirror, repo_id, &sf))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut res = preflight_remote_gguf_from_url_with_siblings(
         hw,
         &url,
+        &sibling_urls,
         filename,
         total_size_bytes,
         shard_count,
@@ -85,6 +97,27 @@ pub async fn preflight_remote_gguf_from_url(
 pub async fn preflight_remote_gguf_from_url_with_token(
     hw: &HardwareSnapshot,
     url: &str,
+    filename: &str,
+    total_size_bytes: u64,
+    shard_count: u32,
+    bearer_token: Option<&str>,
+) -> PreFlightResult {
+    preflight_remote_gguf_from_url_with_siblings(
+        hw,
+        url,
+        &[],
+        filename,
+        total_size_bytes,
+        shard_count,
+        bearer_token,
+    )
+    .await
+}
+
+async fn preflight_remote_gguf_from_url_with_siblings(
+    hw: &HardwareSnapshot,
+    url: &str,
+    sibling_urls: &[String],
     filename: &str,
     total_size_bytes: u64,
     shard_count: u32,
@@ -130,7 +163,32 @@ pub async fn preflight_remote_gguf_from_url_with_token(
             total_size_bytes,
             shard_count.max(1),
         ) {
-            Ok(meta) => {
+            Ok(mut meta) => {
+                // Probe sibling shard headers (within remaining traffic cap) so sharded models
+                // accurately account for tensors placed in shard 2+ (e.g. per_layer_token_embd).
+                for sib_url in sibling_urls {
+                    let remaining_cap = PREFLIGHT_MAX_BYTES.saturating_sub(total_fetched as usize);
+                    if remaining_cap < 1024 {
+                        break;
+                    }
+                    let probe_len = PREFLIGHT_INITIAL_BYTES.min(remaining_cap);
+                    if let Ok(sib_bytes) = fetch_range_capped(
+                        &client,
+                        sib_url,
+                        (probe_len - 1) as u64,
+                        total_size_bytes,
+                        bearer_token,
+                    )
+                    .await
+                    {
+                        total_fetched = total_fetched.saturating_add(sib_bytes.len() as u64);
+                        if let Ok(stats) =
+                            parse_gguf_tensor_stats_reader(&mut Cursor::new(&sib_bytes))
+                        {
+                            merge_gguf_tensor_stats(&mut meta, stats);
+                        }
+                    }
+                }
                 let mut sec = crate::hub::security::SecurityGate::evaluate_remote(
                     None,
                     filename,

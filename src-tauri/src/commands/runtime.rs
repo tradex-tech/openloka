@@ -1,8 +1,6 @@
-use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 
-use openloka_core::gguf::parse_gguf_file;
 use openloka_core::planner::{build_llama_cli_args, compute_launch_plan as core_compute_plan};
 use openloka_core::{
     builtin_llm_accelerator_packs, classify_gpu_placement_mode, compute_gpu_direct_budget,
@@ -13,7 +11,7 @@ use openloka_core::{
 };
 use openloka_runtime::create_hardware_probe;
 use openloka_runtime::engine::controller::{
-    apply_saved_calibration, resolve_auto_overrides_with_hw_fp,
+    apply_saved_calibration, ensure_fresh_model_metadata, resolve_auto_overrides_with_hw_fp,
 };
 use openloka_runtime::engine::llm_accelerators::{
     install_llm_accelerator_pack, list_llm_accelerator_packs, list_speculative_gate_verdicts,
@@ -161,10 +159,7 @@ pub async fn list_compatible_drafters(
     state: State<'_, AppState>,
 ) -> Result<Vec<DraftPairCandidate>, AppError> {
     let model = state.store.get_model(&model_id)?;
-    let meta = match model.metadata {
-        Some(m) => m,
-        None => parse_gguf_file(Path::new(&model.path))?,
-    };
+    let meta = ensure_fresh_model_metadata(&state.store, &model)?;
     Ok(find_compatible_drafters_for_model(&state.store, &meta))
 }
 
@@ -189,12 +184,10 @@ pub async fn compute_launch_plan(
     overrides: Option<PlanOverrides>,
     state: State<'_, AppState>,
 ) -> Result<LaunchPlan, AppError> {
-    let model = state.store.get_model(&model_id)?;
+    let mut model = state.store.get_model(&model_id)?;
     let hw = create_hardware_probe().snapshot().await?;
-    let meta = match &model.metadata {
-        Some(m) => m.clone(),
-        None => parse_gguf_file(Path::new(&model.path))?,
-    };
+    let meta = ensure_fresh_model_metadata(&state.store, &model)?;
+    model.metadata = Some(meta.clone());
     let hw_class = openloka_core::acceleration::classify_hardware(&hw, hw.recommended_backend);
     let hw_fp = compute_hardware_fingerprint(&hw);
     let effective_ov = resolve_auto_overrides_with_hw_fp(
@@ -224,7 +217,9 @@ pub async fn start_model(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RuntimeStatus, AppError> {
-    let model = state.store.get_model(&model_id)?;
+    let mut model = state.store.get_model(&model_id)?;
+    let fresh_meta = ensure_fresh_model_metadata(&state.store, &model)?;
+    model.metadata = Some(fresh_meta);
     let engine = state.store.get_active_engine()?.ok_or_else(|| {
         AppError::EngineNotFound("No active inference engine installed".to_string())
     })?;

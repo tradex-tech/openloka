@@ -16,11 +16,12 @@ pub use crate::engine::controller_guards::{InFlightGuard, StudioHeavySlotGuard};
 use crate::engine::controller_guards::{build_model_started_audit, emit_status, idle_status};
 use crate::engine::ioring_moe::is_ioring_sidecar_binary;
 pub use crate::engine::lifecycle::{
-    apply_saved_calibration, detect_non_standalone_model, resolve_auto_overrides,
-    resolve_auto_overrides_for_hw, resolve_auto_overrides_with_hw_fp,
+    apply_saved_calibration, detect_non_standalone_model, ensure_fresh_model_metadata,
+    resolve_auto_overrides, resolve_auto_overrides_for_hw, resolve_auto_overrides_with_hw_fp,
 };
 use crate::engine::lifecycle::{
-    auto_pair_sibling_mmproj, select_llama_binary_for_launch, verify_commit_preflight,
+    auto_pair_sibling_mmproj, is_non_standalone_general_type, select_llama_binary_for_launch,
+    verify_commit_preflight,
 };
 use crate::engine::llamacpp::start_with_oom_fallback;
 use crate::engine::{ActiveProcessSlot, EngineRegistry};
@@ -213,10 +214,17 @@ impl RuntimeController {
         )?;
 
         let meta = match &model.metadata {
-            Some(m) => m.clone(),
-            None => openloka_core::gguf::parse_gguf_file(Path::new(&model.path))?,
+            Some(m)
+                if m.metadata_schema_version >= openloka_core::GGUF_METADATA_SCHEMA_VERSION
+                    || !Path::new(&model.path).exists() =>
+            {
+                m.clone()
+            }
+            _ => openloka_core::gguf::parse_gguf_file(Path::new(&model.path))?,
         };
-        if let Some(kind) = detect_non_standalone_model(&model.path, &meta.architecture) {
+        if let Some(kind) = is_non_standalone_general_type(meta.general_type.as_deref())
+            .or_else(|| detect_non_standalone_model(&model.path, &meta.architecture))
+        {
             let err = AppError::EngineStartFailed(format!(
                 "This GGUF file is a non-standalone auxiliary {kind} module ({}) and cannot be launched by itself. Delete it from Local Library and download a complete base model (e.g. Qwen3-8B-Q4_K_M or granite-3.1-2b-instruct).",
                 meta.architecture
@@ -360,6 +368,7 @@ impl RuntimeController {
         sink: &Arc<dyn EventSink>,
         err: AppError,
     ) -> Result<T, AppError> {
+        tracing::error!(error = %err, "Model startup failed");
         let mut st = self.status.lock().await;
         st.state = RuntimeStateKind::Error;
         st.last_error = Some(err.to_payload());

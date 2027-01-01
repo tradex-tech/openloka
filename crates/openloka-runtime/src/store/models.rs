@@ -206,6 +206,35 @@ impl Store {
         })
     }
 
+    /// Persists refreshed `GgufMetadata` (e.g. after a parser schema upgrade) for an existing model row.
+    pub fn update_model_metadata(&self, id: &str, meta: &GgufMetadata) -> Result<(), AppError> {
+        let meta_json = serde_json::to_string(meta)
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        self.with_conn(|conn| {
+            conn.execute(
+                "UPDATE models
+                 SET architecture = ?1, quant_label = ?2, file_size_bytes = ?3,
+                     shard_count = ?4, is_moe = ?5, block_count = ?6,
+                     expert_count = ?7, max_context_len = ?8, metadata_json = ?9
+                 WHERE id = ?10",
+                rusqlite::params![
+                    meta.architecture,
+                    meta.quant_label,
+                    meta.total_file_bytes as i64,
+                    meta.shard_count as i64,
+                    meta.is_moe as i64,
+                    meta.block_count as i64,
+                    meta.expert_count.map(|v| v as i64),
+                    meta.context_length as i64,
+                    meta_json,
+                    id,
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+            Ok(())
+        })
+    }
+
     pub fn touch_model_used(&self, id: &str) -> Result<(), AppError> {
         let now = current_timestamp_ms();
         self.with_conn(|conn| {

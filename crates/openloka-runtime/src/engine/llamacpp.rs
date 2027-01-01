@@ -177,6 +177,11 @@ impl ExecutionBackend for LlamaCppEngine {
                     FailureKind::UnsupportedFlag(flag) => Err(AppError::EngineStartFailed(
                         format!("unsupported flag: {flag}\n{tail}"),
                     )),
+                    FailureKind::UnsupportedArchitecture(detail) => {
+                        Err(AppError::EngineUnsupported(format!(
+                            "The active llama.cpp engine does not support this model architecture yet. Open Hardware & Engines to install the latest llama.cpp release.\n{detail}"
+                        )))
+                    }
                     FailureKind::Other(_) => Err(AppError::EngineStartFailed(format!(
                         "llama-server exited with status {status}: {tail}"
                     ))),
@@ -222,6 +227,23 @@ impl ExecutionBackend for LlamaCppEngine {
             && (lower.contains("--mmproj") || lower.contains(" -mm") || lower.contains("projector"))
         {
             return FailureKind::UnsupportedFlag("--mmproj".to_string());
+        }
+        if (is_unsupported
+            || lower.contains("failed")
+            || lower.contains("incompatible")
+            || lower.contains("vocab"))
+            && (lower.contains("--spec-type")
+                || lower.contains(" -md")
+                || lower.contains("draft model")
+                || lower.contains("speculative"))
+        {
+            return FailureKind::UnsupportedFlag("--spec-type".to_string());
+        }
+        if lower.contains("unknown model architecture")
+            || lower.contains("unknown tensor")
+            || lower.contains("unsupported gguf")
+        {
+            return FailureKind::UnsupportedArchitecture(stderr_tail.to_string());
         }
         if classify_oom(stderr_tail) {
             return FailureKind::Oom;
@@ -287,6 +309,7 @@ pub async fn start_with_oom_fallback(
         );
     }
     let mut mmproj_retried = false;
+    let mut draft_retried = false;
 
     loop {
         let args = engine.build_args(&current_plan, model_path, bind_host, bind_port);
@@ -315,6 +338,26 @@ pub async fn start_with_oom_fallback(
                             "runtime://log",
                             json!({
                                 "line": "Multimodal projector (--mmproj) failed to load; retrying in text-only mode.",
+                                "level": "warn"
+                            }),
+                        );
+                        continue;
+                    }
+                    FailureKind::UnsupportedFlag(flag)
+                        if flag == "--spec-type"
+                            && !draft_retried
+                            && current_plan.draft_model_path.is_some() =>
+                    {
+                        draft_retried = true;
+                        current_plan.draft_model_path = None;
+                        current_plan.spec_type = None;
+                        current_plan.spec_draft_n_max = None;
+                        current_plan.spec_draft_p_min = None;
+                        current_plan.spec_draft_kv_type = None;
+                        sink.emit_json(
+                            "runtime://log",
+                            json!({
+                                "line": "Speculative drafter failed to load; retrying base model without acceleration companion.",
                                 "level": "warn"
                             }),
                         );

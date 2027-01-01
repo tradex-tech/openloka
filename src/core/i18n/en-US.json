@@ -268,6 +268,13 @@
     "moeTag": "MoE",
     "denseTag": "Dense",
     "launchInChat": "Use",
+    "autoAccelerated": "Auto-accelerated",
+    "autoAcceleratedHint": "Verified speed companion is active automatically for this model.",
+    "autoOptimized": "Auto-optimized",
+    "autoOptimizedHint": "Large per-layer lookup tables stream lazily from SSD to save memory.",
+    "enableAcceleration": "Accelerate",
+    "enablingAcceleration": "Enabling...",
+    "includeAcceleratorOption": "Include verified speed companion (+{{size}})",
     "deleteModelConfirm": "Delete downloaded model \"{{name}}\" and its shards from disk? This cannot be undone.",
     "quantTier": {
       "lossless": "Lossless",

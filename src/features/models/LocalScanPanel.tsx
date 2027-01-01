@@ -6,9 +6,11 @@ import {
   FolderPlus,
   FolderSearch,
   HardDrive,
+  Loader2,
   Play,
   Trash2,
   Upload,
+  Zap,
 } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
@@ -20,12 +22,31 @@ import { isAppErrorPayload, tauriClient } from "@/core/ipc/tauriClient";
 import type {
   BackendKind,
   EngineRecord,
+  LlmAcceleratorPack,
+  LlmAcceleratorProgressEvent,
   ModelDirectory,
   ModelRecord,
   ScanSummary,
 } from "@/core/types/ipc";
+import { useAppStore } from "@/features/settings/useAppStore";
 import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { EngineStatusToolbar } from "./EngineStatusToolbar";
+
+const MIN_DENSE_TARGET_BYTES = 7 * 1024 * 1024 * 1024;
+
+function findPackForLocalModel(
+  packs: ReadonlyArray<LlmAcceleratorPack>,
+  m: ModelRecord,
+): LlmAcceleratorPack | undefined {
+  if (m.isMoe || m.fileSizeBytes < MIN_DENSE_TARGET_BYTES) return undefined;
+  if ((m.metadata?.nextnPredictLayers ?? 0) > 0) return undefined;
+  const arch = (m.architecture ?? "").trim().toLowerCase();
+  return packs.find(
+    (p) =>
+      p.sizeBytes * 4 <= m.fileSizeBytes &&
+      p.targetArch.trim().toLowerCase() === arch,
+  );
+}
 
 interface EngineInstallProgressEvent {
   releaseId: string;
@@ -40,10 +61,13 @@ interface LocalScanPanelProps {
 
 export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
   const { t } = useTranslation();
+  const defaultMirror = useAppStore((s) => s.defaultMirror);
   const [engines, setEngines] = useState<EngineRecord[]>([]);
   const [recBackend, setRecBackend] = useState<BackendKind>("vulkan");
   const [dirs, setDirs] = useState<ModelDirectory[]>([]);
   const [models, setModels] = useState<ModelRecord[]>([]);
+  const [acceleratorPacks, setAcceleratorPacks] = useState<LlmAcceleratorPack[]>([]);
+  const [installingPackForModelId, setInstallingPackForModelId] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [installingEngine, setInstallingEngine] = useState(false);
   const [installProgress, setInstallProgress] = useState<{ label: string; percent: number } | null>(
@@ -59,16 +83,18 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
   const loadData = useCallback(async () => {
     if (!isTauriRuntime()) return;
     try {
-      const [d, m, engList, hw] = await Promise.all([
+      const [d, m, engList, hw, packs] = await Promise.all([
         tauriClient.listModelDirectories(),
         tauriClient.listModels(),
         tauriClient.listEngines(),
         tauriClient.getHardwareSnapshot(),
+        tauriClient.llmListAcceleratorPacks(),
       ]);
       setDirs(d);
       setModels(m);
       setEngines(engList);
       setRecBackend(hw.recommendedBackend);
+      setAcceleratorPacks(packs);
     } catch {
       // ignore outside Tauri
     }
@@ -79,12 +105,23 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
     if (!isTauriRuntime()) return undefined;
     let unlistenModels: (() => void) | undefined;
     let unlistenProgress: (() => void) | undefined;
+    let unlistenAccel: (() => void) | undefined;
     void tauriClient
       .listen("hub://models-updated", () => {
         void loadData();
       })
       .then((fn) => {
         unlistenModels = fn;
+      });
+    void tauriClient
+      .listen<LlmAcceleratorProgressEvent>("hub://llm-accelerator-progress", (evt) => {
+        if (evt.phase === "done") {
+          setInstallingPackForModelId(null);
+          void loadData();
+        }
+      })
+      .then((fn) => {
+        unlistenAccel = fn;
       });
     void tauriClient
       .listen<EngineInstallProgressEvent>("engine://install-progress", (evt) => {
@@ -104,6 +141,7 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
     return () => {
       unlistenModels?.();
       unlistenProgress?.();
+      unlistenAccel?.();
     };
   }, [loadData, t]);
 
@@ -335,7 +373,7 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
                 <col className="w-[100px]" />
                 <col className="w-[136px]" />
                 <col className="w-[104px]" />
-                <col className="w-[196px]" />
+                <col className="w-[280px]" />
               </colgroup>
               <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-muted)]/55 text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
                 <tr>
@@ -364,11 +402,32 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {models.map((m) => (
+                {models.map((m) => {
+                  const matchedPack = findPackForLocalModel(acceleratorPacks, m);
+                  const hasLazyOptimization = (m.metadata?.perLayerEmbdBytes ?? 0) > 0;
+                  const isEnablingAccel = installingPackForModelId === m.id;
+                  return (
                   <tr key={m.id} className="transition hover:bg-[var(--bg-muted)]/45">
                     <td className="px-5 py-3.5 text-left">
-                      <div className="truncate text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
-                        {m.displayName}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="truncate text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
+                          {m.displayName}
+                        </span>
+                        {hasLazyOptimization ? (
+                          <span title={t("models.autoOptimizedHint")} className="shrink-0">
+                            <Badge className="border-emerald-500/25 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300">
+                              <Zap className="mr-1 h-3 w-3" />
+                              {t("models.autoOptimized")}
+                            </Badge>
+                          </span>
+                        ) : matchedPack?.installed ? (
+                          <span title={t("models.autoAcceleratedHint")} className="shrink-0">
+                            <Badge className="border-emerald-500/25 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300">
+                              <Zap className="mr-1 h-3 w-3" />
+                              {t("models.autoAccelerated")}
+                            </Badge>
+                          </span>
+                        ) : null}
                       </div>
                       <div
                         title={m.path}
@@ -405,6 +464,33 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
 
                     <td className="whitespace-nowrap px-5 py-3.5 text-right">
                       <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+                        {matchedPack && !matchedPack.installed && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={installingPackForModelId !== null}
+                            onClick={() => {
+                              setInstallingPackForModelId(m.id);
+                              setError(null);
+                              void tauriClient
+                                .llmInstallAcceleratorPack(matchedPack.id, defaultMirror)
+                                .then(() => loadData())
+                                .catch((err) => {
+                                  setError(isAppErrorPayload(err) ? err.message : String(err));
+                                })
+                                .finally(() => setInstallingPackForModelId(null));
+                            }}
+                          >
+                            {isEnablingAccel ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
+                            )}
+                            {isEnablingAccel
+                              ? t("models.enablingAcceleration")
+                              : t("models.enableAcceleration")}
+                          </Button>
+                        )}
                         {m.sourceType === "downloaded" && (
                           <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(m)}>
                             <Trash2 className="h-3.5 w-3.5 text-red-500" />
@@ -422,7 +508,8 @@ export function LocalScanPanel({ onSelectModelToLaunch }: LocalScanPanelProps) {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -59,6 +59,10 @@ fn detect_non_standalone_model_blocks_drafters_and_mtp_heads() {
         Some("mtp")
     );
     assert_eq!(
+        detect_non_standalone_model("C:/m/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", "qwen4exp"),
+        None
+    );
+    assert_eq!(
         detect_non_standalone_model("C:/m/mmproj-F16.gguf", "clip"),
         Some("auxiliary")
     );

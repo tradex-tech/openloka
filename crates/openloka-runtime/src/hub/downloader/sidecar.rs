@@ -1,10 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use openloka_core::{DownloadTask, MirrorId};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+use crate::events::EventSink;
 use crate::hub::parse_shard_info;
 use crate::store::Store;
 
@@ -41,6 +43,9 @@ pub(super) struct TaskEntry {
     pub(super) on_complete_store: Option<Store>,
     pub(super) concurrency: usize,
     pub(super) expected_sha256: Option<String>,
+    pub(super) include_accelerator: bool,
+    pub(super) run_generation: u64,
+    pub(super) last_sink: Option<Arc<dyn EventSink>>,
 }
 
 /// Expands a sharded GGUF filename (`*-00001-of-00003.gguf`) into all shard filenames in order.
@@ -62,6 +67,22 @@ pub fn expand_shard_filenames(filename: &str) -> Vec<String> {
     (1..=total)
         .map(|i| format!("{prefix}-{i:0width$}-of-{total:0width$}.gguf"))
         .collect()
+}
+
+pub(super) fn are_all_shards_finalized(dest_path: &Path, shards: &[(String, String)]) -> bool {
+    let Some(parent) = dest_path.parent() else {
+        return dest_path.exists() && !part_path_for(dest_path).exists();
+    };
+    if shards.is_empty() {
+        return dest_path.exists() && !part_path_for(dest_path).exists();
+    }
+    shards.iter().all(|(shard_name, _)| {
+        let safe_shard = Path::new(shard_name)
+            .file_name()
+            .unwrap_or_else(|| std::ffi::OsStr::new("model.gguf"));
+        let shard_dest = parent.join(safe_shard);
+        shard_dest.exists() && !part_path_for(&shard_dest).exists()
+    })
 }
 
 pub(super) fn cleanup_incomplete_shards(dest_path: &Path, shards: &[(String, String)]) {

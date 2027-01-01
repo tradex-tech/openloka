@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, CheckCircle2, Download, Loader2, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Loader2, ShieldAlert, Zap } from "lucide-react";
 import { Badge } from "@/core/components/Badge";
 import { Button } from "@/core/components/Button";
 import { MemoryTierBar } from "@/core/components/MemoryTierBar";
@@ -8,16 +8,38 @@ import { Modal } from "@/core/components/Modal";
 import { TrustBadge } from "@/core/components/TrustBadge";
 import { formatBytes, ratingBadgeClass } from "@/core/components/format";
 import { tauriClient } from "@/core/ipc/tauriClient";
-import type { DownloadTask, PreFlightResult, RemoteModelResult } from "@/core/types/ipc";
+import type {
+  DownloadTask,
+  LlmAcceleratorPack,
+  PreFlightResult,
+  RemoteModelResult,
+} from "@/core/types/ipc";
+import { isTauriRuntime } from "@/features/studio/studioUtils";
 import { ActiveDownloadButton } from "./downloadMatch";
 import { basenameOf } from "./groupResults";
+
+const MIN_DENSE_TARGET_BYTES = 7 * 1024 * 1024 * 1024;
+
+function findMatchingPackForMeta(
+  packs: ReadonlyArray<LlmAcceleratorPack>,
+  meta: NonNullable<PreFlightResult["metadata"]>,
+): LlmAcceleratorPack | undefined {
+  if (meta.isMoe || meta.totalFileBytes < MIN_DENSE_TARGET_BYTES) return undefined;
+  if ((meta.nextnPredictLayers ?? 0) > 0) return undefined;
+  const arch = meta.architecture.trim().toLowerCase();
+  return packs.find(
+    (p) =>
+      p.sizeBytes * 4 <= meta.totalFileBytes &&
+      p.targetArch.trim().toLowerCase() === arch,
+  );
+}
 
 interface PreFlightPreviewModalProps {
   item: RemoteModelResult | null;
   activeDownload?: DownloadTask;
   onGoToDownloads?: () => void;
   onClose: () => void;
-  onConfirmDownload: (item: RemoteModelResult) => void;
+  onConfirmDownload: (item: RemoteModelResult, includeAccelerator?: boolean) => void;
 }
 
 export function PreFlightPreviewModal({
@@ -30,6 +52,8 @@ export function PreFlightPreviewModal({
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PreFlightResult | null>(null);
+  const [packs, setPacks] = useState<LlmAcceleratorPack[]>([]);
+  const [includeAccelerator, setIncludeAccelerator] = useState(true);
 
   useEffect(() => {
     if (!item) {
@@ -39,6 +63,17 @@ export function PreFlightPreviewModal({
     let cancelled = false;
     setLoading(true);
     setResult(null);
+    setIncludeAccelerator(true);
+    if (isTauriRuntime()) {
+      void tauriClient
+        .llmListAcceleratorPacks()
+        .then((list) => {
+          if (!cancelled) setPacks(list);
+        })
+        .catch(() => {
+          if (!cancelled) setPacks([]);
+        });
+    }
     void tauriClient
       .preflightRemoteGguf({
         repoId: item.repoId,
@@ -187,6 +222,27 @@ export function PreFlightPreviewModal({
                       <span>{t(`planner.warnings.${w}`, { defaultValue: w })}</span>
                     </div>
                   ))}
+
+                  {(() => {
+                    const matched = findMatchingPackForMeta(packs, result.metadata);
+                    if (!matched || matched.installed) return null;
+                    return (
+                      <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/50 px-3 py-2 text-xs text-[var(--text-primary)]">
+                        <input
+                          type="checkbox"
+                          checked={includeAccelerator}
+                          onChange={(e) => setIncludeAccelerator(e.target.checked)}
+                          className="accent-[var(--accent)]"
+                        />
+                        <Zap className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                        <span>
+                          {t("models.includeAcceleratorOption", {
+                            size: formatBytes(matched.sizeBytes),
+                          })}
+                        </span>
+                      </label>
+                    );
+                  })()}
                 </>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
@@ -219,7 +275,7 @@ export function PreFlightPreviewModal({
                 }
                 disabled={Boolean((result?.security ?? item.security)?.blockedByDefault)}
                 onClick={() => {
-                  onConfirmDownload(item);
+                  onConfirmDownload(item, includeAccelerator);
                   onClose();
                 }}
               >

@@ -40,6 +40,7 @@ use crate::events::EventSink;
 pub enum FailureKind {
     Oom,
     UnsupportedFlag(String),
+    UnsupportedArchitecture(String),
     Other(String),
 }
 

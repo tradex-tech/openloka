@@ -3,7 +3,24 @@ use serde::{Deserialize, Serialize};
 use super::hardware::{BackendKind, EngineKind, ExperienceRating, MirrorId, ModelSourceType, QuantQualityTier};
 use super::runtime::LaunchPlan;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Schema version for parsed `GgufMetadata`. Bump whenever new structural
+/// fields are extracted so stale SQLite rows auto-refresh from disk on use.
+pub const GGUF_METADATA_SCHEMA_VERSION: u32 = 2;
+
+/// Sampling defaults embedded directly in a GGUF file's `general.sampling.*` metadata.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
+#[serde(rename_all = "camelCase")]
+pub struct GgufSamplingDefaults {
+    pub temperature: Option<f32>,
+    pub top_p: Option<f32>,
+    pub top_k: Option<u32>,
+    pub min_p: Option<f32>,
+    pub repeat_penalty: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +63,33 @@ pub struct GgufMetadata {
     pub tokenizer_model: Option<String>,
     #[serde(default)]
     pub vocab_size: Option<u32>,
+    #[serde(default)]
+    pub metadata_schema_version: u32,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub per_layer_embd_bytes: u64,
+    #[serde(default)]
+    pub kv_attention_layers: Option<u32>,
+    #[serde(default)]
+    pub sliding_window: Option<u32>,
+    #[serde(default)]
+    pub nextn_predict_layers: Option<u32>,
+    #[serde(default)]
+    pub general_type: Option<String>,
+    #[serde(default)]
+    pub sampling_defaults: Option<GgufSamplingDefaults>,
+}
+
+impl GgufMetadata {
+    /// Model byte footprint excluding lazy-offloadable per-layer embedding tables (e.g. Engram).
+    pub fn resident_model_bytes(&self) -> u64 {
+        self.total_file_bytes.saturating_sub(self.per_layer_embd_bytes)
+    }
+
+    /// Returns true when this GGUF declares lazy-offloadable per-layer embedding tensors.
+    pub fn has_lazy_offloadable_embd(&self) -> bool {
+        self.per_layer_embd_bytes > 0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,7 +139,7 @@ pub struct EngineReleaseInfo {
     pub published_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
 #[serde(rename_all = "camelCase")]
@@ -108,7 +152,7 @@ pub struct ScannedModel {
     pub metadata: GgufMetadata,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
 #[serde(rename_all = "camelCase")]
@@ -245,7 +289,7 @@ pub struct ModelDirectory {
     pub created_at: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/core/types/generated/"))]
 #[serde(rename_all = "camelCase")]

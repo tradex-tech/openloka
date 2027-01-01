@@ -271,6 +271,7 @@ where
     let active_url = Arc::new(RwLock::new((probe.resolved_url.clone(), probe.same_origin)));
     let active_workers_limit = Arc::new(AtomicUsize::new(requested_concurrency));
     let stop_flag = Arc::new(AtomicBool::new(false));
+    let cancel_notify = Arc::new(tokio::sync::Notify::new());
     let first_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
     let check_control = Arc::new(check_control);
@@ -329,6 +330,27 @@ where
         })
     };
 
+    // Control watcher for immediate Pause/Cancel wakeups
+    let control_watcher_handle = {
+        let stop_flag = Arc::clone(&stop_flag);
+        let cancel_notify = Arc::clone(&cancel_notify);
+        let check_control = Arc::clone(&check_control);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_millis(50));
+            loop {
+                interval.tick().await;
+                if stop_flag.load(Ordering::SeqCst) {
+                    break;
+                }
+                if check_control() != ChunkedControl::Continue {
+                    stop_flag.store(true, Ordering::SeqCst);
+                    cancel_notify.notify_waiters();
+                    break;
+                }
+            }
+        })
+    };
+
     let mut handles = Vec::with_capacity(worker_count);
     for worker_id in 0..worker_count {
         let client = client.clone();
@@ -343,6 +365,7 @@ where
         let active_url = Arc::clone(&active_url);
         let active_workers_limit = Arc::clone(&active_workers_limit);
         let stop_flag = Arc::clone(&stop_flag);
+        let cancel_notify = Arc::clone(&cancel_notify);
         let first_error = Arc::clone(&first_error);
         let check_control = Arc::clone(&check_control);
 
@@ -391,17 +414,24 @@ where
                         }
                     }
 
-                    let resp = match req.send().await {
-                        Ok(r) => r,
-                        Err(e) => {
-                            last_err = format!("Chunk {chunk_idx} request error: {e}");
-                            sleep_with_control(
-                                Duration::from_millis(400u64 << attempt.min(4)),
-                                &stop_flag,
-                                &*check_control,
-                            )
-                            .await;
-                            continue;
+                    let resp = tokio::select! {
+                        biased;
+                        _ = cancel_notify.notified() => {
+                            stop_flag.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                        res = req.send() => match res {
+                            Ok(r) => r,
+                            Err(e) => {
+                                last_err = format!("Chunk {chunk_idx} request error: {e}");
+                                sleep_with_control(
+                                    Duration::from_millis(400u64 << attempt.min(4)),
+                                    &stop_flag,
+                                    &*check_control,
+                                )
+                                .await;
+                                continue;
+                            }
                         }
                     };
 
@@ -457,7 +487,19 @@ where
                     let mut stream_err: Option<String> = None;
                     let mut interrupted = false;
 
-                    while let Some(item) = stream.next().await {
+                    loop {
+                        let item = tokio::select! {
+                            biased;
+                            _ = cancel_notify.notified() => {
+                                stop_flag.store(true, Ordering::SeqCst);
+                                interrupted = true;
+                                break;
+                            }
+                            maybe_item = stream.next() => match maybe_item {
+                                Some(it) => it,
+                                None => break,
+                            }
+                        };
                         if stop_flag.load(Ordering::SeqCst)
                             || check_control() != ChunkedControl::Continue
                         {
@@ -564,6 +606,7 @@ where
 
     stop_flag.store(true, Ordering::SeqCst);
     ticker_handle.abort();
+    control_watcher_handle.abort();
 
     if let Ok(mut guard) = shared_file.lock() {
         let _ = guard.flush();

@@ -185,15 +185,23 @@ pub fn builtin_llm_accelerator_packs() -> Vec<LlmAcceleratorPack> {
 }
 
 /// Returns `true` if `pack` is architecturally compatible with `target` and `target` is a
-/// large Dense model (`>= 7 GiB`, `!target.is_moe`, and at least `4x` larger than the drafter).
+/// large Dense model without built-in MTP (`>= 7 GiB`, `!target.is_moe`, no `nextn_predict_layers`,
+/// and at least `4x` larger than the drafter).
 pub fn llm_accelerator_matches_model(pack: &LlmAcceleratorPack, target: &GgufMetadata) -> bool {
-    if target.is_moe {
+    if target.is_moe || target.nextn_predict_layers.is_some_and(|n| n > 0) {
         return false;
     }
     if target.total_file_bytes < 7 * GIB || pack.size_bytes.saturating_mul(4) > target.total_file_bytes {
         return false;
     }
     target.architecture.trim().eq_ignore_ascii_case(pack.target_arch.trim())
+}
+
+/// Resolves the recommended verified speculative drafter pack for a target LLM, if any.
+pub fn find_recommended_llm_accelerator(target: &GgufMetadata) -> Option<LlmAcceleratorPack> {
+    builtin_llm_accelerator_packs()
+        .into_iter()
+        .find(|pack| llm_accelerator_matches_model(pack, target))
 }
 
 #[cfg(test)]
@@ -232,6 +240,13 @@ mod tests {
             per_layer_total_bytes: 200_000_000,
             tokenizer_model: None,
             vocab_size: None,
+            metadata_schema_version: 0,
+            per_layer_embd_bytes: 0,
+            kv_attention_layers: None,
+            sliding_window: None,
+            nextn_predict_layers: None,
+            general_type: None,
+            sampling_defaults: None,
         }
     }
 
@@ -266,6 +281,15 @@ mod tests {
             qwen3_pack,
             &sample_target("qwen3", 18, true)
         ));
+        // Rejects models with built-in MTP
+        let mut mtp_model = sample_target("qwen3", 9, false);
+        mtp_model.nextn_predict_layers = Some(1);
+        assert!(find_recommended_llm_accelerator(&mtp_model).is_none());
+        assert_eq!(
+            find_recommended_llm_accelerator(&sample_target("qwen3", 9, false)).map(|p| p.id),
+            Some("qwen3-0.6b-drafter-q4km".to_string())
+        );
+        assert!(find_recommended_llm_accelerator(&sample_target("qwen3", 18, true)).is_none());
     }
 
     #[test]

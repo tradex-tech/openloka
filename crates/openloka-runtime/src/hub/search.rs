@@ -485,7 +485,7 @@ pub fn build_scored_repo_results_with_security(
         if only_fitting
             && !matches!(
                 item.fit.rating,
-                ExperienceRating::Fast | ExperienceRating::Smooth
+                ExperienceRating::Fast | ExperienceRating::Smooth | ExperienceRating::NvmeStretch
             )
         {
             return false;

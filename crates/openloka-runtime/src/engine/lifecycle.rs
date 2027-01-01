@@ -32,7 +32,7 @@ pub(crate) fn should_activate_ioring_out_of_core(
     {
         return true;
     }
-    meta.total_file_bytes.saturating_add(4 * GIB) > hw.free_ram_bytes
+    meta.resident_model_bytes().saturating_add(4 * GIB) > hw.free_ram_bytes
 }
 
 /// Resolves the active `llama-server` executable for `plan`, guarding any `llama-server-ioring.exe`
@@ -280,6 +280,38 @@ pub fn apply_saved_calibration(
     }
 }
 
+/// Returns cached `GgufMetadata` when it matches the current schema version, or
+/// re-parses the local GGUF header(s) and persists the refreshed metadata into SQLite.
+pub fn ensure_fresh_model_metadata(
+    store: &Store,
+    model: &ModelRecord,
+) -> Result<GgufMetadata, AppError> {
+    if let Some(m) = &model.metadata {
+        if m.metadata_schema_version >= openloka_core::GGUF_METADATA_SCHEMA_VERSION {
+            return Ok(m.clone());
+        }
+    }
+    let path = Path::new(&model.path);
+    if path.exists() {
+        let fresh = openloka_core::gguf::parse_gguf_file(path)?;
+        let _ = store.update_model_metadata(&model.id, &fresh);
+        return Ok(fresh);
+    }
+    if let Some(m) = &model.metadata {
+        return Ok(m.clone());
+    }
+    openloka_core::gguf::parse_gguf_file(path)
+}
+
+/// Detects non-standalone GGUF `general.type` values (`adapter`, `lora`, `imatrix`, `mmproj`).
+pub fn is_non_standalone_general_type(general_type: Option<&str>) -> Option<&'static str> {
+    let gt = general_type?.trim().to_ascii_lowercase();
+    match gt.as_str() {
+        "adapter" | "lora" | "imatrix" | "mmproj" => Some("auxiliary"),
+        _ => None,
+    }
+}
+
 /// Detects speculative-decoding drafters, MTP prediction heads, or adapter GGUFs
 /// that cannot be started as standalone chat models in `llama-server`.
 pub fn detect_non_standalone_model(path: &str, architecture: &str) -> Option<&'static str> {
@@ -292,7 +324,7 @@ pub fn detect_non_standalone_model(path: &str, architecture: &str) -> Option<&'s
     if arch == "dflash" || filename.starts_with("dflash-") || filename.starts_with("dflash_") {
         return Some("dflash");
     }
-    if filename.starts_with("mtp-") || filename.starts_with("mtp_") || arch == "qwen4exp" {
+    if filename.starts_with("mtp-") || filename.starts_with("mtp_") {
         return Some("mtp");
     }
     if filename.contains("mmproj") || filename.contains("imatrix") {

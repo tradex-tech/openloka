@@ -75,8 +75,26 @@ pub fn downgrade_plan_with_port(
         _ => return None,
     }
 
+    if meta.per_layer_embd_bytes > 0 && next.lazy_mode.is_none() {
+        next.lazy_mode = Some("on".to_string());
+        next.load_mode = Some("mmap".to_string());
+        if !next
+            .tensor_overrides
+            .iter()
+            .any(|o| o.contains("per_layer_token_embd"))
+        {
+            next.tensor_overrides
+                .push("per_layer_token_embd=CPU".to_string());
+        }
+    }
+
     next.estimated_kv_cache_bytes =
         estimate_kv_cache_bytes(meta, next.context_length, next.kv_cache_type);
+    let effective_model_bytes = if next.lazy_mode.is_some() {
+        meta.resident_model_bytes()
+    } else {
+        meta.total_file_bytes
+    };
     // Keep estimated footprint consistent after downgrade
     if next.cpu_moe_all {
         next.estimated_gpu_bytes = meta
@@ -98,11 +116,11 @@ pub fn downgrade_plan_with_port(
         let gpu_weight = meta
             .embedding_and_output_bytes
             .saturating_add((next.gpu_layers as u64).saturating_mul(meta.per_layer_total_bytes))
-            .min(meta.total_file_bytes);
+            .min(effective_model_bytes);
         next.estimated_gpu_bytes = gpu_weight
             .saturating_add(next.estimated_kv_cache_bytes)
             .saturating_add(COMPUTE_BUFFER_OVERHEAD);
-        next.estimated_ram_bytes = meta.total_file_bytes.saturating_sub(gpu_weight);
+        next.estimated_ram_bytes = effective_model_bytes.saturating_sub(gpu_weight);
     }
 
     next.cli_args = build_llama_cli_args(&next, &meta.file_path, "127.0.0.1", bind_port);

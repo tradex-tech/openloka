@@ -143,6 +143,13 @@ use super::*;
             per_layer_total_bytes: size_bytes.saturating_sub(emb) / blocks as u64,
             tokenizer_model: None,
             vocab_size: None,
+            metadata_schema_version: 0,
+            per_layer_embd_bytes: 0,
+            kv_attention_layers: None,
+            sliding_window: None,
+            nextn_predict_layers: None,
+            general_type: None,
+            sampling_defaults: None,
         }
     }
 
@@ -179,6 +186,13 @@ use super::*;
             per_layer_total_bytes: (total - 500_000_000) / blocks as u64,
             tokenizer_model: None,
             vocab_size: None,
+            metadata_schema_version: 0,
+            per_layer_embd_bytes: 0,
+            kv_attention_layers: None,
+            sliding_window: None,
+            nextn_predict_layers: None,
+            general_type: None,
+            sampling_defaults: None,
         }
     }
 
@@ -496,6 +510,13 @@ use super::*;
             per_layer_total_bytes: (total - 600_000_000) / blocks as u64,
             tokenizer_model: None,
             vocab_size: None,
+            metadata_schema_version: 0,
+            per_layer_embd_bytes: 0,
+            kv_attention_layers: None,
+            sliding_window: None,
+            nextn_predict_layers: None,
+            general_type: None,
+            sampling_defaults: None,
         };
 
         // Simulate real 32 GB Zenbook Ultra 9 285H / Arc 140T (17.88 GiB WDDM shared budget)
@@ -517,6 +538,92 @@ use super::*;
         assert!(plan.cli_args.windows(2).any(|w| w == ["--load-mode", "none"]));
         assert!(!plan.cli_args.contains(&"--cpu-moe".to_string()));
         assert!(plan.swa_full);
+    }
+
+    #[test]
+    fn t13_generic_lazy_per_layer_embd_hybrid_kv_and_sampling_defaults() {
+        let resident_bytes = (22.04 * GIB as f64) as u64;
+        let lazy_embd_bytes = (10.73 * GIB as f64) as u64;
+        let total = resident_bytes + lazy_embd_bytes;
+        let expert = (19.29 * GIB as f64) as u64;
+        let non_exp = resident_bytes - expert;
+        let blocks = 41u32;
+        let meta = GgufMetadata {
+            file_path: "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf".to_string(),
+            general_name: Some("Qwen4-35B-A3B".to_string()),
+            architecture: "qwen4exp".to_string(),
+            file_type: Some(15),
+            quant_label: "UD-Q4_K_M".to_string(),
+            quant_quality_tier: QuantQualityTier::DynamicImatrix,
+            gguf_version: 3,
+            tensor_count: 912,
+            metadata_kv_count: 70,
+            block_count: blocks,
+            context_length: 1_048_576,
+            embedding_length: 2048,
+            head_count: Some(16),
+            head_count_kv: Some(2),
+            key_length: Some(256),
+            value_length: Some(256),
+            expert_count: Some(256),
+            expert_used_count: Some(8),
+            is_moe: true,
+            total_file_bytes: total,
+            shard_count: 2,
+            non_expert_bytes: non_exp,
+            expert_bytes_total: expert,
+            embedding_and_output_bytes: 900_000_000,
+            per_layer_expert_bytes: expert / blocks as u64,
+            per_layer_total_bytes: (resident_bytes - 900_000_000) / blocks as u64,
+            tokenizer_model: Some("gpt2".to_string()),
+            vocab_size: Some(248320),
+            metadata_schema_version: crate::types::GGUF_METADATA_SCHEMA_VERSION,
+            per_layer_embd_bytes: lazy_embd_bytes,
+            kv_attention_layers: Some(11),
+            sliding_window: None,
+            nextn_predict_layers: Some(1),
+            general_type: Some("model".to_string()),
+            sampling_defaults: Some(crate::types::GgufSamplingDefaults {
+                temperature: Some(1.0),
+                top_p: Some(0.95),
+                top_k: Some(20),
+                min_p: None,
+                repeat_penalty: None,
+            }),
+        };
+
+        let mut hw = hw_ultra9_arc(20);
+        hw.gpus[0].shared_system_memory_bytes = (17.88 * GIB as f64) as u64;
+        let plan = compute_launch_plan(&hw, &meta, None);
+
+        assert_eq!(plan.lazy_mode.as_deref(), Some("on"));
+        assert_eq!(plan.load_mode.as_deref(), Some("mmap"));
+        assert!(plan
+            .tensor_overrides
+            .iter()
+            .any(|o| o == "per_layer_token_embd=CPU"));
+        assert!(plan
+            .cli_args
+            .windows(2)
+            .any(|w| w == ["--lazy-mode", "on"]));
+        assert!(plan
+            .cli_args
+            .windows(2)
+            .any(|w| w == ["--load-mode", "mmap"]));
+        assert!(plan
+            .cli_args
+            .windows(2)
+            .any(|w| w == ["-ot", "per_layer_token_embd=CPU"]));
+        assert_eq!(plan.gpu_layers, 999);
+        assert_eq!(plan.profile.temperature, 1.0);
+        assert_eq!(plan.profile.top_p, 0.95);
+        assert_eq!(plan.profile.top_k, 20);
+
+        let kv_hybrid = crate::planner::kv_cache::estimate_kv_cache_bytes(&meta, 8192, KvCacheType::Q8_0);
+        let mut full_attn_meta = meta.clone();
+        full_attn_meta.kv_attention_layers = None;
+        let kv_full = crate::planner::kv_cache::estimate_kv_cache_bytes(&full_attn_meta, 8192, KvCacheType::Q8_0);
+        assert!(kv_hybrid < kv_full / 3, "hybrid KV ({kv_hybrid}) should be much smaller than full ({kv_full})");
     }
 
     #[test]
