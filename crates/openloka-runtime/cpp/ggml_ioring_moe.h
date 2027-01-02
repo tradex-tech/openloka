@@ -1,5 +1,5 @@
 // Copyright 2026 OpenLoka Contributors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 //
 // ggml_ioring_moe.h — Windows 11 IoRing (QD=24) Direct-I/O Sparse-MoE Expert Streamer
 // Bypasses Win32 Standby-List page-fault serialization (mmap 4 KiB synchronous faults)

@@ -1,5 +1,5 @@
 // Copyright 2026 OpenLoka Contributors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 //
 // ggml_ioring_moe_win32.hpp — Win32 kernelbase.dll IoRing dispatch table,
 // 4096-byte Direct-I/O sector-envelope geometry, and Zero-Copy VirtualAlloc Page-Slab Pool.

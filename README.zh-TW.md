@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-blue.svg"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg"></a>
   <a href="https://github.com/tradex-tech/openloka/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/tradex-tech/openloka?color=0078D6&label=Release"></a>
   <a href="#立即開始"><img alt="Platform: Windows x64" src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg"></a>
   <a href="#系統架構"><img alt="Stack: Tauri v2 + Rust + React" src="https://img.shields.io/badge/Stack-Rust%20%7C%20Tauri%20v2%20%7C%20React%2019-orange.svg"></a>
@@ -73,7 +73,7 @@ OpenLoka **100% 於本機運行**，全面支援 **NVIDIA CUDA、Intel Arc / AMD
 | **看不懂各種量化與加速外掛怎麼配** | 需要自己找對應的草稿模型或 LoRA 並手動調步數與參數 | **自動捆綁配對加速** ＋ 5 秒實測守門員 ＋ 硬體感知 LMArena 排行榜 |
 | **一開知識庫就把大模型擠出顯存、表格亂編數字** | 檢索模型搶佔 GPU 顯存；表格切碎丟失表頭導致瞎編數據 | **CPU P-Core 零顯存爭搶 RAG（`< 150 ms`）**、Excel/PDF 凍結表頭、離線 OCR 與防幻覺拒答 |
 | **多套工具重複存模型塞爆硬碟** | 每個軟體各自維護獨立模型目錄 | **零拷貝唯讀接管**本機既有 Ollama、LM Studio 與自訂模型資料夾 |
-| **AGPL 傳染性授權讓企業與廠商卻步** | UI／後端採 AGPL-3.0，企業內部整合與商用受限 | 社群核心採寬鬆 **[Apache-2.0](LICENSE)** 授權，免登入、100% 零遙測 |
+| **強制綁定帳號與背景遙測上傳** | 要求登入雲端帳號，或在背景偷偷回傳使用數據 | **免帳號、100% 離線零遙測**，採用 **[AGPL-3.0](LICENSE)** 開源（另提供 [企業／OEM 商業雙重授權](COMMERCIAL.md)） |
 
 ---
 
@@ -179,5 +179,5 @@ openloka/
 ## 貢獻、資安與企業／OEM 商業授權
 
 - **參與貢獻與資安回報**：提交 Pull Request 前請先閱讀 [CONTRIBUTING.md](CONTRIBUTING.md)；若發現資安漏洞請依 [SECURITY.md](SECURITY.md) 私密通報。
-- **開源授權**：OpenLoka Community 社群開源版由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://www.tradex-tech.com/)** 開發維護，採用 **[Apache License 2.0](LICENSE)** 授權（衍生作品歸屬聲明與商標規範請見 **[NOTICE](NOTICE)**）。
+- **開源與雙重授權**：OpenLoka 由 **[躍創科技股份有限公司（Tradex CO., LTD.）](https://www.tradex-tech.com/)** 開發維護，Community 社群版採用 **[GNU AGPL v3.0 (`AGPL-3.0-only`)](LICENSE)** 開源授權，並提供 **[企業與 OEM 商業雙重授權](COMMERCIAL.md)**；品牌使用與禁止冒名轉售規範請見 **[TRADEMARK.md](TRADEMARK.md)**。
 - **Enterprise 企業治理版 & OEM 白牌預載版**：若需要內網氣隙（Air-Gapped）群組原則鎖定、部門簽章 `.loka-kb` 共享知識庫、防篡改合規稽核鏈或 AI PC 硬體出廠白牌預載合作，請參閱 **[COMMERCIAL.md](COMMERCIAL.md)** 或聯繫 [service@tradex-tech.com](mailto:service@tradex-tech.com)。

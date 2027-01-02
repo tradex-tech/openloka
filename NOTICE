@@ -1,36 +1,36 @@
 OpenLoka
-Copyright 2026 Tradex CO., LTD. (躍創科技股份有限公司)
+Copyright (C) 2026-2027 Tradex CO., LTD. (躍創科技股份有限公司)
 https://www.tradex-tech.com/
 
-This product includes software developed by Tradex CO., LTD.
+This program is developed and maintained by Tradex CO., LTD.
 (https://github.com/tradex-tech/openloka).
 
-Edition & Open-Core Licensing Notice
-------------------------------------
-The OpenLoka Community Edition source code in this public repository is
-licensed under the Apache License, Version 2.0 (the "License"); you may
-not use this software except in compliance with the License. You may
-obtain a copy of the License at:
+Dual-Licensing Notice (AGPL-3.0-only / Commercial License)
+----------------------------------------------------------
+1. Open-Source License (AGPL-3.0-only):
+   Unless you have entered into a separate written Commercial License
+   Agreement with Tradex CO., LTD., OpenLoka Community Edition is free
+   software: you can redistribute it and/or modify it strictly under the
+   terms of the GNU Affero General Public License as published by the Free
+   Software Foundation, version 3 of the License (AGPL-3.0-only).
 
-    http://www.apache.org/licenses/LICENSE-2.0
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+   GNU Affero General Public License in LICENSE for more details.
 
-OpenLoka Enterprise Edition (offline Ed25519 licensing, OS Group Policy /
-MDM governance loaders, signed shared .loka-kb network mounts, and
-hash-chained compliance audit modules) and OpenLoka OEM / White-Label
-turnkey distributions are proprietary commercial software of Tradex CO., LTD.
-and are NOT licensed under the Apache License 2.0.
+2. Commercial License (Enterprise & OEM / White-Label Editions):
+   Organizations, hardware OEMs, and system integrators that wish to
+   distribute, preload, rebrand (white-label), or integrate OpenLoka or
+   derivative works into proprietary / closed-source products without
+   AGPL-3.0 source-code disclosure obligations—or that require proprietary
+   Enterprise governance modules—must obtain a separate written Commercial
+   License from Tradex CO., LTD. (see COMMERCIAL.md).
 
-Attribution Requirement (Apache-2.0 Section 4(d)) & Trademarks
---------------------------------------------------------------
-Pursuant to Section 4(d) of the Apache License 2.0, any Derivative Works
-or redistributed builds derived from this Work must retain this NOTICE in
-their documentation and user-facing About / License notice display
-("Powered by OpenLoka — Copyright 2026 Tradex CO., LTD."), unless covered
-by a separate written Commercial OEM / White-Label License Agreement with
-Tradex CO., LTD.
-
-The "OpenLoka", "Tradex", and "躍創科技" names, logos, icons, and brand marks
-are trademarks of Tradex CO., LTD. (躍創科技股份有限公司). Apache License 2.0
-does not grant permission to use these trademarks to endorse, promote, or
-distribute modified or commercial products without prior written permission
-from Tradex CO., LTD.
+Trademark Notice
+----------------
+"OpenLoka", "Tradex", "躍創科技", and the official OpenLoka logos and icons
+are trademarks of Tradex CO., LTD. (躍創科技股份有限公司). The GNU AGPL v3.0
+does not grant any rights to use Tradex trademarks for commercial resale,
+paid installer bundles, hardware preloading, or modified forks. See
+TRADEMARK.md for the full Trademark & Brand Usage Policy.

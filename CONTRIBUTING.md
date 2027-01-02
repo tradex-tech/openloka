@@ -5,7 +5,7 @@ Thank you for your interest in contributing to **OpenLoka**, maintained by **Tra
 ## Ways to Contribute
 
 - **Bug reports & feature requests**: Open an issue describing your OS, CPU/GPU specs, OpenLoka version, and steps to reproduce.
-- **Documentation & translations**: Improvements to `README.md`, `README.zh-TW.md`, `README.zh-CN.md`, `COMMERCIAL.md`, or `src/core/i18n/{en-US,zh-TW,zh-CN}.json` (keep all three locales in 100% key parity).
+- **Documentation & translations**: Improvements to `README.md`, `README.zh-TW.md`, `README.zh-CN.md`, `COMMERCIAL.md`, `TRADEMARK.md`, or `src/core/i18n/{en-US,zh-TW,zh-CN}.json` (keep all three locales in 100% key parity).
 - **Code pull requests**: Focus each PR on a single clear change and ensure all checks below pass before submitting.
 
 ## Local Development & Verification
@@ -14,6 +14,7 @@ Thank you for your interest in contributing to **OpenLoka**, maintained by **Tra
 pnpm install
 
 # Frontend checks
+pnpm check:emoji
 pnpm typecheck
 pnpm test
 pnpm build
@@ -39,16 +40,18 @@ When modifying shared Rust DTOs in `crates/openloka-core/src/types/` or `crates/
 cargo test -p openloka-core --features ts
 ```
 
-## Contribution Licensing (Open Core Notice)
+## Contributor License Agreement (Dual-Licensing Notice)
 
-OpenLoka's Community Edition in this public repository is licensed under **Apache License 2.0** (with mandatory `NOTICE` attribution under Section 4(d)). **Tradex CO., LTD.** also develops and licenses proprietary **OpenLoka Enterprise** and **OpenLoka OEM / White-Label** commercial editions built around OpenLoka's extension interfaces.
+OpenLoka is dual-licensed by **Tradex CO., LTD. (躍創科技股份有限公司)** under the **[GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](LICENSE)** for the open-source Community Edition and under proprietary **Tradex Commercial Licenses** (Enterprise and OEM / White-Label editions — see **[COMMERCIAL.md](COMMERCIAL.md)**).
 
-By submitting a pull request or other contribution to this repository, you confirm that:
+By submitting a pull request, patch, or other contribution to this repository, you agree to the following Contributor License Agreement (CLA):
 
-1. You have the right to submit the contribution.
-2. You grant **Tradex CO., LTD.** and recipients of software distributed by **Tradex CO., LTD.** a perpetual, worldwide, non-exclusive, royalty-free, irrevocable copyright and patent license to use, reproduce, modify, sublicense, and distribute your contribution under the Apache License 2.0 as well as under commercial licenses (including Enterprise and OEM / White-Label editions) offered by Tradex CO., LTD.
+1. You represent that the contribution is your original work and that you have the legal right to grant this license.
+2. You grant **Tradex CO., LTD.** and recipients of software distributed by **Tradex CO., LTD.** a perpetual, worldwide, non-exclusive, transferable, royalty-free, irrevocable copyright and patent license to use, reproduce, modify, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute your contribution and such derivative works under **both**:
+   - the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** (or any future open-source license adopted for the project), **and**
+   - **proprietary / commercial licenses** (including closed-source Enterprise, OEM, and White-Label distributions) offered by **Tradex CO., LTD.**
 
-For larger external contributions, maintainers may ask you to confirm a lightweight Contributor License Agreement (CLA) before merging.
+For substantial external pull requests, maintainers may ask you to confirm acceptance of this CLA explicitly in the PR comment thread before merging.
 
 ## Questions & Commercial Inquiries
 

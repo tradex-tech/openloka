@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-blue.svg"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg"></a>
   <a href="https://github.com/tradex-tech/openloka/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/tradex-tech/openloka?color=0078D6&label=Release"></a>
   <a href="#get-started"><img alt="Platform: Windows x64" src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg"></a>
   <a href="#architecture"><img alt="Stack: Tauri v2 + Rust + React" src="https://img.shields.io/badge/Stack-Rust%20%7C%20Tauri%20v2%20%7C%20React%2019-orange.svg"></a>
@@ -73,7 +73,7 @@ OpenLoka runs **100% locally** across **NVIDIA CUDA, Intel Arc / AMD Vulkan, UMA
 | **Confusing acceleration & quantization options** | Users must manually hunt for compatible draft models or Lightning LoRAs | **Auto-bundled accelerators** with empirical speedup gating + hardware-ranked LMArena board |
 | **Local RAG evicts your LLM & mangles spreadsheets** | Embedding models steal GPU VRAM; broken table headers cause hallucinated numbers | **CPU P-Core zero-VRAM RAG (`< 150 ms`)**, frozen Excel/PDF headers, offline OCR & Strict Grounding |
 | **Duplicate models eating 100+ GB of disk** | Every tool keeps its own isolated model folder | **Zero-copy read-only reuse** of existing Ollama, LM Studio, and custom local folders |
-| **Restrictive copyleft licensing** | AGPL-3.0 UI/server stacks blocked by corporate & OEM legal teams | Permissive **[Apache-2.0](LICENSE)** Community core, zero accounts, 100% zero telemetry |
+| **Forced cloud accounts & background telemetry** | Requires sign-in or phones home usage/prompt analytics | **Zero accounts, 100% offline zero telemetry**, open-source **[AGPL-3.0](LICENSE)** (+ [Commercial OEM/Enterprise licenses](COMMERCIAL.md)) |
 
 ---
 
@@ -179,5 +179,5 @@ openloka/
 ## Contributing, Security & Commercial Editions
 
 - **Contributing & Security**: Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and see [SECURITY.md](SECURITY.md) for private vulnerability reporting.
-- **License**: OpenLoka Community Edition is developed by **[Tradex CO., LTD. (躍創科技股份有限公司)](https://www.tradex-tech.com/)** and licensed under **[Apache License 2.0](LICENSE)** (see **[NOTICE](NOTICE)** for Section 4(d) attribution requirements and trademark terms).
+- **License & Trademarks**: OpenLoka Community Edition is developed by **[Tradex CO., LTD. (躍創科技股份有限公司)](https://www.tradex-tech.com/)** and dual-licensed under the **[GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](LICENSE)** and **[Tradex Commercial Licenses](COMMERCIAL.md)**. See **[TRADEMARK.md](TRADEMARK.md)** for brand usage and anti-resale trademark rules.
 - **Enterprise & OEM White-Label**: Need air-gapped group-policy governance, signed department `.loka-kb` knowledge mounts, compliance audit chains, or custom-branded AI PC OEM preloads? See **[COMMERCIAL.md](COMMERCIAL.md)** or contact [service@tradex-tech.com](mailto:service@tradex-tech.com).

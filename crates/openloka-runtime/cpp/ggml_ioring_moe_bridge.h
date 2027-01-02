@@ -1,5 +1,5 @@
 // Copyright 2026 OpenLoka Contributors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 //
 // ggml_ioring_moe_bridge.h — Surgical zero-copy Windows 11 IoRing (QD=24) Direct-I/O
 // layer-fused out-of-core MoE bridge for llama.cpp (`llama-mmap.cpp` + `ggml-cpu`).
